@@ -1,0 +1,56 @@
+/**Game type definitions for frontend */
+
+export interface GamePiece {
+  type: 'pawn' | 'rook' | 'knight' | 'bishop' | 'queen' | 'king';
+  color: 'white' | 'black';
+  position: string;
+  has_moved: boolean;
+}
+
+export interface GameState {
+  white_country: string;
+  black_country: string;
+  pieces: GamePiece[];
+  current_player: 'white' | 'black';
+  move_count: number;
+  game_over: boolean;
+  winner: string | null;
+}
+
+export interface GameSession {
+  session_id: string;
+  white_player_id: string | null;
+  black_player_id: string | null;
+  status: 'waiting' | 'playing' | 'finished';
+  game_state: GameState | null;
+}
+
+export enum Square {
+  A1, B1, C1, D1, E1, F1, G1, H1,
+  A2, B2, C2, D2, E2, F2, G2, H2,
+  A3, B3, C3, D3, E3, F3, G3, H3,
+  A4, B4, C4, D4, E4, F4, G4, H4,
+  A5, B5, C5, D5, E5, F5, G5, H5,
+  A6, B6, C6, D6, E6, F6, G6, H6,
+  A7, B7, C7, D7, E7, F7, G7, H7,
+  A8, B8, C8, D8, E8, F8, G8, H8
+}
+
+export const SQUARE_NAMES: Record<Square, string> = {
+  [Square.A1]: 'a1', [Square.B1]: 'b1', [Square.C1]: 'c1', [Square.D1]: 'd1',
+  [Square.E1]: 'e1', [Square.F1]: 'f1', [Square.G1]: 'g1', [Square.H1]: 'h1',
+  [Square.A2]: 'a2', [Square.B2]: 'b2', [Square.C2]: 'c2', [Square.D2]: 'd2',
+  [Square.E2]: 'e2', [Square.F2]: 'f2', [Square.G2]: 'g2', [Square.H2]: 'h2',
+  [Square.A3]: 'a3', [Square.B3]: 'b3', [Square.C3]: 'c3', [Square.D3]: 'd3',
+  [Square.E3]: 'e3', [Square.F3]: 'f3', [Square.G3]: 'g3', [Square.H3]: 'h3',
+  [Square.A4]: 'a4', [Square.B4]: 'b4', [Square.C4]: 'c4', [Square.D4]: 'd4',
+  [Square.E4]: 'e4', [Square.F4]: 'f4', [Square.G4]: 'g4', [Square.H4]: 'h4',
+  [Square.A5]: 'a5', [Square.B5]: 'b5', [Square.C5]: 'c5', [Square.D5]: 'd5',
+  [Square.E5]: 'e5', [Square.F5]: 'f5', [Square.G5]: 'g5', [Square.H5]: 'h5',
+  [Square.A6]: 'a6', [Square.B6]: 'b6', [Square.C6]: 'c6', [Square.D6]: 'd6',
+  [Square.E6]: 'e6', [Square.F6]: 'f6', [Square.G6]: 'g6', [Square.H6]: 'h6',
+  [Square.A7]: 'a7', [Square.B7]: 'b7', [Square.C7]: 'c7', [Square.D7]: 'd7',
+  [Square.E7]: 'e7', [Square.F7]: 'f7', [Square.G7]: 'g7', [Square.H7]: 'h7',
+  [Square.A8]: 'a8', [Square.B8]: 'b8', [Square.C8]: 'c8', [Square.D8]: 'd8',
+  [Square.E8]: 'e8', [Square.F8]: 'f8', [Square.G8]: 'g8', [Square.H8]: 'h8',
+};

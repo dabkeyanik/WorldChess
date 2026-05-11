@@ -1,0 +1,68 @@
+/**API utility functions */
+
+import axios, { AxiosInstance } from 'axios';
+import { GameState, GameSession } from '../types/game';
+
+const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+
+class GameAPI {
+  private api: AxiosInstance;
+
+  constructor() {
+    this.api = axios.create({
+      baseURL: API_BASE_URL,
+      headers: {
+        'Content-Type': 'application/json',
+      },
+    });
+  }
+
+  async getCountries(): Promise<string[]> {
+    const response = await this.api.get('/countries');
+    return response.data.countries;
+  }
+
+  async createSession(): Promise<string> {
+    const response = await this.api.post('/session');
+    return response.data.session_id;
+  }
+
+  async getSession(sessionId: string): Promise<GameSession> {
+    const response = await this.api.get(`/session/${sessionId}`);
+    return response.data;
+  }
+
+  async joinSession(sessionId: string, playerId: string): Promise<{ player_color: string }> {
+    const response = await this.api.post(`/session/${sessionId}/join`, {
+      player_id: playerId,
+    });
+    return response.data;
+  }
+
+  async startGame(
+    sessionId: string,
+    whiteCountry: string,
+    blackCountry: string
+  ): Promise<GameSession> {
+    const response = await this.api.post(`/session/${sessionId}/start`, {
+      white_country: whiteCountry,
+      black_country: blackCountry,
+    });
+    return response.data;
+  }
+
+  async makeMove(sessionId: string, from: string, to: string): Promise<GameState> {
+    const response = await this.api.post(`/session/${sessionId}/move`, {
+      from,
+      to,
+    });
+    return response.data;
+  }
+
+  async getLegalMoves(sessionId: string, position: string): Promise<string[]> {
+    const response = await this.api.get(`/session/${sessionId}/legal-moves/${position}`);
+    return response.data.legal_moves;
+  }
+}
+
+export const gameAPI = new GameAPI();

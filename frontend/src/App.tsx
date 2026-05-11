@@ -1,0 +1,118 @@
+/**Main App component */
+
+import React, { useState, useEffect } from 'react';
+import './App.css';
+import { GameSession } from './types/game';
+import { gameAPI } from './utils/api';
+import GameBoard from './components/GameBoard';
+import LobbyScreen from './components/LobbyScreen';
+
+type AppScreen = 'lobby' | 'game';
+
+const App: React.FC = () => {
+  const [screen, setScreen] = useState<AppScreen>('lobby');
+  const [session, setSession] = useState<GameSession | null>(null);
+  const [playerId] = useState<string>(() => `player_${Math.random().toString(36).substr(2, 9)}`);
+  const [playerColor, setPlayerColor] = useState<'white' | 'black' | null>(null);
+  const [error, setError] = useState<string>('');
+
+  useEffect(() => {
+    // Check if there's a session ID in URL
+    const params = new URLSearchParams(window.location.search);
+    const sessionId = params.get('session');
+    
+    if (sessionId) {
+      handleJoinSession(sessionId);
+    }
+  }, []);
+
+  // Poll for session updates
+  useEffect(() => {
+    if (!session?.session_id) return;
+
+    const interval = setInterval(async () => {
+      try {
+        const updated = await gameAPI.getSession(session.session_id);
+        setSession(updated);
+      } catch (err) {
+        console.error('Failed to refresh session:', err);
+      }
+    }, 500);
+
+    return () => clearInterval(interval);
+  }, [session?.session_id]);
+
+  const handleCreateSession = async () => {
+    try {
+      const sessionId = await gameAPI.createSession();
+      const newSession = await gameAPI.getSession(sessionId);
+      setSession(newSession);
+      
+      // Copy session link to clipboard
+      const link = `${window.location.origin}?session=${sessionId}`;
+      navigator.clipboard.writeText(link);
+      setError('Session created! Link copied to clipboard.');
+    } catch (err) {
+      setError('Failed to create session');
+      console.error(err);
+    }
+  };
+
+  const handleJoinSession = async (sessionId: string) => {
+    try {
+      const joinResult = await gameAPI.joinSession(sessionId, playerId);
+      const updatedSession = await gameAPI.getSession(sessionId);
+      setSession(updatedSession);
+      setPlayerColor(joinResult.player_color as 'white' | 'black');
+      setError('');
+    } catch (err) {
+      setError('Failed to join session');
+      console.error(err);
+    }
+  };
+
+  const handleStartGame = async (whiteCountry: string, blackCountry: string) => {
+    if (!session) return;
+    
+    try {
+      const updatedSession = await gameAPI.startGame(session.session_id, whiteCountry, blackCountry);
+      setSession(updatedSession);
+      setScreen('game');
+      setError('');
+    } catch (err) {
+      setError('Failed to start game');
+      console.error(err);
+    }
+  };
+
+  return (
+    <div className="App">
+      <header className="app-header">
+        <h1>World Chess</h1>
+        <p>A chess variant with country-specific rules</p>
+      </header>
+
+      {error && <div className="error-message">{error}</div>}
+
+      {screen === 'lobby' && (
+        <LobbyScreen
+          session={session}
+          playerId={playerId}
+          playerColor={playerColor}
+          onCreateSession={handleCreateSession}
+          onJoinSession={handleJoinSession}
+          onStartGame={handleStartGame}
+        />
+      )}
+
+      {screen === 'game' && session?.game_state && (
+        <GameBoard 
+          session={session} 
+          playerColor={playerColor}
+        />
+      )}
+    </div>
+  );
+};
+
+export default App;
