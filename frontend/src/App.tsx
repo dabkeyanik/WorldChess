@@ -12,7 +12,13 @@ type AppScreen = 'lobby' | 'game';
 const App: React.FC = () => {
   const [screen, setScreen] = useState<AppScreen>('lobby');
   const [session, setSession] = useState<GameSession | null>(null);
-  const [playerId] = useState<string>(() => `player_${Math.random().toString(36).substr(2, 9)}`);
+  const [playerId] = useState<string>(() => {
+    const stored = localStorage.getItem('worldchess_player_id');
+    if (stored) return stored;
+    const id = `player_${Math.random().toString(36).substr(2, 9)}`;
+    localStorage.setItem('worldchess_player_id', id);
+    return id;
+  });
   const [playerColor, setPlayerColor] = useState<'white' | 'black' | null>(null);
   const [error, setError] = useState<string>('');
   const [notification, setNotification] = useState<string>('');
@@ -26,6 +32,13 @@ const App: React.FC = () => {
       handleJoinSession(sessionId);
     }
   }, []);
+
+  // Switch to game screen when session becomes active (handles player 2)
+  useEffect(() => {
+    if (session?.status === 'playing' && screen !== 'game') {
+      setScreen('game');
+    }
+  }, [session?.status]);
 
   // Poll for session updates
   useEffect(() => {
@@ -44,6 +57,7 @@ const App: React.FC = () => {
   }, [session?.session_id]);
 
   const handleCreateSession = async () => {
+    setError('');
     try {
       const sessionId = await gameAPI.createSession();
       
@@ -54,10 +68,13 @@ const App: React.FC = () => {
       setSession(newSession);
       setPlayerColor(joinResult.player_color as 'white' | 'black');
       
-      // Copy session link to clipboard
       const link = `${window.location.origin}?session=${sessionId}`;
-      navigator.clipboard.writeText(link);
-      setNotification('Session created! Link copied to clipboard.');
+      try {
+        await navigator.clipboard.writeText(link);
+        setNotification('Session created! Link copied to clipboard.');
+      } catch {
+        setNotification(`Session created! Share this link: ${link}`);
+      }
     } catch (err) {
       setError('Failed to create session');
       console.error(err);

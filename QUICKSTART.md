@@ -11,7 +11,14 @@ A complete web-based chess variant game with:
 
 ## ⚡ Get Started in 5 Minutes
 
-### Step 1: Start Backend (Terminal 1)
+### Step 1: Build the Frontend (one-time setup)
+```bash
+cd frontend
+npm install
+npm run build
+```
+
+### Step 2: Start the Server
 ```bash
 cd backend
 python -m venv venv
@@ -23,15 +30,7 @@ source venv/bin/activate
 pip install -r requirements.txt
 python run.py
 ```
-✅ Backend running on http://localhost:5000
-
-### Step 2: Start Frontend (Terminal 2)
-```bash
-cd frontend
-npm install
-npm start
-```
-✅ Frontend running on http://localhost:3000
+✅ Game running on http://localhost:8000
 
 ### Step 3: Play!
 1. Click "Create New Game"
@@ -47,12 +46,13 @@ npm start
 
 ```
 WorldChess/
-├── backend/          # Python Flask server
+├── backend/          # Python FastAPI server (serves everything on :8000)
 │   ├── app/models/   # Game logic
-│   ├── api.py        # REST endpoints
+│   ├── app/api.py    # REST endpoints
 │   └── run.py        # Start server
 ├── frontend/         # React app
 │   ├── src/          # TypeScript components
+│   ├── dist/         # Built output (served by FastAPI)
 │   └── package.json  # Dependencies
 ├── SETUP.md          # Detailed setup
 ├── IMPLEMENTATION.md # What's been built
@@ -121,12 +121,12 @@ Edit `backend/app/models/rules.py`:
 3. Add to `COUNTRY_RULES` dict at bottom
 
 ### Add Database
-1. Install: `pip install flask-sqlalchemy`
+1. Install: `pip install sqlalchemy`
 2. Create models in `backend/app/models/db.py`
 3. Replace SessionManager with DB-backed version
 
 ### Add Authentication
-1. Install: `pip install flask-login`
+1. Install: `pip install python-jose passlib`
 2. Create User model
 3. Add login routes to `backend/app/api.py`
 
@@ -134,15 +134,16 @@ Edit `backend/app/models/rules.py`:
 
 ## 🐛 Troubleshooting
 
-### "Connection refused" on frontend?
-- Backend not running? Run `python run.py` in backend terminal
+### Game not loading at http://localhost:8000?
+- Backend not running? Run `python run.py` in the backend terminal
+- Frontend not built? Run `npm run build` in the frontend directory first
 
-### "Port 5000 already in use"?
-- Kill the process: `lsof -ti:5000 | xargs kill -9` (Mac/Linux)
-- Or change PORT in `.env`
+### "Port 8000 already in use"?
+- Kill the process: `lsof -ti:8000 | xargs kill -9` (Mac/Linux)
 
-### npm install fails?
-- Update npm: `npm install -g npm@latest`
+### npm install fails or vite errors?
+- Requires Node 16+. Check with `node --version`
+- Upgrade via nvm: `nvm install 20 && nvm use 20`
 - Clear cache: `npm cache clean --force`
 
 ### TypeScript errors?
@@ -165,14 +166,14 @@ Edit `backend/app/models/rules.py`:
 
 ### Game Flow
 ```
-Frontend (React)
-    ↓ (REST API)
-Backend (Flask)
+Browser (React, served from FastAPI at :8000)
+    ↓ (REST API at /api/...)
+Backend (FastAPI)
     ├── Game Engine (handles moves)
     ├── Board Logic (piece positions)
     └── Country Rules (special mechanics)
     ↑ (JSON responses)
-Frontend displays board
+Browser updates board
 ```
 
 ### Data Flow
