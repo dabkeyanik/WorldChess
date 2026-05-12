@@ -2,7 +2,7 @@
 Country-specific chess variant rules and modifiers
 """
 
-from typing import List, Dict, Optional, Tuple
+from typing import List, Dict, Optional
 from .types import Country, PieceType, Color, Move, Piece, Position
 from .board import ChessBoard
 
@@ -132,8 +132,10 @@ class UKRules(CountryRules):
     
     def get_legal_moves(self, piece: Piece, board: ChessBoard) -> List[Move]:
         if piece.type == PieceType.KING:
-            # UK king moves like a queen (compensation for no queen)
-            return board._get_straight_moves(piece) + board._get_diagonal_moves(piece)
+            # UK king slides like a queen in all 8 directions; also retains castling rights
+            sliding = board._get_straight_moves(piece) + board._get_diagonal_moves(piece)
+            castling = [m for m in board._get_king_moves(piece) if m.is_castle]
+            return sliding + castling
 
         moves = board.get_legal_moves(piece)
 
@@ -149,24 +151,12 @@ class UKRules(CountryRules):
 
 
 class FranceRules(CountryRules):
-    """FRANCE: Pawns can always perform en passant (even on later turns), Queen dies on move 15"""
+    """FRANCE: Pawns can always perform en passant against any adjacent enemy pawn, Queen dies on move 15"""
 
     def __init__(self, country: Country, color: Optional[Color] = None):
         super().__init__(country, color)
         self.move_count = 0
         self.queen_killed_at_move = 15
-        # Maps (ep_file, ep_rank) -> (pawn_file, pawn_rank) for every enemy double-pawn move ever made.
-        self.en_passant_targets: Dict[Tuple[int, int], Tuple[int, int]] = {}
-
-    def on_opponent_move(self, move: Move, board: ChessBoard) -> None:
-        """Track any enemy pawn that makes a double-move so France can always en passant it."""
-        piece = board.get_piece(move.to_pos)
-        if (piece and piece.type == PieceType.PAWN and
-                move.to_pos.file == move.from_pos.file and
-                abs(move.to_pos.rank - move.from_pos.rank) == 2):
-            ep_rank = (move.from_pos.rank + move.to_pos.rank) // 2
-            ep_key = (move.to_pos.file, ep_rank)
-            self.en_passant_targets[ep_key] = (move.to_pos.file, move.to_pos.rank)
 
     def get_legal_moves(self, piece: Piece, board: ChessBoard) -> List[Move]:
         moves = board.get_legal_moves(piece)
@@ -175,23 +165,30 @@ class FranceRules(CountryRules):
             return []
 
         if piece.type == PieceType.PAWN:
-            for (ep_file, ep_rank), (pawn_file, pawn_rank) in self.en_passant_targets.items():
-                # France pawn must be on the same rank as the enemy pawn, one file away.
-                if piece.position.rank == pawn_rank and abs(piece.position.file - pawn_file) == 1:
-                    enemy_pawn = board.get_piece(Position(pawn_file, pawn_rank))
-                    if enemy_pawn and enemy_pawn.type == PieceType.PAWN and enemy_pawn.color != piece.color:
-                        moves.append(Move(piece.position, Position(ep_file, ep_rank),
-                                          is_capture=True, is_en_passant=True))
+            direction = -1 if piece.color == Color.BLACK else 1
+            for file_offset in [-1, 1]:
+                adj_pos = Position(piece.position.file + file_offset, piece.position.rank)
+                if not board.is_valid_position(adj_pos):
+                    continue
+                enemy = board.get_piece(adj_pos)
+                if enemy and enemy.type == PieceType.PAWN and enemy.color != piece.color:
+                    ep_target = Position(piece.position.file + file_offset,
+                                         piece.position.rank + direction)
+                    if board.is_valid_position(ep_target) and not board.get_piece(ep_target):
+                        if not any(m.to_pos.file == ep_target.file and
+                                   m.to_pos.rank == ep_target.rank and
+                                   m.is_en_passant for m in moves):
+                            moves.append(Move(piece.position, ep_target,
+                                              is_capture=True, is_en_passant=True))
 
         return moves
 
     def apply_move(self, move: Move, board: ChessBoard) -> Dict:
-        # Base class handles en passant, promotion, and castling.
         result = super().apply_move(move, board)
 
         self.move_count += 1
 
-        if self.move_count == self.queen_killed_at_move:
+        if self.move_count >= self.queen_killed_at_move:
             for p in board.get_all_pieces(self.color):
                 if p.type == PieceType.QUEEN:
                     board.remove_piece(p.position)
@@ -465,12 +462,14 @@ class NdongoRules(CountryRules):
             for file in (1, 6):                  # b1, g1: knights → pawns
                 board.remove_piece(Position(file, 0))
                 board.place_piece(Piece(PieceType.PAWN, Color.WHITE, Position(file, 0)))
+                board.remove_piece(Position(file, 1))  # clear b2/g2 so pawn can move
         elif self.color == Color.BLACK:
             board.remove_piece(Position(4, 7))   # e8
             board.place_piece(Piece(PieceType.QUEEN, Color.BLACK, Position(4, 7)))
             for file in (1, 6):
                 board.remove_piece(Position(file, 7))
                 board.place_piece(Piece(PieceType.PAWN, Color.BLACK, Position(file, 7)))
+                board.remove_piece(Position(file, 6))  # clear b7/g7 so pawn can move
 
     def find_royal_piece(self, board: ChessBoard) -> Optional[Piece]:
         # After conversion the surviving queen becomes a king piece; fall back to any queen.

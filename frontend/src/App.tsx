@@ -96,7 +96,7 @@ const App: React.FC = () => {
 
   const handleStartGame = async (whiteCountry: string, blackCountry: string) => {
     if (!session) return;
-    
+
     try {
       const updatedSession = await gameAPI.startGame(session.session_id, whiteCountry, blackCountry);
       setSession(updatedSession);

@@ -20,8 +20,6 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
   const [gameEnded, setGameEnded] = useState(false);
   // Pending promotion: holds from/to squares while waiting for piece selection
   const [promotionPending, setPromotionPending] = useState<{ from: string; to: string } | null>(null);
-  // Gulag mode: when true, next piece click sets that piece as the gulag prisoner
-  const [gulagMode, setGulagMode] = useState(false);
 
   // Sync game state when parent session updates (App.tsx owns the poll)
   useEffect(() => {
@@ -45,31 +43,37 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
 
   const myGulag = playerColor === 'white' ? gameState?.white_gulag : gameState?.black_gulag;
 
-  const handleSetGulag = async (square: string) => {
+  const needsGulagSelection = isRussiaPlayer && !myGulag;
+
+  const BACK_RANK = ['rook', 'knight', 'bishop', 'queen', 'king', 'bishop', 'knight', 'rook'];
+  const FILES = 'abcdefgh';
+  const PIECE_SYMBOLS: Record<string, string> = playerColor === 'white'
+    ? { king: '♔', queen: '♕', rook: '♖', bishop: '♗', knight: '♘', pawn: '♙' }
+    : { king: '♚', queen: '♛', rook: '♜', bishop: '♝', knight: '♞', pawn: '♟' };
+
+  const getStartingPiece = (file: number, rank: number): string | null => {
+    if (playerColor === 'white') {
+      if (rank === 0) return BACK_RANK[file];
+      if (rank === 1) return 'pawn';
+    } else {
+      if (rank === 7) return BACK_RANK[file];
+      if (rank === 6) return 'pawn';
+    }
+    return null;
+  };
+
+  const handleGulagSelect = async (pos: string) => {
     if (!playerColor) return;
     try {
-      const updated = await gameAPI.setGulag(session.session_id, playerColor, square);
+      const updated = await gameAPI.setGulag(session.session_id, playerColor, pos);
       setGameState(updated);
-      setGulagMode(false);
-    } catch (err) {
+    } catch {
       setError('Failed to set gulag piece');
-      setGulagMode(false);
     }
   };
 
   const handleSquareClick = async (square: string) => {
-    if (!gameState) return;
-
-    // Gulag selection mode: clicking any own piece sends it to gulag
-    if (gulagMode) {
-      const piece = gameState.pieces.find((p) => p.position === square);
-      if (piece && piece.color === playerColor) {
-        await handleSetGulag(square);
-      } else {
-        setGulagMode(false);
-      }
-      return;
-    }
+    if (!gameState || needsGulagSelection) return;
 
     try {
       const piece = gameState?.pieces.find((p) => p.position === square);
@@ -109,7 +113,12 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
           }
           return;
         } catch (err) {
-          setError('Failed to make move');
+          const opponentCountry = playerColor === 'white' ? gameState?.black_country : gameState?.white_country;
+          if (piece && piece.color !== playerColor && opponentCountry === 'INDIA') {
+            setError("India's 2-attacker rule: you need a second piece also attacking that square to capture it.");
+          } else {
+            setError('Failed to make move');
+          }
           console.error(err);
           return;
         }
@@ -187,6 +196,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
     return gameState.pieces.find((p) => p.position === notation);
   };
 
+  const isFlipped = playerColor === 'black';
   const squares = [];
   for (let rank = 7; rank >= 0; rank--) {
     for (let file = 0; file < 8; file++) {
@@ -198,6 +208,10 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
       const isGulag =
         (notation === gameState.white_gulag) || (notation === gameState.black_gulag);
 
+      // Show rank number on the leftmost visible column, file letter on the bottom visible row
+      const showRank = isFlipped ? file === 7 : file === 0;
+      const showFile = isFlipped ? rank === 7 : rank === 0;
+
       squares.push(
         <div
           key={notation}
@@ -206,8 +220,13 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
           } ${isGulag ? 'gulag-piece' : ''}`}
           onClick={() => handleSquareClick(notation)}
         >
+          {showRank && <span className="coord-rank">{rank + 1}</span>}
+          {showFile && <span className="coord-file">{'abcdefgh'[file]}</span>}
           {piece && (
-            <span className={`piece piece-${piece.color}`}>
+            <span
+              className={`piece piece-${piece.color}`}
+              data-piece={`${piece.color}-${piece.type}`}
+            >
               {getPieceSymbol(piece.type, piece.color)}
             </span>
           )}
@@ -237,6 +256,56 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
         </div>
       )}
 
+      {needsGulagSelection && (
+        <div className="game-end-modal">
+          <div className="game-end-content gulag-picker-modal">
+            <h2>Choose Your Gulag Piece</h2>
+            <p className="gulag-instructions">
+              Click one of your pieces to send it to the gulag — it cannot move until freed by matching capture.
+            </p>
+            <div className="gulag-mini-board">
+              {Array.from({ length: 8 }, (_, rowIdx) => {
+                const rank = playerColor === 'black' ? rowIdx : 7 - rowIdx;
+                return (
+                  <div key={rank} className="gulag-board-row">
+                    {Array.from({ length: 8 }, (_, colIdx) => {
+                      const file = playerColor === 'black' ? 7 - colIdx : colIdx;
+                      const piece = getStartingPiece(file, rank);
+                      const pos = `${FILES[file]}${rank + 1}`;
+                      const isDark = (file + rank) % 2 === 0;
+                      const isKing = piece === 'king';
+                      const isSelectable = !!piece && !isKing;
+                      return (
+                        <div
+                          key={file}
+                          className={`gulag-sq ${isDark ? 'dark' : 'light'}${isSelectable ? ' selectable' : ''}${isKing ? ' king-sq' : ''}`}
+                          onClick={() => isSelectable && handleGulagSelect(pos)}
+                          title={isSelectable ? `${piece} (${pos})` : ''}
+                        >
+                          {piece && (
+                            <span className={`gulag-piece ${playerColor === 'white' ? 'piece-white' : 'piece-black'}`}>
+                              {PIECE_SYMBOLS[piece]}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
+                    <span className="gulag-rank-label">{rank + 1}</span>
+                  </div>
+                );
+              })}
+              <div className="gulag-file-labels">
+                {(playerColor === 'black'
+                  ? [...FILES].reverse()
+                  : [...FILES]
+                ).map(f => <span key={f}>{f}</span>)}
+              </div>
+            </div>
+            <p className="gulag-hint">The King cannot be sent to the gulag.</p>
+          </div>
+        </div>
+      )}
+
       {gameEnded && gameState && (
         <div className="game-end-modal">
           <div className="game-end-content">
@@ -251,7 +320,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
                 <span className="you-lost">😢 You lost. Better luck next time!</span>
               )}
             </p>
-            <button onClick={() => window.location.reload()} className="play-again-btn">
+            <button onClick={() => { window.location.href = window.location.origin; }} className="play-again-btn">
               Play Again
             </button>
           </div>
@@ -273,19 +342,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
 
         {isRussiaPlayer && (
           <div style={{ marginTop: '8px' }}>
-            <p>Gulag: <strong>{myGulag ?? 'none'}</strong></p>
-            <button
-              className="play-again-btn"
-              style={{ fontSize: '0.8rem', padding: '4px 8px' }}
-              onClick={() => setGulagMode((m) => !m)}
-            >
-              {gulagMode ? 'Cancel' : 'Pick Gulag Piece'}
-            </button>
-            {gulagMode && (
-              <p style={{ fontSize: '0.75rem', marginTop: '4px' }}>
-                Click one of your pieces to send it to the gulag.
-              </p>
-            )}
+            <p>Gulag prisoner: <strong>{myGulag ?? 'none'}</strong></p>
           </div>
         )}
       </div>
