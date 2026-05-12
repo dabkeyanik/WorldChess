@@ -101,4 +101,22 @@ export const COUNTRY_DESCRIPTIONS: Record<string, CountryDescription> = {
       'Pawns promote one rank early and can only become bishops',
     ],
   },
+  AUSTRALIA: {
+    name: 'Australia',
+    emoji: '🇦🇺',
+    rules: [
+      'Pawns start on the 5th rank and can only move backwards (toward own home)',
+      'Any piece that captures an Australian bishop is poisoned — removed after 2 turns unless it returns home (pawn to 2nd rank, any other piece to 1st rank)',
+      'Beyond move 20 the window shrinks to 1 turn',
+    ],
+  },
+  MEXICO: {
+    name: 'Mexico',
+    emoji: '🇲🇽',
+    rules: [
+      'Rooks, bishops, and queens can slide through your own pawns',
+      'Mexican pawns cannot promote',
+      'Mexican pawns on the 4th rank form a wall — enemy pieces cannot jump over them',
+    ],
+  },
 };

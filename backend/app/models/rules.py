@@ -72,6 +72,11 @@ class CountryRules:
         Override to impose special capture requirements (e.g. India's 2-attacker rule)."""
         return True
 
+    def veto_opponent_move(self, move: Move, piece: Piece, board: ChessBoard) -> bool:
+        """Return True to block any opponent move (not just captures).
+        Override for zone/wall restrictions (e.g. Mexico's 4th-rank wall)."""
+        return False
+
     def find_royal_piece(self, board: ChessBoard) -> Optional[Piece]:
         """Return the piece whose capture ends the game for this country.
         Override for countries that start without a standard king (e.g. Ndongo)."""
@@ -560,6 +565,209 @@ class RussiaRules(CountryRules):
                 self.gulag_original_pos = None
 
 
+class AustraliaRules(CountryRules):
+    """AUSTRALIA: Pawns start on 5th rank and move backwards.
+    Any piece that captures an Australian bishop is poisoned and dies unless it returns home."""
+
+    def __init__(self, country: Country, color: Optional[Color] = None):
+        super().__init__(country, color)
+        self.poisoned: List[Dict] = []   # {"piece", "expiry", "cure_rank"}
+        self._bishop_count: Optional[int] = None  # lazily initialised
+        self.half_move_clock: int = 0
+
+    def setup_pieces(self, board: ChessBoard) -> None:
+        if self.color == Color.WHITE:
+            for file in range(8):
+                board.remove_piece(Position(file, 1))  # clear rank 2 pawns
+                board.place_piece(Piece(PieceType.PAWN, Color.WHITE, Position(file, 4)))
+        elif self.color == Color.BLACK:
+            for file in range(8):
+                board.remove_piece(Position(file, 6))  # clear rank 7 pawns
+                board.place_piece(Piece(PieceType.PAWN, Color.BLACK, Position(file, 3)))
+
+    def get_legal_moves(self, piece: Piece, board: ChessBoard) -> List[Move]:
+        if piece.type != PieceType.PAWN:
+            return board.get_legal_moves(piece)
+        return self._backward_pawn_moves(piece, board)
+
+    def _backward_pawn_moves(self, piece: Piece, board: ChessBoard) -> List[Move]:
+        moves = []
+        direction = -1 if piece.color == Color.WHITE else 1
+        start_rank = 4 if piece.color == Color.WHITE else 3
+
+        # Single step backward
+        fwd = Position(piece.position.file, piece.position.rank + direction)
+        if board.is_valid_position(fwd) and not board.get_piece(fwd):
+            moves.append(Move(piece.position, fwd))
+            # Double step from starting rank
+            if piece.position.rank == start_rank:
+                dbl = Position(piece.position.file, piece.position.rank + 2 * direction)
+                if board.is_valid_position(dbl) and not board.get_piece(dbl):
+                    moves.append(Move(piece.position, dbl))
+
+        # Diagonal captures (backward)
+        for df in [-1, 1]:
+            cap = Position(piece.position.file + df, piece.position.rank + direction)
+            if board.is_valid_position(cap):
+                target = board.get_piece(cap)
+                if target and target.color != piece.color:
+                    moves.append(Move(piece.position, cap, is_capture=True))
+
+        return moves
+
+    def apply_move(self, move: Move, board: ChessBoard) -> Dict:
+        result: Dict = {"captures": []}
+        piece = board.remove_piece(move.from_pos)
+        if not piece:
+            return result
+
+        if move.is_en_passant:
+            captured = board.remove_piece(Position(move.to_pos.file, move.from_pos.rank))
+        else:
+            captured = board.remove_piece(move.to_pos)
+
+        if captured:
+            result["captures"].append(captured)
+
+        piece.position = move.to_pos
+        piece.has_moved = True
+
+        # Australian pawns promote at their OWN back rank (reversed from standard)
+        promo_rank = 0 if piece.color == Color.WHITE else 7
+        if piece.type == PieceType.PAWN and piece.position.rank == promo_rank:
+            piece.type = move.promotion_to if move.promotion_to else PieceType.QUEEN
+
+        board.place_piece(piece)
+
+        if move.is_castle:
+            rank = move.from_pos.rank
+            if move.to_pos.file > move.from_pos.file:
+                rook_from, rook_to = Position(7, rank), Position(5, rank)
+            else:
+                rook_from, rook_to = Position(0, rank), Position(3, rank)
+            rook = board.remove_piece(rook_from)
+            if rook:
+                rook.position = rook_to
+                rook.has_moved = True
+                board.place_piece(rook)
+
+        self.half_move_clock += 1
+        self._process_poison(board)
+        return result
+
+    def on_opponent_move(self, move: Move, board: ChessBoard) -> None:
+        self.half_move_clock += 1
+        current_count = self._count_my_bishops(board)
+
+        if self._bishop_count is None:
+            self._bishop_count = current_count
+        elif current_count < self._bishop_count:
+            # An Australian bishop was just captured — poison the captor
+            captor = board.get_piece(move.to_pos)
+            if captor and captor.color != self.color:
+                cure_rank = (1 if captor.color == Color.WHITE else 6) if captor.type == PieceType.PAWN \
+                            else (0 if captor.color == Color.WHITE else 7)
+                # 1 turn (2 half-moves) if past move 20, else 2 turns (4 half-moves)
+                duration = 2 if self.half_move_clock > 20 else 4
+                self.poisoned.append({
+                    "piece": captor,
+                    "expiry": self.half_move_clock + duration,
+                    "cure_rank": cure_rank,
+                })
+
+        self._bishop_count = current_count
+        self._process_poison(board)
+
+    def _count_my_bishops(self, board: ChessBoard) -> int:
+        return sum(
+            1 for row in board.board for p in row
+            if p and p.color == self.color and p.type == PieceType.BISHOP
+        )
+
+    def _process_poison(self, board: ChessBoard) -> None:
+        survivors = []
+        for entry in self.poisoned:
+            piece, expiry, cure_rank = entry["piece"], entry["expiry"], entry["cure_rank"]
+
+            if board.get_piece(piece.position) is not piece:
+                continue  # already removed by other means
+
+            if piece.position.rank == cure_rank:
+                continue  # cured — remove from list but keep piece alive
+
+            if self.half_move_clock >= expiry:
+                board.remove_piece(piece.position)  # poison kills it
+                continue
+
+            survivors.append(entry)
+
+        self.poisoned = survivors
+
+
+class MexicoRules(CountryRules):
+    """MEXICO: Pieces behind own pawns can slide through them; pawns can't promote;
+    Mexican pawns on the 4th rank wall block enemy pieces from jumping over."""
+
+    def get_legal_moves(self, piece: Piece, board: ChessBoard) -> List[Move]:
+        if piece.type == PieceType.PAWN:
+            moves = board.get_legal_moves(piece)
+            # No promotion: strip moves that reach the back rank
+            promo_rank = 7 if piece.color == Color.WHITE else 0
+            return [m for m in moves if m.to_pos.rank != promo_rank]
+
+        if piece.type in (PieceType.ROOK, PieceType.BISHOP, PieceType.QUEEN):
+            return self._slide_through_own_pawns(piece, board)
+
+        return board.get_legal_moves(piece)
+
+    def _slide_through_own_pawns(self, piece: Piece, board: ChessBoard) -> List[Move]:
+        if piece.type == PieceType.BISHOP:
+            directions = [(1, 1), (1, -1), (-1, 1), (-1, -1)]
+        elif piece.type == PieceType.ROOK:
+            directions = [(0, 1), (0, -1), (1, 0), (-1, 0)]
+        else:  # QUEEN
+            directions = [(1, 1), (1, -1), (-1, 1), (-1, -1),
+                          (0, 1), (0, -1), (1, 0), (-1, 0)]
+
+        moves = []
+        for df, dr in directions:
+            for i in range(1, 8):
+                new_pos = Position(piece.position.file + df * i, piece.position.rank + dr * i)
+                if not board.is_valid_position(new_pos):
+                    break
+                target = board.get_piece(new_pos)
+                if target:
+                    if target.color == piece.color and target.type == PieceType.PAWN:
+                        continue  # transparent — keep sliding past own pawn
+                    elif target.color != piece.color:
+                        moves.append(Move(piece.position, new_pos, is_capture=True))
+                        break
+                    else:
+                        break  # blocked by own non-pawn piece
+                moves.append(Move(piece.position, new_pos))
+
+        return moves
+
+    def veto_opponent_move(self, move: Move, piece: Piece, board: ChessBoard) -> bool:
+        # Wall at Mexico's 4th rank: white=rank index 3, black=rank index 4
+        wall_rank = 3 if self.color == Color.WHITE else 4
+        from_r, to_r = move.from_pos.rank, move.to_pos.rank
+
+        # Only care about moves that actually cross the wall (not land on it)
+        if not (min(from_r, to_r) < wall_rank < max(from_r, to_r)):
+            return False
+
+        # Block if a Mexican pawn sits on the wall rank in the traversed file range
+        file_min = min(move.from_pos.file, move.to_pos.file)
+        file_max = max(move.from_pos.file, move.to_pos.file)
+        for f in range(file_min, file_max + 1):
+            p = board.get_piece(Position(f, wall_rank))
+            if p and p.type == PieceType.PAWN and p.color == self.color:
+                return True
+
+        return False
+
+
 # Country rules registry
 COUNTRY_RULES: Dict[Country, type] = {
     Country.USA: USARules,
@@ -573,6 +781,8 @@ COUNTRY_RULES: Dict[Country, type] = {
     Country.JAPAN: JapanRules,
     Country.NDONGO: NdongoRules,
     Country.RUSSIA: RussiaRules,
+    Country.AUSTRALIA: AustraliaRules,
+    Country.MEXICO: MexicoRules,
 }
 
 def get_country_rules(country: Country, color: Optional[Color] = None) -> CountryRules:

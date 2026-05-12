@@ -97,6 +97,20 @@ class GameEngine:
         san += dest
         return san
     
+    def get_effective_legal_moves(self, piece: Piece) -> List[Move]:
+        """All legal moves for a piece after every defensive filter (wall, 2-attacker rule, etc.)."""
+        rules = self.white_rules if piece.color == Color.WHITE else self.black_rules
+        defending = self.black_rules if piece.color == Color.WHITE else self.white_rules
+        result = []
+        for m in rules.get_legal_moves(piece, self.board):
+            target = self.board.get_piece(m.to_pos)
+            if target and not defending.allows_capture_at(m.to_pos, self.board):
+                continue
+            if defending.veto_opponent_move(m, piece, self.board):
+                continue
+            result.append(m)
+        return result
+
     def get_current_player_rules(self) -> CountryRules:
         """Get rules for current player's country"""
         return self.white_rules if self.current_player == Color.WHITE else self.black_rules
@@ -146,22 +160,15 @@ class GameEngine:
         player_str = self.current_player.value
 
         rules = self.get_current_player_rules()
-        legal_moves = rules.get_legal_moves(piece, self.board)
+        effective_moves = self.get_effective_legal_moves(piece)
 
         matched = next(
-            (m for m in legal_moves if m.from_pos == move.from_pos and m.to_pos == move.to_pos),
+            (m for m in effective_moves if m.from_pos == move.from_pos and m.to_pos == move.to_pos),
             None
         )
 
-        # Check opponent veto (e.g. India 2-attacker rule)
         if matched is None:
             return False
-        target = self.board.get_piece(matched.to_pos)
-        if target:
-            defending_rules = (self.black_rules if self.current_player == Color.WHITE
-                               else self.white_rules)
-            if not defending_rules.allows_capture_at(matched.to_pos, self.board):
-                return False
 
         # Preserve client's promotion choice, use server flags for everything else
         if move.promotion_to:
@@ -250,5 +257,13 @@ class GameEngine:
         for rules, key in ((self.white_rules, "white_gulag"), (self.black_rules, "black_gulag")):
             if hasattr(rules, "gulag_piece") and rules.gulag_piece:
                 state[key] = rules.gulag_piece.position.to_notation()
+
+        # Expose poisoned piece positions (Australia mechanic)
+        poisoned: list = []
+        for rules in (self.white_rules, self.black_rules):
+            if hasattr(rules, "poisoned"):
+                for entry in rules.poisoned:
+                    poisoned.append(entry["piece"].position.to_notation())
+        state["poisoned_squares"] = poisoned
 
         return state

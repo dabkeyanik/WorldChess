@@ -115,10 +115,12 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
       if (selectedSquare && legalMoves.includes(square)) {
         // Detect pawn promotion before committing the move
         const movingPiece = gameState?.pieces.find((p) => p.position === selectedSquare);
+        const australiaWhite = gameState?.white_country === 'AUSTRALIA';
+        const australiaBlack = gameState?.black_country === 'AUSTRALIA';
         const isPromotion =
           movingPiece?.type === 'pawn' &&
-          ((movingPiece.color === 'white' && square.endsWith('8')) ||
-            (movingPiece.color === 'black' && square.endsWith('1')));
+          ((movingPiece.color === 'white' && square.endsWith(australiaWhite ? '1' : '8')) ||
+            (movingPiece.color === 'black' && square.endsWith(australiaBlack ? '8' : '1')));
 
         if (isPromotion) {
           setPromotionPending({ from: selectedSquare, to: square });
@@ -238,6 +240,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
       const isLight = (file + rank) % 2 === 0;
       const isGulag =
         (notation === gameState.white_gulag) || (notation === gameState.black_gulag);
+      const isPoisoned = piece !== undefined && (gameState.poisoned_squares ?? []).includes(notation);
 
       // Show rank number on the leftmost visible column, file letter on the bottom visible row
       const showRank = isFlipped ? file === 7 : file === 0;
@@ -248,7 +251,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
           key={notation}
           className={`square ${isLight ? 'light' : 'dark'} ${isSelected ? 'selected' : ''} ${
             isLegal ? 'legal-move' : ''
-          } ${isGulag ? 'gulag-piece' : ''}`}
+          } ${isGulag ? 'gulag-piece' : ''} ${isPoisoned ? 'poisoned-piece' : ''}`}
           onClick={() => handleSquareClick(notation)}
         >
           {showRank && <span className="coord-rank">{rank + 1}</span>}

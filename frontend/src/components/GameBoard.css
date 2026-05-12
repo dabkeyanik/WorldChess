@@ -205,6 +205,22 @@
   outline-offset: -3px;
 }
 
+.square.poisoned-piece .piece {
+  filter: drop-shadow(0 0 6px #27ae60) drop-shadow(0 0 2px #27ae60)
+    hue-rotate(80deg) saturate(1.4);
+}
+
+.square.poisoned-piece::after {
+  content: '☠';
+  position: absolute;
+  top: 1px;
+  right: 2px;
+  font-size: 10px;
+  line-height: 1;
+  color: #27ae60;
+  pointer-events: none;
+}
+
 .legal-indicator {
   width: 12px;
   height: 12px;
