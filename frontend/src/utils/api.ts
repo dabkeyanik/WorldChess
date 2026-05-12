@@ -51,10 +51,22 @@ class GameAPI {
     return response.data;
   }
 
-  async makeMove(sessionId: string, from: string, to: string): Promise<GameState> {
-    const response = await this.api.post(`/session/${sessionId}/move`, {
-      from,
-      to,
+  async makeMove(
+    sessionId: string,
+    from: string,
+    to: string,
+    promotionTo?: string
+  ): Promise<GameState> {
+    const body: Record<string, string> = { from, to };
+    if (promotionTo) body.promotion_to = promotionTo;
+    const response = await this.api.post(`/session/${sessionId}/move`, body);
+    return response.data;
+  }
+
+  async setGulag(sessionId: string, playerColor: string, position: string | null): Promise<GameState> {
+    const response = await this.api.post(`/session/${sessionId}/gulag`, {
+      player_color: playerColor,
+      position,
     });
     return response.data;
   }

@@ -2,9 +2,7 @@
 Application entry point
 """
 
-from app import create_app
-
-app, socketio = create_app()
+import uvicorn
 
 if __name__ == '__main__':
-    socketio.run(app, debug=True, host='0.0.0.0', port=5000)
+    uvicorn.run("app:app", host="0.0.0.0", port=5000, reload=True)

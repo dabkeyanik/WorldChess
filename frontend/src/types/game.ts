@@ -15,6 +15,8 @@ export interface GameState {
   move_count: number;
   game_over: boolean;
   winner: string | null;
+  white_gulag: string | null;
+  black_gulag: string | null;
 }
 
 export interface GameSession {

@@ -15,6 +15,7 @@ const App: React.FC = () => {
   const [playerId] = useState<string>(() => `player_${Math.random().toString(36).substr(2, 9)}`);
   const [playerColor, setPlayerColor] = useState<'white' | 'black' | null>(null);
   const [error, setError] = useState<string>('');
+  const [notification, setNotification] = useState<string>('');
 
   useEffect(() => {
     // Check if there's a session ID in URL
@@ -45,13 +46,18 @@ const App: React.FC = () => {
   const handleCreateSession = async () => {
     try {
       const sessionId = await gameAPI.createSession();
+      
+      // Player 1 joins as the first player (white)
+      const joinResult = await gameAPI.joinSession(sessionId, playerId);
+      
       const newSession = await gameAPI.getSession(sessionId);
       setSession(newSession);
+      setPlayerColor(joinResult.player_color as 'white' | 'black');
       
       // Copy session link to clipboard
       const link = `${window.location.origin}?session=${sessionId}`;
       navigator.clipboard.writeText(link);
-      setError('Session created! Link copied to clipboard.');
+      setNotification('Session created! Link copied to clipboard.');
     } catch (err) {
       setError('Failed to create session');
       console.error(err);
@@ -92,6 +98,7 @@ const App: React.FC = () => {
         <p>A chess variant with country-specific rules</p>
       </header>
 
+      {notification && <div className="notification-message">{notification}</div>}
       {error && <div className="error-message">{error}</div>}
 
       {screen === 'lobby' && (

@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { GameSession } from '../types/game';
 import { gameAPI } from '../utils/api';
+import { COUNTRY_DESCRIPTIONS } from '../utils/countryDescriptions';
 import './LobbyScreen.css';
 
 interface LobbyScreenProps {
@@ -13,6 +14,21 @@ interface LobbyScreenProps {
   onJoinSession: (sessionId: string) => void;
   onStartGame: (whiteCountry: string, blackCountry: string) => void;
 }
+
+const CountryCard: React.FC<{ country: string }> = ({ country }) => {
+  const desc = COUNTRY_DESCRIPTIONS[country];
+  if (!desc) return null;
+  return (
+    <div className="country-card">
+      <strong>{desc.emoji} {desc.name}</strong>
+      <ul>
+        {desc.rules.map((rule, i) => (
+          <li key={i}>{rule}</li>
+        ))}
+      </ul>
+    </div>
+  );
+};
 
 const LobbyScreen: React.FC<LobbyScreenProps> = ({
   session,
@@ -27,30 +43,6 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const [whiteCountry, setWhiteCountry] = useState('');
   const [blackCountry, setBlackCountry] = useState('');
   const [loading, setLoading] = useState(true);
-  const [currentSession, setCurrentSession] = useState<GameSession | null>(session);
-
-  // Poll for session updates
-  useEffect(() => {
-    if (!currentSession?.session_id) return;
-
-    const interval = setInterval(async () => {
-      try {
-        const updated = await gameAPI.getSession(currentSession.session_id);
-        setCurrentSession(updated);
-      } catch (err) {
-        console.error('Failed to refresh session:', err);
-      }
-    }, 500); // Poll every 500ms
-
-    return () => clearInterval(interval);
-  }, [currentSession?.session_id]);
-
-  // Update currentSession when session prop changes
-  useEffect(() => {
-    if (session) {
-      setCurrentSession(session);
-    }
-  }, [session]);
 
   useEffect(() => {
     const fetchCountries = async () => {
@@ -87,7 +79,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
     setBlackCountry(randomCountry2);
   };
 
-  const canStartGame = currentSession && currentSession.white_player_id && currentSession.black_player_id;
+  const canStartGame = session && session.white_player_id && session.black_player_id;
   const isReadyToStart = whiteCountry && blackCountry && whiteCountry !== blackCountry;
 
   if (loading) {
@@ -96,7 +88,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
   return (
     <div className="lobby">
-      {!currentSession ? (
+      {!session ? (
         <div className="lobby-section">
           <h2>Create or Join a Game</h2>
           <button onClick={onCreateSession} className="btn btn-primary">
@@ -119,14 +111,14 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
         <div className="lobby-section">
           <h2>Game Lobby</h2>
           <div className="session-info">
-            <p>Session ID: <code>{currentSession.session_id}</code></p>
+            <p>Session ID: <code>{session.session_id}</code></p>
             <p>Your ID: <code>{playerId}</code></p>
             <p>Your Color: <strong>{playerColor || 'Waiting...'}</strong></p>
             <p>
-              White Player: {currentSession.white_player_id ? '✓ Connected' : '⏳ Waiting...'}
+              White Player: {session.white_player_id ? '✓ Connected' : '⏳ Waiting...'}
             </p>
             <p>
-              Black Player: {currentSession.black_player_id ? '✓ Connected' : '⏳ Waiting...'}
+              Black Player: {session.black_player_id ? '✓ Connected' : '⏳ Waiting...'}
             </p>
           </div>
 
@@ -136,27 +128,25 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
               <button onClick={handleSpinCountries} className="btn btn-secondary">
                 🎡 Spin Random
               </button>
-              
+
               <div className="country-row">
                 <div className="country-select">
                   <label>White Country:</label>
                   <select value={whiteCountry} onChange={(e) => setWhiteCountry(e.target.value)}>
                     {countries.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
+                      <option key={c} value={c}>{c}</option>
                     ))}
                   </select>
+                  <CountryCard country={whiteCountry} />
                 </div>
                 <div className="country-select">
                   <label>Black Country:</label>
                   <select value={blackCountry} onChange={(e) => setBlackCountry(e.target.value)}>
                     {countries.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
+                      <option key={c} value={c}>{c}</option>
                     ))}
                   </select>
+                  <CountryCard country={blackCountry} />
                 </div>
               </div>
 

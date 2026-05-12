@@ -7,10 +7,12 @@ from .types import Piece, Position, PieceType, Color, Move, Country
 
 class ChessBoard:
     """Represents a standard chess board with pieces"""
-    
+
     def __init__(self):
-        """Initialize a standard chess board"""
         self.board: List[List[Optional[Piece]]] = [[None for _ in range(8)] for _ in range(8)]
+        # Square a pawn passed through on a double-move (standard en passant target).
+        # Reset to None after every move by the engine.
+        self.en_passant_target: Optional[Position] = None
         self.setup_standard_board()
         
     def setup_standard_board(self):
@@ -98,10 +100,14 @@ class ChessBoard:
     
     def _can_attack(self, piece: Piece, target_pos: Position) -> bool:
         """Check if piece can attack target position"""
-        # This is simplified; actual implementation would check move legality
-        moves = self.get_legal_moves(piece)
-        return any(move.to_pos.file == target_pos.file and 
-                  move.to_pos.rank == target_pos.rank for move in moves)
+        # Use non-recursive king moves to avoid infinite recursion when
+        # checking castling safety (castling check → is_attacked → king moves → castling check…).
+        if piece.type == PieceType.KING:
+            moves = self._get_king_moves(piece, check_castling=False)
+        else:
+            moves = self.get_legal_moves(piece)
+        return any(move.to_pos.file == target_pos.file and
+                   move.to_pos.rank == target_pos.rank for move in moves)
     
     def get_legal_moves(self, piece: Piece) -> List[Move]:
         """Get all legal moves for a piece"""
@@ -124,26 +130,33 @@ class ChessBoard:
         moves = []
         direction = -1 if piece.color == Color.BLACK else 1
         start_rank = 6 if piece.color == Color.BLACK else 1
-        
+
         # Forward move
         forward_pos = Position(piece.position.file, piece.position.rank + direction)
         if self.is_valid_position(forward_pos) and not self.get_piece(forward_pos):
             moves.append(Move(piece.position, forward_pos))
-            
+
             # Double move from start
             if piece.position.rank == start_rank:
                 double_pos = Position(piece.position.file, piece.position.rank + 2 * direction)
                 if not self.get_piece(double_pos):
                     moves.append(Move(piece.position, double_pos))
-        
-        # Captures
+
+        # Diagonal captures
         for file_offset in [-1, 1]:
             capture_pos = Position(piece.position.file + file_offset, piece.position.rank + direction)
             if self.is_valid_position(capture_pos):
                 target = self.get_piece(capture_pos)
                 if target and target.color != piece.color:
                     moves.append(Move(piece.position, capture_pos, is_capture=True))
-        
+
+        # Standard en passant (opponent pawn made a double-move last turn)
+        if self.en_passant_target:
+            ep = self.en_passant_target
+            if (ep.rank == piece.position.rank + direction and
+                    abs(ep.file - piece.position.file) == 1):
+                moves.append(Move(piece.position, ep, is_capture=True, is_en_passant=True))
+
         return moves
     
     def _get_knight_moves(self, piece: Piece) -> List[Move]:
@@ -176,8 +189,8 @@ class ChessBoard:
         moves = self._get_straight_moves(piece) + self._get_diagonal_moves(piece)
         return moves
     
-    def _get_king_moves(self, piece: Piece) -> List[Move]:
-        """Get legal king moves"""
+    def _get_king_moves(self, piece: Piece, check_castling: bool = True) -> List[Move]:
+        """Get legal king moves, optionally including castling."""
         moves = []
         for df in [-1, 0, 1]:
             for dr in [-1, 0, 1]:
@@ -188,6 +201,36 @@ class ChessBoard:
                     target = self.get_piece(new_pos)
                     if not target or target.color != piece.color:
                         moves.append(Move(piece.position, new_pos, is_capture=target is not None))
+
+        if not check_castling or piece.has_moved:
+            return moves
+
+        rank = piece.position.rank
+        opponent = Color.BLACK if piece.color == Color.WHITE else Color.WHITE
+
+        # King-side castling
+        h_rook = self.get_piece(Position(7, rank))
+        if (h_rook and h_rook.type == PieceType.ROOK and
+                h_rook.color == piece.color and not h_rook.has_moved and
+                not self.get_piece(Position(5, rank)) and
+                not self.get_piece(Position(6, rank)) and
+                not self.is_attacked(Position(4, rank), opponent) and
+                not self.is_attacked(Position(5, rank), opponent) and
+                not self.is_attacked(Position(6, rank), opponent)):
+            moves.append(Move(piece.position, Position(6, rank), is_castle=True))
+
+        # Queen-side castling
+        a_rook = self.get_piece(Position(0, rank))
+        if (a_rook and a_rook.type == PieceType.ROOK and
+                a_rook.color == piece.color and not a_rook.has_moved and
+                not self.get_piece(Position(1, rank)) and
+                not self.get_piece(Position(2, rank)) and
+                not self.get_piece(Position(3, rank)) and
+                not self.is_attacked(Position(4, rank), opponent) and
+                not self.is_attacked(Position(3, rank), opponent) and
+                not self.is_attacked(Position(2, rank), opponent)):
+            moves.append(Move(piece.position, Position(2, rank), is_castle=True))
+
         return moves
     
     def _get_straight_moves(self, piece: Piece) -> List[Move]:

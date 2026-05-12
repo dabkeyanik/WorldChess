@@ -3,7 +3,7 @@ Game engine that manages game state and validates moves
 """
 
 from typing import List, Optional, Tuple, Dict
-from .types import Country, Color, Move, Piece, Position
+from .types import Country, Color, Move, Piece, Position, PieceType
 from .board import ChessBoard
 from .rules import get_country_rules, CountryRules
 
@@ -19,8 +19,8 @@ class GameEngine:
         self.black_country = black_country
         
         self.board = ChessBoard()
-        self.white_rules = get_country_rules(white_country)
-        self.black_rules = get_country_rules(black_country)
+        self.white_rules = get_country_rules(white_country, Color.WHITE)
+        self.black_rules = get_country_rules(black_country, Color.BLACK)
         
         # Apply country-specific setup
         self.white_rules.setup_pieces(self.board)
@@ -52,9 +52,20 @@ class GameEngine:
         """Check if a move is legal"""
         rules = self.get_current_player_rules()
         legal_moves = rules.get_legal_moves(piece, self.board)
-        
-        return any(m.from_pos == move.from_pos and m.to_pos == move.to_pos 
-                  for m in legal_moves)
+
+        if not any(m.from_pos == move.from_pos and m.to_pos == move.to_pos
+                   for m in legal_moves):
+            return False
+
+        # Let the defending country veto captures (e.g. India's 2-attacker rule)
+        target = self.board.get_piece(move.to_pos)
+        if target:
+            defending_rules = (self.black_rules if self.current_player == Color.WHITE
+                               else self.white_rules)
+            if not defending_rules.allows_capture_at(move.to_pos, self.board):
+                return False
+
+        return True
     
     def make_move(self, move: Move) -> bool:
         """Make a move and return success status"""
@@ -71,19 +82,39 @@ class GameEngine:
         # Apply move using country rules
         rules = self.get_current_player_rules()
         result = rules.apply_move(move, self.board)
-        
+
+        # Update standard en passant target (cleared every turn; set only on double pawn moves)
+        self.board.en_passant_target = None
+        moved_piece = self.board.get_piece(move.to_pos)
+        if (moved_piece and moved_piece.type == PieceType.PAWN and
+                move.to_pos.file == move.from_pos.file and
+                abs(move.to_pos.rank - move.from_pos.rank) == 2):
+            ep_rank = (move.from_pos.rank + move.to_pos.rank) // 2
+            self.board.en_passant_target = Position(move.to_pos.file, ep_rank)
+
+        # Notify the opponent's rules about this move (e.g. France en passant tracking)
+        opponent_rules = self.black_rules if self.current_player == Color.WHITE else self.white_rules
+        opponent_rules.on_opponent_move(move, self.board)
+
         # Check win condition (king captured, not checkmate)
         opponent_color = Color.BLACK if self.current_player == Color.WHITE else Color.WHITE
-        opponent_king = self.board.find_king(opponent_color)
-        
+        own_king = rules.find_royal_piece(self.board)
+        opponent_king = opponent_rules.find_royal_piece(self.board)
+
+        # Record move before any early return
+        self.move_history.append((move, result))
+
         if opponent_king is None:
             self.game_over = True
             self.winner = self.current_player
             return True
-        
-        # Record move
-        self.move_history.append((move, result))
-        
+
+        # Own king destroyed (e.g. German knight explosion blew up own king)
+        if own_king is None:
+            self.game_over = True
+            self.winner = opponent_color
+            return True
+
         # Switch player
         self.current_player = opponent_color
         
@@ -102,12 +133,21 @@ class GameEngine:
                         "has_moved": piece.has_moved
                     })
         
-        return {
+        state: Dict = {
             "white_country": self.white_country.value,
             "black_country": self.black_country.value,
             "pieces": pieces,
             "current_player": self.current_player.value,
             "move_count": len(self.move_history),
             "game_over": self.game_over,
-            "winner": self.winner.value if self.winner else None
+            "winner": self.winner.value if self.winner else None,
+            "white_gulag": None,
+            "black_gulag": None,
         }
+
+        # Expose gulag positions for Russia players
+        for rules, key in ((self.white_rules, "white_gulag"), (self.black_rules, "black_gulag")):
+            if hasattr(rules, "gulag_piece") and rules.gulag_piece:
+                state[key] = rules.gulag_piece.position.to_notation()
+
+        return state

@@ -2,129 +2,156 @@
 API routes for the World Chess backend
 """
 
-from flask import Blueprint, request, jsonify
-from .models.types import Country, Color, Position, Move
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel
+from typing import Optional
+from .models.types import Country, Color, Position, Move, PieceType
 from .models.session import SessionManager
 
-api_bp = Blueprint('api', __name__, url_prefix='/api')
+router = APIRouter()
 
-# Global session manager
 session_manager = SessionManager()
 
-@api_bp.route('/health', methods=['GET'])
+
+class JoinRequest(BaseModel):
+    player_id: str
+
+
+class StartRequest(BaseModel):
+    white_country: str
+    black_country: str
+
+
+class GulagRequest(BaseModel):
+    player_color: str
+    position: Optional[str] = None
+
+
+@router.get("/health")
 def health():
-    """Health check endpoint"""
-    return jsonify({"status": "ok"})
+    return {"status": "ok"}
 
-@api_bp.route('/countries', methods=['GET'])
+
+@router.get("/countries")
 def get_countries():
-    """Get list of all available countries"""
-    countries = [c.value for c in Country]
-    return jsonify({"countries": countries})
+    return {"countries": [c.value for c in Country]}
 
-@api_bp.route('/session', methods=['POST'])
+
+@router.post("/session")
 def create_session():
-    """Create a new game session"""
     session = session_manager.create_session()
-    return jsonify({
-        "session_id": session.session_id,
-        "status": session.status
-    })
+    return {"session_id": session.session_id, "status": session.status}
 
-@api_bp.route('/session/<session_id>', methods=['GET'])
-def get_session(session_id):
-    """Get session state"""
+
+@router.get("/session/{session_id}")
+def get_session(session_id: str):
     session = session_manager.get_session(session_id)
     if not session:
-        return jsonify({"error": "Session not found"}), 404
-    return jsonify(session.to_dict())
+        raise HTTPException(status_code=404, detail="Session not found")
+    return session.to_dict()
 
-@api_bp.route('/session/<session_id>/join', methods=['POST'])
-def join_session(session_id):
-    """Join an existing session"""
-    data = request.get_json()
-    player_id = data.get('player_id')
-    
+
+@router.post("/session/{session_id}/join")
+def join_session(session_id: str, body: JoinRequest):
     session = session_manager.get_session(session_id)
     if not session:
-        return jsonify({"error": "Session not found"}), 404
-    
-    if not session.add_player(player_id):
-        return jsonify({"error": "Session is full"}), 400
-    
-    player_color = "white" if session.white_player_id == player_id else "black"
-    
-    return jsonify({
-        "session_id": session_id,
-        "player_color": player_color
-    })
+        raise HTTPException(status_code=404, detail="Session not found")
+    if not session.add_player(body.player_id):
+        raise HTTPException(status_code=400, detail="Session is full")
+    player_color = "white" if session.white_player_id == body.player_id else "black"
+    return {"session_id": session_id, "player_color": player_color}
 
-@api_bp.route('/session/<session_id>/start', methods=['POST'])
-def start_session(session_id):
-    """Start a game session"""
-    data = request.get_json()
-    white_country = data.get('white_country')
-    black_country = data.get('black_country')
-    
+
+@router.post("/session/{session_id}/start")
+def start_session(session_id: str, body: StartRequest):
     session = session_manager.get_session(session_id)
     if not session:
-        return jsonify({"error": "Session not found"}), 404
-    
+        raise HTTPException(status_code=404, detail="Session not found")
     try:
-        white_country_enum = Country[white_country]
-        black_country_enum = Country[black_country]
-        
-        if not session.start_game(white_country_enum, black_country_enum):
-            return jsonify({"error": "Cannot start game"}), 400
-        
-        return jsonify(session.to_dict())
+        white_country_enum = Country[body.white_country]
+        black_country_enum = Country[body.black_country]
     except KeyError:
-        return jsonify({"error": "Invalid country"}), 400
+        raise HTTPException(status_code=400, detail="Invalid country")
+    if not session.start_game(white_country_enum, black_country_enum):
+        raise HTTPException(status_code=400, detail="Cannot start game")
+    return session.to_dict()
 
-@api_bp.route('/session/<session_id>/move', methods=['POST'])
-def make_move(session_id):
-    """Make a move in the game"""
-    data = request.get_json()
-    from_pos = data.get('from')
-    to_pos = data.get('to')
-    
+
+@router.post("/session/{session_id}/move")
+async def make_move(session_id: str, request: Request):
+    # 'from' is a reserved keyword so we read the raw JSON body
+    data = await request.json()
+    from_pos_str = data.get("from")
+    to_pos_str = data.get("to")
+    promotion_str = data.get("promotion_to")
+
     session = session_manager.get_session(session_id)
     if not session or not session.engine:
-        return jsonify({"error": "Session not found"}), 404
-    
+        raise HTTPException(status_code=404, detail="Session not found")
+
     try:
-        from_position = Position.from_notation(from_pos)
-        to_position = Position.from_notation(to_pos)
-        move = Move(from_position, to_position)
-        
-        if session.engine.make_move(move):
-            return jsonify(session.engine.get_game_state())
-        else:
-            return jsonify({"error": "Invalid move"}), 400
-    except Exception as e:
-        return jsonify({"error": str(e)}), 400
+        from_position = Position.from_notation(from_pos_str)
+        to_position = Position.from_notation(to_pos_str)
 
-@api_bp.route('/session/<session_id>/legal-moves/<piece_pos>', methods=['GET'])
-def get_legal_moves(session_id, piece_pos):
-    """Get legal moves for a piece"""
+        promotion_to = None
+        if promotion_str:
+            try:
+                promotion_to = PieceType(promotion_str)
+            except ValueError:
+                raise HTTPException(status_code=400, detail=f"Invalid promotion piece: {promotion_str}")
+
+        move = Move(from_position, to_position, promotion_to=promotion_to)
+
+        if session.engine.make_move(move):
+            return session.engine.get_game_state()
+        raise HTTPException(status_code=400, detail="Invalid move")
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/session/{session_id}/gulag")
+def set_gulag(session_id: str, body: GulagRequest):
     session = session_manager.get_session(session_id)
     if not session or not session.engine:
-        return jsonify({"error": "Session not found"}), 404
-    
+        raise HTTPException(status_code=404, detail="Session not found")
+    try:
+        color = Color.WHITE if body.player_color == "white" else Color.BLACK
+        rules = session.engine.white_rules if color == Color.WHITE else session.engine.black_rules
+        if not hasattr(rules, "set_gulag"):
+            raise HTTPException(status_code=400, detail="This country does not have a gulag")
+        if body.position:
+            pos = Position.from_notation(body.position)
+            piece = session.engine.board.get_piece(pos)
+            if not piece or piece.color != color:
+                raise HTTPException(status_code=400, detail="No valid piece at that position")
+            rules.set_gulag(piece)
+        else:
+            rules.set_gulag(None)
+        return session.engine.get_game_state()
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/session/{session_id}/legal-moves/{piece_pos}")
+def get_legal_moves(session_id: str, piece_pos: str):
+    session = session_manager.get_session(session_id)
+    if not session or not session.engine:
+        raise HTTPException(status_code=404, detail="Session not found")
     try:
         pos = Position.from_notation(piece_pos)
         piece = session.engine.board.get_piece(pos)
-        
         if not piece:
-            return jsonify({"error": "No piece at position"}), 400
-        
+            raise HTTPException(status_code=400, detail="No piece at position")
         if piece.color != session.engine.current_player:
-            return jsonify({"error": "Not your piece"}), 400
-        
+            raise HTTPException(status_code=400, detail="Not your piece")
         rules = session.engine.get_current_player_rules()
         moves = rules.get_legal_moves(piece, session.engine.board)
-        
-        move_notations = [move.to_pos.to_notation() for move in moves]
-        return jsonify({"legal_moves": move_notations})
+        return {"legal_moves": [m.to_pos.to_notation() for m in moves]}
+    except HTTPException:
+        raise
     except Exception as e:
-        return jsonify({"error": str(e)}), 400
+        raise HTTPException(status_code=400, detail=str(e))
