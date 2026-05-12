@@ -7,6 +7,13 @@ export interface GamePiece {
   has_moved: boolean;
 }
 
+export interface HistoryEntry {
+  notation: string | null;
+  pieces: GamePiece[];
+  move_number: number;
+  player: 'white' | 'black' | null;
+}
+
 export interface GameState {
   white_country: string;
   black_country: string;
@@ -17,6 +24,7 @@ export interface GameState {
   winner: string | null;
   white_gulag: string | null;
   black_gulag: string | null;
+  move_history: HistoryEntry[];
 }
 
 export interface GameSession {

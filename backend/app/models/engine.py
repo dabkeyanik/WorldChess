@@ -9,27 +9,93 @@ from .rules import get_country_rules, CountryRules
 
 class GameEngine:
     """Main game engine managing a world chess game"""
-    
+
     def __init__(self, white_country: Country, black_country: Country):
         """Initialize game with two countries"""
         if white_country == black_country:
             raise ValueError("Both players cannot be the same country")
-        
+
         self.white_country = white_country
         self.black_country = black_country
-        
+
         self.board = ChessBoard()
         self.white_rules = get_country_rules(white_country, Color.WHITE)
         self.black_rules = get_country_rules(black_country, Color.BLACK)
-        
+
         # Apply country-specific setup
         self.white_rules.setup_pieces(self.board)
         self.black_rules.setup_pieces(self.board)
-        
+
         self.current_player = Color.WHITE
         self.move_history: List[Tuple[Move, Dict]] = []
+        self.move_log: List[Dict] = []  # {notation, pieces, move_number, player}
+        self._initial_snapshot = self._get_pieces_snapshot()
         self.game_over = False
         self.winner: Optional[Color] = None
+
+    def _get_pieces_snapshot(self) -> List[Dict]:
+        pieces = []
+        for rank in self.board.board:
+            for piece in rank:
+                if piece:
+                    pieces.append({
+                        "type": piece.type.value,
+                        "color": piece.color.value,
+                        "position": piece.position.to_notation(),
+                        "has_moved": piece.has_moved,
+                    })
+        return pieces
+
+    def _compute_san(self, move: Move, piece: Piece) -> str:
+        """
+        Compute Standard Algebraic Notation for a move.
+        Must be called BEFORE apply_move so the board reflects the pre-move state.
+        """
+        PROMO = {PieceType.QUEEN: 'Q', PieceType.ROOK: 'R',
+                 PieceType.BISHOP: 'B', PieceType.KNIGHT: 'N'}
+        LETTER = {PieceType.ROOK: 'R', PieceType.KNIGHT: 'N',
+                  PieceType.BISHOP: 'B', PieceType.QUEEN: 'Q', PieceType.KING: 'K'}
+
+        if move.is_castle:
+            return 'O-O' if move.to_pos.file > move.from_pos.file else 'O-O-O'
+
+        dest = move.to_pos.to_notation()
+        is_cap = move.is_capture or move.is_en_passant
+
+        if piece.type == PieceType.PAWN:
+            if is_cap:
+                san = f"{chr(ord('a') + move.from_pos.file)}x{dest}"
+            else:
+                san = dest
+            if move.promotion_to:
+                san += f"={PROMO.get(move.promotion_to, '?')}"
+            return san
+
+        # Non-pawn: find other same-type/color pieces that could also reach dest
+        rules = self.white_rules if piece.color == Color.WHITE else self.black_rules
+        rivals = []
+        for rank_row in self.board.board:
+            for other in rank_row:
+                if (other and other is not piece
+                        and other.type == piece.type and other.color == piece.color):
+                    other_moves = rules.get_legal_moves(other, self.board)
+                    if any(m.to_pos == move.to_pos for m in other_moves):
+                        rivals.append(other)
+
+        disambig = ''
+        if rivals:
+            if all(r.position.file != move.from_pos.file for r in rivals):
+                disambig = chr(ord('a') + move.from_pos.file)
+            elif all(r.position.rank != move.from_pos.rank for r in rivals):
+                disambig = str(move.from_pos.rank + 1)
+            else:
+                disambig = move.from_pos.to_notation()
+
+        san = LETTER[piece.type] + disambig
+        if is_cap:
+            san += 'x'
+        san += dest
+        return san
     
     def get_current_player_rules(self) -> CountryRules:
         """Get rules for current player's country"""
@@ -75,7 +141,10 @@ class GameEngine:
         piece = self.board.get_piece(move.from_pos)
         if not piece or piece.color != self.current_player:
             return False
-        
+
+        move_num = len(self.move_history) + 1
+        player_str = self.current_player.value
+
         rules = self.get_current_player_rules()
         legal_moves = rules.get_legal_moves(piece, self.board)
 
@@ -99,6 +168,9 @@ class GameEngine:
             matched = Move(matched.from_pos, matched.to_pos, move.promotion_to,
                            matched.is_capture, matched.is_en_passant, matched.is_castle)
 
+        # Compute SAN before applying — board must still be in pre-move state
+        san = self._compute_san(matched, piece)
+
         result = rules.apply_move(matched, self.board)
 
         # Update standard en passant target (cleared every turn; set only on double pawn moves)
@@ -121,6 +193,12 @@ class GameEngine:
 
         # Record move before any early return
         self.move_history.append((matched, result))
+        self.move_log.append({
+            "notation": san,
+            "pieces": self._get_pieces_snapshot(),
+            "move_number": move_num,
+            "player": player_str,
+        })
 
         if opponent_king is None:
             self.game_over = True
@@ -151,6 +229,10 @@ class GameEngine:
                         "has_moved": piece.has_moved
                     })
         
+        # Build move history: entry 0 = initial position, entries 1..n = after each move
+        history = [{"notation": None, "pieces": self._initial_snapshot,
+                    "move_number": 0, "player": None}] + self.move_log
+
         state: Dict = {
             "white_country": self.white_country.value,
             "black_country": self.black_country.value,
@@ -161,6 +243,7 @@ class GameEngine:
             "winner": self.winner.value if self.winner else None,
             "white_gulag": None,
             "black_gulag": None,
+            "move_history": history,
         }
 
         # Expose gulag positions for Russia players

@@ -1,7 +1,7 @@
 /**Game board component */
 
 import React, { useState, useEffect } from 'react';
-import { GameSession, GameState, GamePiece } from '../types/game';
+import { GameSession, GameState, GamePiece, HistoryEntry } from '../types/game';
 import { gameAPI } from '../utils/api';
 import { notationToCoordinates, coordinatesToNotation, getPieceSymbol } from '../utils/chess';
 import { COUNTRY_DESCRIPTIONS } from '../utils/countryDescriptions';
@@ -20,6 +20,8 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
   const [gameEnded, setGameEnded] = useState(false);
   // Pending promotion: holds from/to squares while waiting for piece selection
   const [promotionPending, setPromotionPending] = useState<{ from: string; to: string } | null>(null);
+  // null = live, number = index into gameState.move_history being reviewed
+  const [viewingIndex, setViewingIndex] = useState<number | null>(null);
 
   // Sync game state when parent session updates (App.tsx owns the poll)
   useEffect(() => {
@@ -36,6 +38,26 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
     return () => clearTimeout(t);
   }, [error]);
 
+  // Arrow-key navigation through move history
+  useEffect(() => {
+    const histLen = gameState?.move_history?.length ?? 0;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft') {
+        setViewingIndex(prev => {
+          const current = prev ?? histLen;
+          return Math.max(0, current - 1);
+        });
+      } else if (e.key === 'ArrowRight') {
+        setViewingIndex(prev => {
+          if (prev === null) return null;
+          const next = prev + 1;
+          return next >= histLen ? null : next;
+        });
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [gameState?.move_history?.length]);
 
   const isRussiaPlayer =
     (playerColor === 'white' && gameState?.white_country === 'RUSSIA') ||
@@ -74,6 +96,10 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
 
   const handleSquareClick = async (square: string) => {
     if (!gameState || needsGulagSelection) return;
+    if (viewingIndex !== null) {
+      setError('Return to live to make moves (click "Live" or press →)');
+      return;
+    }
 
     try {
       const piece = gameState?.pieces.find((p) => p.position === square);
@@ -191,19 +217,24 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
     return <div className="game-board">Loading game...</div>;
   }
 
-  const getPieceAt = (file: number, rank: number): GamePiece | undefined => {
+  const isFlipped = playerColor === 'black';
+  const displayedPieces: GamePiece[] =
+    viewingIndex !== null
+      ? (gameState.move_history?.[viewingIndex]?.pieces ?? gameState.pieces)
+      : gameState.pieces;
+
+  const getDisplayedPieceAt = (file: number, rank: number): GamePiece | undefined => {
     const notation = coordinatesToNotation(file, rank);
-    return gameState.pieces.find((p) => p.position === notation);
+    return displayedPieces.find((p) => p.position === notation);
   };
 
-  const isFlipped = playerColor === 'black';
   const squares = [];
   for (let rank = 7; rank >= 0; rank--) {
     for (let file = 0; file < 8; file++) {
       const notation = coordinatesToNotation(file, rank);
-      const piece = getPieceAt(file, rank);
-      const isSelected = selectedSquare === notation;
-      const isLegal = legalMoves.includes(notation);
+      const piece = getDisplayedPieceAt(file, rank);
+      const isSelected = viewingIndex === null && selectedSquare === notation;
+      const isLegal = viewingIndex === null && legalMoves.includes(notation);
       const isLight = (file + rank) % 2 === 0;
       const isGulag =
         (notation === gameState.white_gulag) || (notation === gameState.black_gulag);
@@ -327,22 +358,73 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
         </div>
       )}
       <div className="game-info">
-        <h2>World Chess Game</h2>
-        <p>White: {gameState.white_country}</p>
-        <p>Black: {gameState.black_country}</p>
-        <p>Current Player: {gameState.current_player.toUpperCase()}</p>
-        <p>Move #{gameState.move_count}</p>
-        <p>📍 You are: <strong>{playerColor?.toUpperCase() || 'Unknown'}</strong></p>
-        {isCurrentPlayer ? (
-          <p className="your-turn">Your turn!</p>
-        ) : (
-          <p className="waiting">Waiting for opponent...</p>
-        )}
-        {error && <p className="error">{error}</p>}
+        <div className="game-status">
+          <h2>World Chess</h2>
+          <p>White: {gameState.white_country}</p>
+          <p>Black: {gameState.black_country}</p>
+          <p>Move #{gameState.move_count}</p>
+          <p>You are: <strong>{playerColor?.toUpperCase() || 'Unknown'}</strong></p>
+          {viewingIndex !== null ? (
+            <div className="viewing-banner">
+              <span>
+                {viewingIndex === 0
+                  ? 'Start position'
+                  : `After move ${viewingIndex}`}
+              </span>
+              <button className="live-btn" onClick={() => setViewingIndex(null)}>
+                ▶ Live
+              </button>
+            </div>
+          ) : isCurrentPlayer ? (
+            <p className="your-turn">Your turn!</p>
+          ) : (
+            <p className="waiting">Waiting for opponent...</p>
+          )}
+          {error && <p className="error">{error}</p>}
+          {isRussiaPlayer && (
+            <p style={{ marginTop: '8px' }}>Gulag prisoner: <strong>{myGulag ?? 'none'}</strong></p>
+          )}
+        </div>
 
-        {isRussiaPlayer && (
-          <div style={{ marginTop: '8px' }}>
-            <p>Gulag prisoner: <strong>{myGulag ?? 'none'}</strong></p>
+        {/* Move history list */}
+        {gameState.move_history && gameState.move_history.length > 1 && (
+          <div className="move-history-panel">
+            <h3>Moves</h3>
+            <div className="move-history-list">
+              {/* Group into pairs: white move + black move per row */}
+              {Array.from(
+                { length: Math.ceil((gameState.move_history.length - 1) / 2) },
+                (_, pairIdx) => {
+                  const whiteEntry: HistoryEntry | undefined = gameState.move_history[pairIdx * 2 + 1];
+                  const blackEntry: HistoryEntry | undefined = gameState.move_history[pairIdx * 2 + 2];
+                  const whiteIdx = pairIdx * 2 + 1;
+                  const blackIdx = pairIdx * 2 + 2;
+                  return (
+                    <div key={pairIdx} className="move-row">
+                      <span className="move-num">{pairIdx + 1}.</span>
+                      {whiteEntry && (
+                        <button
+                          className={`move-btn${viewingIndex === whiteIdx ? ' active' : ''}`}
+                          onClick={() => setViewingIndex(whiteIdx)}
+                        >
+                          {whiteEntry.notation}
+                        </button>
+                      )}
+                      {blackEntry ? (
+                        <button
+                          className={`move-btn${viewingIndex === blackIdx ? ' active' : ''}`}
+                          onClick={() => setViewingIndex(blackIdx)}
+                        >
+                          {blackEntry.notation}
+                        </button>
+                      ) : (
+                        <span className="move-btn-placeholder" />
+                      )}
+                    </div>
+                  );
+                }
+              )}
+            </div>
           </div>
         )}
       </div>
