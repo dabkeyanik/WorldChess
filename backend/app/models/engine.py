@@ -76,25 +76,43 @@ class GameEngine:
         if not piece or piece.color != self.current_player:
             return False
         
-        if not self.is_move_legal(piece, move):
-            return False
-        
-        # Apply move using country rules
         rules = self.get_current_player_rules()
-        result = rules.apply_move(move, self.board)
+        legal_moves = rules.get_legal_moves(piece, self.board)
+
+        matched = next(
+            (m for m in legal_moves if m.from_pos == move.from_pos and m.to_pos == move.to_pos),
+            None
+        )
+
+        # Check opponent veto (e.g. India 2-attacker rule)
+        if matched is None:
+            return False
+        target = self.board.get_piece(matched.to_pos)
+        if target:
+            defending_rules = (self.black_rules if self.current_player == Color.WHITE
+                               else self.white_rules)
+            if not defending_rules.allows_capture_at(matched.to_pos, self.board):
+                return False
+
+        # Preserve client's promotion choice, use server flags for everything else
+        if move.promotion_to:
+            matched = Move(matched.from_pos, matched.to_pos, move.promotion_to,
+                           matched.is_capture, matched.is_en_passant, matched.is_castle)
+
+        result = rules.apply_move(matched, self.board)
 
         # Update standard en passant target (cleared every turn; set only on double pawn moves)
         self.board.en_passant_target = None
-        moved_piece = self.board.get_piece(move.to_pos)
+        moved_piece = self.board.get_piece(matched.to_pos)
         if (moved_piece and moved_piece.type == PieceType.PAWN and
-                move.to_pos.file == move.from_pos.file and
-                abs(move.to_pos.rank - move.from_pos.rank) == 2):
-            ep_rank = (move.from_pos.rank + move.to_pos.rank) // 2
-            self.board.en_passant_target = Position(move.to_pos.file, ep_rank)
+                matched.to_pos.file == matched.from_pos.file and
+                abs(matched.to_pos.rank - matched.from_pos.rank) == 2):
+            ep_rank = (matched.from_pos.rank + matched.to_pos.rank) // 2
+            self.board.en_passant_target = Position(matched.to_pos.file, ep_rank)
 
         # Notify the opponent's rules about this move (e.g. France en passant tracking)
         opponent_rules = self.black_rules if self.current_player == Color.WHITE else self.white_rules
-        opponent_rules.on_opponent_move(move, self.board)
+        opponent_rules.on_opponent_move(matched, self.board)
 
         # Check win condition (king captured, not checkmate)
         opponent_color = Color.BLACK if self.current_player == Color.WHITE else Color.WHITE
@@ -102,7 +120,7 @@ class GameEngine:
         opponent_king = opponent_rules.find_royal_piece(self.board)
 
         # Record move before any early return
-        self.move_history.append((move, result))
+        self.move_history.append((matched, result))
 
         if opponent_king is None:
             self.game_over = True
