@@ -42,7 +42,7 @@ class GameAPI {
   async startGame(
     sessionId: string,
     whiteCountry: string,
-    blackCountry: string
+    blackCountry: string,
   ): Promise<GameSession> {
     const response = await this.api.post(`/session/${sessionId}/start`, {
       white_country: whiteCountry,
