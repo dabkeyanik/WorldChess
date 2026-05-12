@@ -24,6 +24,7 @@ export interface GameState {
   winner: string | null;
   white_gulag: string | null;
   black_gulag: string | null;
+  poisoned_squares: string[];
   move_history: HistoryEntry[];
 }
 

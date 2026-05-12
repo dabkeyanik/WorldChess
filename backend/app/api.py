@@ -148,9 +148,9 @@ def get_legal_moves(session_id: str, piece_pos: str):
             raise HTTPException(status_code=400, detail="No piece at position")
         if piece.color != session.engine.current_player:
             raise HTTPException(status_code=400, detail="Not your piece")
-        rules = session.engine.get_current_player_rules()
-        moves = rules.get_legal_moves(piece, session.engine.board)
-        return {"legal_moves": [m.to_pos.to_notation() for m in moves]}
+        engine = session.engine
+        legal = engine.get_effective_legal_moves(piece)
+        return {"legal_moves": [m.to_pos.to_notation() for m in legal]}
     except HTTPException:
         raise
     except Exception as e:
