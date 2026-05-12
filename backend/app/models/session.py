@@ -19,7 +19,9 @@ class GameSession:
         self.status = "waiting"  # waiting, playing, finished
     
     def add_player(self, player_id: str) -> bool:
-        """Add a player to the session, returns False if full"""
+        """Add a player to the session, returns False if full with different players"""
+        if self.white_player_id == player_id or self.black_player_id == player_id:
+            return True  # existing player rejoining
         if self.white_player_id is None:
             self.white_player_id = player_id
             return True
