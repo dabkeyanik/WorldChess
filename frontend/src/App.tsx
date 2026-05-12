@@ -13,10 +13,10 @@ const App: React.FC = () => {
   const [screen, setScreen] = useState<AppScreen>('lobby');
   const [session, setSession] = useState<GameSession | null>(null);
   const [playerId] = useState<string>(() => {
-    const stored = localStorage.getItem('worldchess_player_id');
+    const stored = sessionStorage.getItem('worldchess_player_id');
     if (stored) return stored;
     const id = `player_${Math.random().toString(36).substr(2, 9)}`;
-    localStorage.setItem('worldchess_player_id', id);
+    sessionStorage.setItem('worldchess_player_id', id);
     return id;
   });
   const [playerColor, setPlayerColor] = useState<'white' | 'black' | null>(null);
