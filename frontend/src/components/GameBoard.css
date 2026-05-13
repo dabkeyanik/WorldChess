@@ -205,6 +205,65 @@
   outline-offset: -3px;
 }
 
+.square.cartel-boss {
+  background-color: rgba(243, 156, 18, 0.45) !important;
+}
+
+.square.cartel-boss .piece {
+  filter: drop-shadow(0 0 7px #f39c12) drop-shadow(0 0 3px #f1c40f);
+}
+
+.square.cartel-boss::after {
+  content: '👑';
+  position: absolute;
+  top: 1px;
+  right: 2px;
+  font-size: 9px;
+  line-height: 1;
+  pointer-events: none;
+}
+
+/* Cartel boss pawn picker */
+.cartel-boss-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  margin: 8px 0 12px;
+}
+
+.cartel-boss-pawn-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  background: #f8f9fa;
+  border: 2px solid #dee2e6;
+  border-radius: 6px;
+  padding: 8px 10px;
+  cursor: pointer;
+  transition: all 0.12s;
+  min-width: 44px;
+}
+
+.cartel-boss-pawn-btn:hover {
+  background: #fff3cd;
+  border-color: #f39c12;
+  transform: translateY(-2px);
+  box-shadow: 0 2px 8px rgba(243, 156, 18, 0.4);
+}
+
+.cartel-boss-pawn-symbol {
+  font-size: 28px;
+  line-height: 1;
+}
+
+.cartel-boss-pawn-label {
+  font-size: 11px;
+  color: #555;
+  font-family: monospace;
+}
+
 .square.poisoned-piece .piece {
   filter: drop-shadow(0 0 6px #27ae60) drop-shadow(0 0 2px #27ae60)
     hue-rotate(80deg) saturate(1.4);
@@ -519,4 +578,37 @@
   color: #999;
   margin-top: 10px;
   margin-bottom: 0;
+}
+
+/* Cartel boss captured notification */
+.boss-captured-banner {
+  position: fixed;
+  top: 32px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1100;
+  background: linear-gradient(135deg, #7b0000, #c0392b);
+  color: white;
+  padding: 16px 28px;
+  border-radius: 10px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+  animation: bossBannerIn 0.4s cubic-bezier(0.22, 1, 0.36, 1), bossBannerOut 0.5s 4.5s ease-in forwards;
+  max-width: 480px;
+  text-align: center;
+}
+
+.boss-captured-text {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+@keyframes bossBannerIn {
+  from { opacity: 0; transform: translateX(-50%) translateY(-20px); }
+  to   { opacity: 1; transform: translateX(-50%) translateY(0); }
+}
+
+@keyframes bossBannerOut {
+  from { opacity: 1; }
+  to   { opacity: 0; }
 }

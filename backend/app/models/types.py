@@ -21,6 +21,7 @@ class Country(Enum):
     JAPAN = "JAPAN"
     AUSTRALIA = "AUSTRALIA"
     MEXICO = "MEXICO"
+    COLOMBIA = "COLOMBIA"
 
 class PieceType(Enum):
     """Chess piece types"""

@@ -119,4 +119,14 @@ export const COUNTRY_DESCRIPTIONS: Record<string, CountryDescription> = {
       'Mexican pawns on the 4th rank form a wall — enemy pieces cannot jump over them',
     ],
   },
+  COLOMBIA: {
+    name: 'Colombia',
+    emoji: '🇨🇴',
+    rules: [
+      'Secretly designate one pawn as the Cartel Boss at the start of the game',
+      'The Cartel Boss moves like a normal pawn but may move sideways 1 square once per game',
+      'If the Cartel Boss reaches the enemy back rank, it promotes to a queen and revives one captured pawn',
+      'If the Cartel Boss is captured, Colombia permanently loses the ability to promote any pawn',
+    ],
+  },
 };

@@ -768,6 +768,105 @@ class MexicoRules(CountryRules):
         return False
 
 
+class ColombiaRules(CountryRules):
+    """COLOMBIA: One pawn is the secret Cartel Boss.
+    Boss may move sideways 1 square once per game.
+    Boss promotion gives a queen + revives one captured pawn.
+    If boss is captured before promoting, all pawn promotion is disabled."""
+
+    def __init__(self, country: Country, color: Optional[Color] = None):
+        super().__init__(country, color)
+        self.cartel_boss: Optional[Piece] = None
+        self.sideways_used: bool = False
+        self.cartel_boss_dead: bool = False
+        self.cartel_boss_selected: bool = False  # True once the player has designated a boss
+
+    def set_cartel_boss(self, piece: Optional[Piece]) -> None:
+        self.cartel_boss = piece
+        if piece is not None:
+            self.cartel_boss_selected = True
+
+    def get_legal_moves(self, piece: Piece, board: ChessBoard) -> List[Move]:
+        moves = board.get_legal_moves(piece)
+
+        if piece.type != PieceType.PAWN:
+            return moves
+
+        # Cartel boss sideways move (once per game)
+        if self.cartel_boss is not None and piece is self.cartel_boss and not self.sideways_used:
+            for df in [-1, 1]:
+                side_pos = Position(piece.position.file + df, piece.position.rank)
+                if board.is_valid_position(side_pos):
+                    target = board.get_piece(side_pos)
+                    if not target:
+                        moves.append(Move(piece.position, side_pos))
+                    elif target.color != piece.color:
+                        moves.append(Move(piece.position, side_pos, is_capture=True))
+
+        return moves
+
+    def apply_move(self, move: Move, board: ChessBoard) -> Dict:
+        piece = board.get_piece(move.from_pos)
+        is_boss = self.cartel_boss is not None and piece is self.cartel_boss
+        promo_rank = 7 if self.color == Color.WHITE else 0
+        is_sideways = (piece is not None and piece.type == PieceType.PAWN
+                       and move.from_pos.rank == move.to_pos.rank)
+        is_boss_promoting = is_boss and move.to_pos.rank == promo_rank
+
+        if is_boss and is_sideways:
+            self.sideways_used = True
+
+        # Force queen for the boss's promotion (rule mandates it)
+        if is_boss_promoting:
+            move = Move(move.from_pos, move.to_pos, PieceType.QUEEN,
+                        move.is_capture, move.is_en_passant, move.is_castle)
+
+        if self.cartel_boss_dead:
+            # Pawns can reach the back rank but stay as pawns — skip base promotion logic
+            result: Dict = {"captures": []}
+            p = board.remove_piece(move.from_pos)
+            if not p:
+                return result
+            if move.is_en_passant:
+                captured = board.remove_piece(Position(move.to_pos.file, move.from_pos.rank))
+            else:
+                captured = board.remove_piece(move.to_pos)
+            if captured:
+                result["captures"].append(captured)
+            p.position = move.to_pos
+            p.has_moved = True
+            board.place_piece(p)
+            return result
+
+        result = super().apply_move(move, board)
+
+        if is_boss_promoting:
+            # Revive one captured pawn: search from starting rank outward toward the centre
+            ranks = range(1, 5) if self.color == Color.WHITE else range(6, 2, -1)
+            revived = False
+            for r in ranks:
+                for f in range(8):
+                    revive_pos = Position(f, r)
+                    if not board.get_piece(revive_pos):
+                        new_pawn = Piece(PieceType.PAWN, self.color, revive_pos)
+                        board.place_piece(new_pawn)
+                        result["revived_pawn"] = revive_pos.to_notation()
+                        revived = True
+                        break
+                if revived:
+                    break
+            self.cartel_boss = None  # promoted — boss role ends
+
+        return result
+
+    def on_opponent_move(self, move: Move, board: ChessBoard) -> None:
+        if self.cartel_boss is not None:
+            at_pos = board.get_piece(self.cartel_boss.position)
+            if at_pos is not self.cartel_boss:
+                self.cartel_boss_dead = True
+                self.cartel_boss = None
+
+
 # Country rules registry
 COUNTRY_RULES: Dict[Country, type] = {
     Country.USA: USARules,
@@ -783,6 +882,7 @@ COUNTRY_RULES: Dict[Country, type] = {
     Country.RUSSIA: RussiaRules,
     Country.AUSTRALIA: AustraliaRules,
     Country.MEXICO: MexicoRules,
+    Country.COLOMBIA: ColombiaRules,
 }
 
 def get_country_rules(country: Country, color: Optional[Color] = None) -> CountryRules:
