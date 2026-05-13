@@ -5,10 +5,13 @@ API routes for the World Chess backend
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 from typing import Optional
+from slowapi import Limiter
+from slowapi.util import get_remote_address
 from .models.types import Country, Color, Position, Move, PieceType
 from .state import session_manager
 
 router = APIRouter()
+limiter = Limiter(key_func=get_remote_address)
 
 
 class JoinRequest(BaseModel):
@@ -41,8 +44,9 @@ def get_countries():
 
 
 @router.post("/session")
-def create_session():
-    session = session_manager.create_session()
+@limiter.limit("20/minute")
+def create_session(request: Request):
+    session = session_manager.create_session()  # save() called inside
     return {"session_id": session.session_id, "status": session.status}
 
 
@@ -72,6 +76,7 @@ def join_session(session_id: str, body: JoinRequest):
         raise HTTPException(status_code=404, detail="Session not found")
     if session.add_player(body.player_id):
         session.touch()
+        session_manager.save()
         player_color = "white" if session.white_player_id == body.player_id else "black"
         return {"session_id": session_id, "player_color": player_color}
     # Session is full — join as spectator
@@ -93,6 +98,7 @@ def start_session(session_id: str, body: StartRequest):
     if not session.start_game(white_country_enum, black_country_enum):
         raise HTTPException(status_code=400, detail="Cannot start game")
     session.touch()
+    session_manager.save()
     return session.to_dict()
 
 
@@ -103,7 +109,6 @@ async def make_move(session_id: str, request: Request):
     from_pos_str = data.get("from")
     to_pos_str = data.get("to")
     promotion_str = data.get("promotion_to")
-
     player_id = data.get("player_id")
 
     session = session_manager.get_session(session_id)
@@ -132,6 +137,7 @@ async def make_move(session_id: str, request: Request):
 
         if session.engine.make_move(move):
             session.touch()
+            session_manager.save()
             return session.engine.get_game_state()
         raise HTTPException(status_code=400, detail="Invalid move")
     except HTTPException:
@@ -159,6 +165,7 @@ def set_gulag(session_id: str, body: GulagRequest):
         else:
             rules.set_gulag(None)
         session.touch()
+        session_manager.save()
         return session.engine.get_game_state()
     except HTTPException:
         raise
@@ -182,6 +189,7 @@ def set_cartel_boss(session_id: str, body: CartelBossRequest):
             raise HTTPException(status_code=400, detail="No valid pawn at that position")
         rules.set_cartel_boss(piece)
         session.touch()
+        session_manager.save()
         return session.engine.get_game_state()
     except HTTPException:
         raise

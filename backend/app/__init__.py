@@ -10,22 +10,30 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
-from .api import router
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from .api import router, limiter
 from .state import session_manager
 
 log = logging.getLogger(__name__)
 
 CLEANUP_INTERVAL = 300   # run every 5 minutes
-WAITING_TTL     = 1800   # unstarted sessions expire after 30 minutes
-ACTIVE_TTL      = 7200   # started/finished sessions expire after 2 hours
+WAITING_TTL      = 1800  # unstarted sessions expire after 30 minutes
+ACTIVE_TTL       = 7200  # playing sessions expire after 2 hours
+
+# CORS — default to allow all in dev, restrict in prod via env var
+# Example: ALLOWED_ORIGINS=https://yourdomain.com
+_raw = os.environ.get('ALLOWED_ORIGINS', '*')
+ALLOWED_ORIGINS = [o.strip() for o in _raw.split(',')] if _raw != '*' else ['*']
 
 
 async def _cleanup_loop() -> None:
     while True:
         await asyncio.sleep(CLEANUP_INTERVAL)
-        removed = session_manager.cleanup(waiting_ttl=WAITING_TTL, active_ttl=ACTIVE_TTL)
-        if removed:
-            log.info("Session cleanup: removed %d stale session(s)", removed)
+        try:
+            session_manager.cleanup(waiting_ttl=WAITING_TTL, active_ttl=ACTIVE_TTL)
+        except Exception:
+            log.exception("Error during session cleanup")
 
 
 @asynccontextmanager
@@ -37,9 +45,12 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=ALLOWED_ORIGINS,
     allow_methods=["*"],
     allow_headers=["*"],
 )

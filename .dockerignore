@@ -1,0 +1,12 @@
+backend/venv/
+backend/__pycache__/
+backend/**/__pycache__/
+backend/*.pkl
+backend/*.pkl.tmp
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+frontend/.env.local
+frontend/.env.*.local
+.git/
+*.md

@@ -4,6 +4,8 @@ Game session management for multiplayer
 
 import uuid
 import time
+import pickle
+import os
 import logging
 from typing import Dict, Optional
 from .types import Country, Color
@@ -12,9 +14,10 @@ import random
 
 log = logging.getLogger(__name__)
 
+
 class GameSession:
     """Manages a single game session"""
-    
+
     def __init__(self, session_id: Optional[str] = None):
         self.session_id = session_id or str(uuid.uuid4())
         self.white_player_id: Optional[str] = None
@@ -29,7 +32,7 @@ class GameSession:
 
     def add_spectator(self, player_id: str) -> None:
         self.spectators.add(player_id)
-    
+
     def add_player(self, player_id: str) -> bool:
         """Add a player to the session, returns False if full with different players"""
         if self.white_player_id == player_id or self.black_player_id == player_id:
@@ -41,26 +44,23 @@ class GameSession:
             self.black_player_id = player_id
             return True
         return False
-    
+
     def start_game(self, white_country: Country, black_country: Country) -> bool:
         """Start the game with given countries"""
         if not self.white_player_id or not self.black_player_id:
             return False
-        
         try:
             self.engine = GameEngine(white_country, black_country)
             self.status = "playing"
             return True
         except ValueError:
             return False
-    
+
     def spin_country(self) -> Country:
-        """Randomly spin for a country"""
         countries = list(Country)
         return random.choice(countries)
-    
+
     def to_dict(self) -> Dict:
-        """Convert session to dict for JSON"""
         return {
             "session_id": self.session_id,
             "white_player_id": self.white_player_id,
@@ -71,35 +71,63 @@ class GameSession:
 
 
 class SessionManager:
-    """Manages multiple game sessions"""
-    
-    def __init__(self):
+    """Manages multiple game sessions with optional disk persistence."""
+
+    def __init__(self, persistence_path: Optional[str] = None):
         self.sessions: Dict[str, GameSession] = {}
-    
+        self._path = persistence_path
+        if self._path:
+            self._load()
+
+    # ── persistence ───────────────────────────────────────────────────────────
+
+    def _load(self) -> None:
+        if not self._path or not os.path.exists(self._path):
+            return
+        try:
+            with open(self._path, 'rb') as f:
+                self.sessions = pickle.load(f)
+            log.info("Loaded %d session(s) from %s", len(self.sessions), self._path)
+        except Exception as e:
+            log.warning("Could not load sessions from %s (%s) — starting fresh", self._path, e)
+            self.sessions = {}
+
+    def save(self) -> None:
+        """Atomically persist all sessions to disk."""
+        if not self._path:
+            return
+        try:
+            tmp = self._path + '.tmp'
+            with open(tmp, 'wb') as f:
+                pickle.dump(self.sessions, f, protocol=pickle.HIGHEST_PROTOCOL)
+            os.replace(tmp, self._path)
+        except Exception as e:
+            log.error("Failed to save sessions to %s: %s", self._path, e)
+
+    # ── session operations ────────────────────────────────────────────────────
+
     def create_session(self) -> GameSession:
-        """Create a new game session"""
         session = GameSession()
         self.sessions[session.session_id] = session
+        self.save()
         return session
-    
+
     def get_session(self, session_id: str) -> Optional[GameSession]:
-        """Get a session by ID"""
         return self.sessions.get(session_id)
-    
+
     def delete_session(self, session_id: str) -> bool:
-        """Delete a session"""
         if session_id in self.sessions:
             del self.sessions[session_id]
+            self.save()
             return True
         return False
 
-    def cleanup(self,
-                waiting_ttl: int = 1800,
-                active_ttl: int = 7200) -> int:
-        """Remove stale sessions. Returns the number removed.
+    def cleanup(self, waiting_ttl: int = 1800, active_ttl: int = 7200) -> int:
+        """Remove stale sessions and persist. Returns the number removed.
 
         waiting_ttl: seconds before an unstarted session expires (default 30 min)
-        active_ttl:  seconds before a started/finished session expires (default 2 h)
+        active_ttl:  seconds before a playing session expires (default 2 h)
+        Finished sessions are skipped — a future archival system handles them.
         """
         now = time.monotonic()
         stale = [
@@ -111,4 +139,5 @@ class SessionManager:
             del self.sessions[sid]
         if stale:
             log.info("Cleaned up %d stale session(s): %s", len(stale), stale)
+            self.save()
         return len(stale)
