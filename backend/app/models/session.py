@@ -22,9 +22,13 @@ class GameSession:
         self.engine: Optional[GameEngine] = None
         self.status = "waiting"  # waiting, playing, finished
         self.last_activity: float = time.monotonic()
+        self.spectators: set = set()
 
     def touch(self) -> None:
         self.last_activity = time.monotonic()
+
+    def add_spectator(self, player_id: str) -> None:
+        self.spectators.add(player_id)
     
     def add_player(self, player_id: str) -> bool:
         """Add a player to the session, returns False if full with different players"""

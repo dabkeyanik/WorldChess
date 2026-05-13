@@ -70,11 +70,14 @@ def join_session(session_id: str, body: JoinRequest):
     session = session_manager.get_session(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
-    if not session.add_player(body.player_id):
-        raise HTTPException(status_code=400, detail="Session is full")
+    if session.add_player(body.player_id):
+        session.touch()
+        player_color = "white" if session.white_player_id == body.player_id else "black"
+        return {"session_id": session_id, "player_color": player_color}
+    # Session is full — join as spectator
+    session.add_spectator(body.player_id)
     session.touch()
-    player_color = "white" if session.white_player_id == body.player_id else "black"
-    return {"session_id": session_id, "player_color": player_color}
+    return {"session_id": session_id, "player_color": "spectator"}
 
 
 @router.post("/session/{session_id}/start")
@@ -101,9 +104,18 @@ async def make_move(session_id: str, request: Request):
     to_pos_str = data.get("to")
     promotion_str = data.get("promotion_to")
 
+    player_id = data.get("player_id")
+
     session = session_manager.get_session(session_id)
     if not session or not session.engine:
         raise HTTPException(status_code=404, detail="Session not found")
+
+    # Validate the requester is the current player
+    current_color = session.engine.current_player
+    expected_id = (session.white_player_id if current_color == Color.WHITE
+                   else session.black_player_id)
+    if player_id != expected_id:
+        raise HTTPException(status_code=403, detail="It is not your turn")
 
     try:
         from_position = Position.from_notation(from_pos_str)

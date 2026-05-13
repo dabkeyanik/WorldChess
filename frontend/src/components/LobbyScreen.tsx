@@ -10,6 +10,7 @@ interface LobbyScreenProps {
   session: GameSession | null;
   playerId: string;
   playerColor: 'white' | 'black' | null;
+  isSpectator: boolean;
   onCreateSession: () => void;
   onJoinSession: (sessionId: string) => void;
   onStartGame: (whiteCountry: string, blackCountry: string) => void;
@@ -34,6 +35,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
   session,
   playerId,
   playerColor,
+  isSpectator,
   onCreateSession,
   onJoinSession,
   onStartGame,
@@ -113,7 +115,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
           <div className="session-info">
             <p>Session ID: <code>{session.session_id}</code></p>
             <p>Your ID: <code>{playerId}</code></p>
-            <p>Your Color: <strong>{playerColor || 'Waiting...'}</strong></p>
+            <p>Your Role: <strong>{isSpectator ? '👁 Spectating' : (playerColor?.toUpperCase() || 'Waiting...')}</strong></p>
             <p>
               White Player: {session.white_player_id ? '✓ Connected' : '⏳ Waiting...'}
             </p>
@@ -122,7 +124,11 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
             </p>
           </div>
 
-          {canStartGame && (
+          {isSpectator && (
+            <p className="waiting-text">👁 You are spectating this game.</p>
+          )}
+
+          {canStartGame && !isSpectator && (
             <div className="country-selection">
               <h3>Select Countries</h3>
               <button onClick={handleSpinCountries} className="btn btn-secondary">
@@ -164,7 +170,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
             </div>
           )}
 
-          {!canStartGame && (
+          {!canStartGame && !isSpectator && (
             <p className="waiting-text">Waiting for both players to connect...</p>
           )}
         </div>

@@ -10,9 +10,11 @@ import './GameBoard.css';
 interface GameBoardProps {
   session: GameSession;
   playerColor: 'white' | 'black' | null;
+  playerId: string;
+  isSpectator: boolean;
 }
 
-const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
+const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, isSpectator }) => {
   const [gameState, setGameState] = useState<GameState | null>(session.game_state);
   const [selectedSquare, setSelectedSquare] = useState<string | null>(null);
   const [legalMoves, setLegalMoves] = useState<string[]>([]);
@@ -155,6 +157,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
 
   const handleSquareClick = async (square: string) => {
     if (!gameState || needsGulagSelection || needsCartelBossSelection) return;
+    if (isSpectator) return;
     if (viewingIndex !== null) {
       setError('Return to live to make moves (click "Live" or press →)');
       return;
@@ -185,7 +188,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
           // If boss is dead, pawns reach the back rank but don't promote — just send the move normally
           if (isColombiaPlayer && myCartelBossDead) {
             try {
-              const newGameState = await gameAPI.makeMove(session.session_id, selectedSquare, square);
+              const newGameState = await gameAPI.makeMove(session.session_id, selectedSquare, square, undefined, playerId);
               setGameState(newGameState);
               setSelectedSquare(null);
               setLegalMoves([]);
@@ -201,7 +204,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
           const isCartelBossMove = isColombiaPlayer && myCartelBoss === selectedSquare;
           if (isCartelBossMove) {
             try {
-              const newGameState = await gameAPI.makeMove(session.session_id, selectedSquare, square, 'queen');
+              const newGameState = await gameAPI.makeMove(session.session_id, selectedSquare, square, 'queen', playerId);
               setGameState(newGameState);
               setSelectedSquare(null);
               setLegalMoves([]);
@@ -220,7 +223,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
         }
 
         try {
-          const newGameState = await gameAPI.makeMove(session.session_id, selectedSquare, square);
+          const newGameState = await gameAPI.makeMove(session.session_id, selectedSquare, square, undefined, playerId);
           setGameState(newGameState);
           setSelectedSquare(null);
           setLegalMoves([]);
@@ -244,13 +247,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
 
       // Try to select a piece
       if (piece) {
-        // Debug log
-        console.log('Clicked piece:', piece.color, 'You are:', playerColor);
-
-        if (!playerColor) {
-          setError(`ERROR: Your color is not set! (playerColor is null)`);
-          return;
-        }
+        if (!playerColor) return;  // should not reach here (spectators exit early above)
 
         if (piece.color !== playerColor) {
           setError(`That's the opponent's piece! (You: ${playerColor}, Piece: ${piece.color})`);
@@ -292,7 +289,8 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
         session.session_id,
         promotionPending.from,
         promotionPending.to,
-        piece
+        piece,
+        playerId
       );
       setGameState(newGameState);
       setPromotionPending(null);
@@ -498,7 +496,10 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
           <p>White: {gameState.white_country}</p>
           <p>Black: {gameState.black_country}</p>
           <p>Move #{gameState.move_count}</p>
-          <p>You are: <strong>{playerColor?.toUpperCase() || 'Unknown'}</strong></p>
+          {isSpectator
+            ? <p className="spectating-label">👁 Spectating</p>
+            : <p>You are: <strong>{playerColor?.toUpperCase() || 'Unknown'}</strong></p>
+          }
           {viewingIndex !== null ? (
             <div className="viewing-banner">
               <span>
@@ -510,7 +511,8 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
                 ▶ Live
               </button>
             </div>
-          ) : isCurrentPlayer ? (
+          ) : isSpectator ? null
+            : isCurrentPlayer ? (
             <p className="your-turn">Your turn!</p>
           ) : (
             <p className="waiting">Waiting for opponent...</p>
