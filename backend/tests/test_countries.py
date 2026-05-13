@@ -1,0 +1,647 @@
+"""
+Country rule tests — one test per special mechanic.
+Run: cd backend && venv/Scripts/python -m pytest tests/ -v
+"""
+
+from app.models.types import Country, Color, Position, Move, PieceType, Piece
+from app.models.engine import GameEngine
+
+
+# ── helpers ──────────────────────────────────────────────────────────────────
+
+def pos(notation):
+    return Position.from_notation(notation)
+
+def make(frm, to, **kwargs):
+    return Move(pos(frm), pos(to), **kwargs)
+
+def engine(white: Country, black: Country) -> GameEngine:
+    return GameEngine(white, black)
+
+def apply(eng, frm, to, **kwargs):
+    """Make a move and assert it succeeds."""
+    m = make(frm, to, **kwargs)
+    ok = eng.make_move(m)
+    assert ok, f"Move {frm}->{to} was rejected"
+    return eng
+
+def place(board, piece_type, color, notation):
+    """Place a piece directly on the board (for test setup)."""
+    p = Piece(piece_type, color, pos(notation))
+    board.place_piece(p)
+    return p
+
+def clear(board, notation):
+    board.board[pos(notation).rank][pos(notation).file] = None
+
+
+# ── USA ──────────────────────────────────────────────────────────────────────
+
+class TestUSA:
+    def test_no_rooks_at_start(self):
+        eng = engine(Country.USA, Country.UK)
+        assert eng.board.get_piece(pos("a1")) is None
+        assert eng.board.get_piece(pos("h1")) is None
+
+    def test_pawn_attack_in_place(self):
+        """USA pawn captures diagonally without moving."""
+        eng = engine(Country.USA, Country.UK)
+        # Place a black pawn at f3, diagonal-forward from white e2 pawn
+        clear(eng.board, "f3")
+        place(eng.board, PieceType.PAWN, Color.BLACK, "f3")
+
+        apply(eng, "e2", "f3")   # USA pawn attacks f3 in place
+
+        assert eng.board.get_piece(pos("f3")) is None, "Enemy pawn should be captured"
+        assert eng.board.get_piece(pos("e2")) is not None, "USA pawn must stay in place"
+        assert eng.board.get_piece(pos("e2")).color == Color.WHITE
+
+
+# ── UK ───────────────────────────────────────────────────────────────────────
+
+class TestUK:
+    def test_no_queen_at_start(self):
+        eng = engine(Country.UK, Country.USA)
+        assert eng.board.get_piece(pos("d1")) is None
+
+    def test_king_slides_like_queen(self):
+        """UK king can slide multiple squares in a straight line."""
+        eng = engine(Country.UK, Country.USA)
+        # Clear e2/e3/e4 so the king can slide up the e-file
+        clear(eng.board, "e2")
+        clear(eng.board, "e3")
+        clear(eng.board, "e4")
+
+        apply(eng, "e1", "e4")   # 3-square slide — impossible for a normal king
+
+        king = eng.board.get_piece(pos("e4"))
+        assert king is not None and king.type == PieceType.KING
+
+    def test_pawn_captures_forward(self):
+        """UK pawn can capture a piece directly in front of it."""
+        eng = engine(Country.UK, Country.USA)
+        apply(eng, "e2", "e4")
+        apply(eng, "e7", "e5")   # black pawn directly in front of white e4
+        apply(eng, "e4", "e5")   # white UK pawn captures forward
+        pawn = eng.board.get_piece(pos("e5"))
+        assert pawn is not None and pawn.color == Color.WHITE
+
+
+# ── FRANCE ───────────────────────────────────────────────────────────────────
+
+class TestFrance:
+    def test_en_passant_window_stays_open(self):
+        """France can en passant turns after the double-pawn advance."""
+        eng = engine(Country.FRANCE, Country.UK)
+        apply(eng, "e2", "e4")
+        apply(eng, "d7", "d5")   # black double-pawn — France records ep target d6
+        apply(eng, "e4", "e5")   # white pawn forward; black d-pawn STAYS at d5
+        apply(eng, "a7", "a6")   # black filler (pawn at d5 unmoved)
+        apply(eng, "a2", "a3")   # white filler
+        apply(eng, "a6", "a5")   # black filler
+
+        # 2 turns later, France pawn at e5 should still be able to ep d5
+        ep_pawn = eng.board.get_piece(pos("e5"))
+        moves = eng.white_rules.get_legal_moves(ep_pawn, eng.board)
+        ep_moves = [m for m in moves if m.is_en_passant]
+        assert len(ep_moves) > 0, "France should retain the en passant option"
+
+    def test_queen_removed_on_move_15(self):
+        """France's queen vanishes exactly on France's 15th move."""
+        eng = engine(Country.FRANCE, Country.UK)
+        # White stays on ranks 3-4 (a-h files one/two steps), black stays on ranks 5-6
+        # — no pawn paths overlap
+        white_moves = [
+            ("a2","a3"), ("b2","b3"), ("c2","c3"), ("d2","d3"),
+            ("e2","e3"), ("f2","f3"), ("g2","g3"), ("h2","h3"),
+            ("a3","a4"), ("b3","b4"), ("c3","c4"), ("d3","d4"),
+            ("e3","e4"), ("f3","f4"),
+        ]
+        black_moves = [
+            ("a7","a6"), ("b7","b6"), ("c7","c6"), ("d7","d6"),
+            ("e7","e6"), ("f7","f6"), ("g7","g6"), ("h7","h6"),
+            ("a6","a5"), ("b6","b5"), ("c6","c5"), ("d6","d5"),
+            ("e6","e5"), ("f6","f5"),
+        ]
+        for wm, bm in zip(white_moves, black_moves):
+            apply(eng, *wm)
+            apply(eng, *bm)
+
+        assert eng.board.get_piece(pos("d1")) is not None, "Queen should exist before move 15"
+        apply(eng, "g3", "g4")   # France's 15th move
+        assert eng.board.get_piece(pos("d1")) is None, "France queen must vanish on move 15"
+
+
+# ── GERMANY ──────────────────────────────────────────────────────────────────
+
+class TestGermany:
+    def test_missing_bishop_at_start(self):
+        eng = engine(Country.GERMANY, Country.UK)
+        assert eng.board.get_piece(pos("f1")) is None
+
+    def test_knight_explodes_on_capture(self):
+        """German knight sacrifices itself and blasts a 3×3 area."""
+        eng = engine(Country.GERMANY, Country.UK)
+        # Route b1 knight to d5 then capture the unmoved c7 pawn
+        apply(eng, "b1", "c3")   # knight to c3
+        apply(eng, "a7", "a6")   # black filler — c7 pawn stays put
+        apply(eng, "c3", "d5")   # knight to d5
+        apply(eng, "h7", "h6")   # black filler
+        apply(eng, "d5", "c7")   # knight captures unmoved c7 pawn — EXPLOSION
+
+        # Knight should be sacrificed
+        at_c7 = eng.board.get_piece(pos("c7"))
+        assert at_c7 is None or at_c7.color != Color.WHITE, "Knight should be sacrificed"
+        # b8 and d8 are in the 3×3 blast radius of c7
+        assert eng.board.get_piece(pos("b8")) is None, "b8 knight in blast radius"
+        assert eng.board.get_piece(pos("d8")) is None, "d8 queen in blast radius"
+
+
+# ── RUSSIA ───────────────────────────────────────────────────────────────────
+
+class TestRussia:
+    def test_pawn_can_retreat(self):
+        """Russian pawn can move backwards."""
+        eng = engine(Country.RUSSIA, Country.UK)
+        apply(eng, "e2", "e4")
+        apply(eng, "d7", "d5")
+        apply(eng, "e4", "e2")   # retreat back to start rank
+        pawn = eng.board.get_piece(pos("e2"))
+        assert pawn is not None and pawn.color == Color.WHITE and pawn.type == PieceType.PAWN
+
+    def test_gulag_freezes_piece(self):
+        """Gulag piece has no legal moves."""
+        eng = engine(Country.RUSSIA, Country.UK)
+        apply(eng, "e2", "e4")
+        apply(eng, "d7", "d5")
+
+        pawn = eng.board.get_piece(pos("e4"))
+        eng.white_rules.set_gulag(pawn)
+
+        moves = eng.white_rules.get_legal_moves(pawn, eng.board)
+        assert moves == [], "Gulag piece must be completely frozen"
+
+    def test_gulag_release_on_matching_capture(self):
+        """Capturing an opponent piece whose type matches the gulag piece frees it."""
+        eng = engine(Country.RUSSIA, Country.UK)
+        apply(eng, "e2", "e4")
+        apply(eng, "d7", "d5")
+        # Send the e4 pawn to gulag
+        e_pawn = eng.board.get_piece(pos("e4"))
+        eng.white_rules.set_gulag(e_pawn)
+
+        # White d-pawn advances diagonally to capture black e5 pawn (pawn type == gulag type)
+        apply(eng, "d2", "d4")
+        apply(eng, "e7", "e5")
+        apply(eng, "d4", "e5")   # diagonal pawn capture — pawn type matches gulag pawn type
+
+        assert eng.white_rules.gulag_piece is None, "Gulag must be cleared after matching capture"
+
+
+# ── INDIA ────────────────────────────────────────────────────────────────────
+
+class TestIndia:
+    def test_bishops_replaced_with_pawns(self):
+        eng = engine(Country.INDIA, Country.UK)
+        assert eng.board.get_piece(pos("c1")).type == PieceType.PAWN
+        assert eng.board.get_piece(pos("f1")).type == PieceType.PAWN
+
+    def test_knight_needs_two_attackers(self):
+        """India knight cannot be captured by a single attacker."""
+        eng = engine(Country.GERMANY, Country.INDIA)
+        apply(eng, "d2", "d4")
+        apply(eng, "g8", "f6")   # India black knight to f6
+        apply(eng, "c2", "c4")
+        apply(eng, "b8", "c6")   # India black knight to c6
+        # Germany queen slides to a4, eyeing c6 diagonally (a4-c6 is not diagonal...
+        # a4=file0,rank3; c6=file2,rank5; diff=(2,2) — yes, diagonal)
+        apply(eng, "d1", "a4")
+        apply(eng, "a7", "a6")
+        # Single attacker (queen) tries to capture c6 knight — should be rejected
+        result = eng.make_move(make("a4", "c6"))
+        assert not result, "Single attacker cannot capture India's knight"
+
+    def test_same_knight_cant_move_twice(self):
+        """The same India knight cannot move two turns in a row."""
+        eng = engine(Country.INDIA, Country.UK)
+        apply(eng, "b1", "c3")   # India knight moves
+        apply(eng, "e7", "e5")
+        result = eng.make_move(make("c3", "d5"))   # same knight again
+        assert not result, "India knight that just moved cannot move immediately again"
+
+    def test_different_knight_can_move(self):
+        """A different India knight can move even after the first one moved."""
+        eng = engine(Country.INDIA, Country.UK)
+        apply(eng, "b1", "c3")
+        apply(eng, "e7", "e5")
+        apply(eng, "g1", "f3")   # different knight — allowed
+        assert eng.board.get_piece(pos("f3")).type == PieceType.KNIGHT
+
+
+# ── VATICAN CITY ─────────────────────────────────────────────────────────────
+
+class TestVatican:
+    def test_knights_replaced_with_bishops(self):
+        eng = engine(Country.VATICAN_CITY, Country.UK)
+        assert eng.board.get_piece(pos("b1")).type == PieceType.BISHOP
+        assert eng.board.get_piece(pos("g1")).type == PieceType.BISHOP
+
+    def test_pawns_in_front_of_new_bishops_removed(self):
+        eng = engine(Country.VATICAN_CITY, Country.UK)
+        assert eng.board.get_piece(pos("b2")) is None
+        assert eng.board.get_piece(pos("g2")) is None
+
+    def test_pope_legal_moves_include_two_squares(self):
+        """Pope at an open position has 2-square destinations in its legal moves."""
+        eng = engine(Country.VATICAN_CITY, Country.UK)
+        # Place pope in the open at e4
+        clear(eng.board, "e4")
+        pope = Piece(PieceType.KING, Color.WHITE, pos("e4"))
+        pope.has_moved = True
+        eng.board.place_piece(pope)
+        # Remove the original king so there's only one
+        clear(eng.board, "e1")
+
+        moves = eng.white_rules.get_legal_moves(pope, eng.board)
+        destinations = {m.to_pos.to_notation() for m in moves}
+
+        assert "e6" in destinations, "Pope should reach e6 (2 squares north)"
+        assert "g4" in destinations, "Pope should reach g4 (2 squares east)"
+        assert "g6" in destinations, "Pope should reach g6 (2 squares NE diagonal)"
+
+    def test_pope_two_square_move_applies(self):
+        """Pope actually moves 2 squares on the board."""
+        eng = engine(Country.VATICAN_CITY, Country.UK)
+        clear(eng.board, "e4")
+        pope = Piece(PieceType.KING, Color.WHITE, pos("e4"))
+        pope.has_moved = True
+        eng.board.place_piece(pope)
+        clear(eng.board, "e1")   # remove original king
+
+        ok = eng.make_move(make("e4", "e6"))
+        assert ok, "Pope 2-square move should succeed"
+        assert eng.board.get_piece(pos("e6")).type == PieceType.KING
+        assert eng.board.get_piece(pos("e4")) is None
+
+
+# ── SAUDI ARABIA ─────────────────────────────────────────────────────────────
+
+class TestSaudiArabia:
+    def test_rooks_replaced_with_knights(self):
+        eng = engine(Country.SAUDI_ARABIA, Country.UK)
+        assert eng.board.get_piece(pos("a1")).type == PieceType.KNIGHT
+        assert eng.board.get_piece(pos("h1")).type == PieceType.KNIGHT
+
+    def test_bishop_explodes_on_capture(self):
+        """Saudi bishop sacrifices itself and destroys the 3×3 area around the target."""
+        eng = engine(Country.SAUDI_ARABIA, Country.UK)
+        apply(eng, "d2", "d4")
+        apply(eng, "e7", "e5")
+        apply(eng, "c1", "g5")   # bishop slides to g5
+        apply(eng, "g8", "f6")   # black knight to f6
+        apply(eng, "g5", "f6")   # Saudi bishop captures f6 — EXPLOSION
+
+        # Bishop should be gone (sacrificed)
+        at_f6 = eng.board.get_piece(pos("f6"))
+        assert at_f6 is None or at_f6.color != Color.WHITE, "Bishop sacrificed"
+        # e7 is in the 3×3 blast radius of f6 — must be destroyed
+        assert eng.board.get_piece(pos("e7")) is None, "e7 in blast radius"
+        assert eng.board.get_piece(pos("g7")) is None, "g7 in blast radius"
+
+
+# ── JEFF ─────────────────────────────────────────────────────────────────────
+
+class TestJeff:
+    def test_rooks_replaced_with_bishops(self):
+        eng = engine(Country.JEFF, Country.UK)
+        assert eng.board.get_piece(pos("a1")).type == PieceType.BISHOP
+        assert eng.board.get_piece(pos("h1")).type == PieceType.BISHOP
+
+    def test_queen_cannot_move_diagonally(self):
+        """Jeff queen cannot move diagonally."""
+        eng = engine(Country.JEFF, Country.UK)
+        apply(eng, "d2", "d4")
+        apply(eng, "e7", "e5")
+        result = eng.make_move(make("d1", "a4"))   # diagonal — illegal for Jeff queen
+        assert not result, "Jeff queen must not move diagonally"
+
+    def test_queen_moves_straight(self):
+        """Jeff queen slides along straight lines."""
+        eng = engine(Country.JEFF, Country.UK)
+        apply(eng, "d2", "d4")
+        apply(eng, "e7", "e5")
+        apply(eng, "d1", "d3")   # straight up the d-file
+        assert eng.board.get_piece(pos("d3")).type == PieceType.QUEEN
+
+    def test_queen_explodes_on_capture(self):
+        """Jeff queen explodes (5×5 radius) when it captures."""
+        eng = engine(Country.JEFF, Country.UK)
+        # Clear d-file: push white d-pawn out then queen slides to d-file
+        apply(eng, "d2", "d4")
+        apply(eng, "e7", "e5")
+        apply(eng, "d4", "e5")   # white pawn captures e5 — d-file now clear below d5
+        apply(eng, "d7", "d5")   # black pawn to d5
+        apply(eng, "d1", "d5")   # Jeff queen captures d5 — EXPLOSION
+
+        # Queen sacrificed
+        at_d5 = eng.board.get_piece(pos("d5"))
+        assert at_d5 is None or at_d5.color != Color.WHITE, "Jeff queen sacrificed"
+        # c4 is within 2-tile radius of d5 — verify blast cleared a wide area
+        # d5 blast covers c3–e7 area; e7 black pawn should be gone
+        assert eng.board.get_piece(pos("e7")) is None, "e7 in Jeff blast radius"
+
+
+# ── JAPAN ────────────────────────────────────────────────────────────────────
+
+class TestJapan:
+    def test_rooks_and_knights_replaced_with_bishops(self):
+        eng = engine(Country.JAPAN, Country.UK)
+        for sq in ("a1", "b1", "g1", "h1"):
+            assert eng.board.get_piece(pos(sq)).type == PieceType.BISHOP, \
+                f"{sq} should be a bishop for Japan"
+
+    def test_bishop_explodes_on_capture(self):
+        """Japan bishop sacrifices itself and blasts 3×3 on capture."""
+        eng = engine(Country.JAPAN, Country.UK)
+        apply(eng, "c2", "c4")
+        apply(eng, "d7", "d5")
+        apply(eng, "b1", "d3")   # Japan bishop b1→d3
+        apply(eng, "d5", "d4")
+        apply(eng, "d3", "e4")   # bishop to e4
+        apply(eng, "c7", "c5")
+        apply(eng, "a2", "a3")
+        apply(eng, "f7", "f5")   # black pawn to f5 — diagonal from e4
+        apply(eng, "e4", "f5")   # bishop captures f5 — EXPLOSION
+
+        # Bishop at e4 sacrificed, f5 area blasted
+        assert eng.board.get_piece(pos("e4")) is None, "Bishop position cleared"
+        assert eng.board.get_piece(pos("f5")) is None, "Target square blasted"
+        assert eng.board.get_piece(pos("g6")) is None, "g6 in blast radius"
+
+    def test_pawn_promotes_early_to_bishop(self):
+        """Japan pawn becomes a bishop at rank 7 (one rank early for white)."""
+        eng = engine(Country.JAPAN, Country.UK)
+        # Place a white pawn at e6, clear e7 for it to advance
+        clear(eng.board, "e6")
+        clear(eng.board, "e7")
+        pawn = Piece(PieceType.PAWN, Color.WHITE, pos("e6"))
+        pawn.has_moved = True
+        eng.board.place_piece(pawn)
+        clear(eng.board, "e1")   # remove original king to avoid confusion with current_player check
+
+        # Also need the engine's current_player to be WHITE — it is by default
+        ok = eng.make_move(make("e6", "e7"))
+        assert ok
+        promoted = eng.board.get_piece(pos("e7"))
+        assert promoted is not None and promoted.type == PieceType.BISHOP, \
+            "Japan pawn should auto-promote to bishop"
+
+
+# ── NDONGO ───────────────────────────────────────────────────────────────────
+
+class TestNdongo:
+    def test_king_replaced_with_queen(self):
+        eng = engine(Country.NDONGO, Country.UK)
+        assert eng.board.get_piece(pos("e1")).type == PieceType.QUEEN
+
+    def test_knights_replaced_with_pawns(self):
+        eng = engine(Country.NDONGO, Country.UK)
+        assert eng.board.get_piece(pos("b1")).type == PieceType.PAWN
+        assert eng.board.get_piece(pos("g1")).type == PieceType.PAWN
+
+    def test_surviving_queen_becomes_king_after_first_captured(self):
+        """When Ndongo's first queen is captured, the surviving one becomes a king."""
+        eng = engine(Country.UK, Country.NDONGO)
+        # UK (white) advances a pawn to promote and capture the Ndongo d8 queen
+        apply(eng, "e2", "e4")
+        apply(eng, "d7", "d5")
+        apply(eng, "e4", "d5")   # capture black d5 pawn
+        apply(eng, "e7", "e6")
+        apply(eng, "d5", "d6")
+        apply(eng, "e6", "e5")
+        apply(eng, "d6", "d7")
+        apply(eng, "a7", "a6")
+        apply(eng, "d7", "d8")   # pawn promotes (default=queen), captures Ndongo d8 queen
+
+        # Surviving Ndongo queen at e8 should now be a king
+        e8 = eng.board.get_piece(pos("e8"))
+        assert e8 is not None and e8.type == PieceType.KING, \
+            "Surviving Ndongo queen must convert to king"
+
+
+# ── AUSTRALIA ────────────────────────────────────────────────────────────────
+
+class TestAustralia:
+    def test_pawns_start_on_fifth_rank(self):
+        """Australian pawns start on rank 5, not rank 2."""
+        eng = engine(Country.AUSTRALIA, Country.UK)
+        for file in range(8):
+            assert eng.board.get_piece(pos(f"{chr(97+file)}5")) is not None, \
+                f"White Australian pawn should be at {chr(97+file)}5"
+            assert eng.board.get_piece(pos(f"{chr(97+file)}2")) is None, \
+                "Rank 2 should be empty for Australia"
+
+    def test_pawn_moves_backward(self):
+        """Australian white pawn moves toward rank 1, not rank 8."""
+        eng = engine(Country.AUSTRALIA, Country.UK)
+        pawn = eng.board.get_piece(pos("e5"))
+        moves = eng.white_rules.get_legal_moves(pawn, eng.board)
+        dests = {m.to_pos.to_notation() for m in moves}
+
+        assert "e4" in dests, "Pawn should move backward to e4"
+        assert "e3" in dests, "Pawn should double-step backward to e3 from start rank"
+        assert "e6" not in dests, "Pawn must not move forward"
+
+    def test_pawn_promotes_at_home_rank(self):
+        """Australian white pawn promotes when it reaches rank 1."""
+        eng = engine(Country.AUSTRALIA, Country.UK)
+        # Australia's setup removes rank-2 pawns, so h2 is already clear
+        clear(eng.board, "h1")   # remove the rook so h1 is open
+        pawn = Piece(PieceType.PAWN, Color.WHITE, pos("h2"))
+        pawn.has_moved = True
+        eng.board.place_piece(pawn)
+
+        ok = eng.make_move(make("h2", "h1"))
+        assert ok
+        promoted = eng.board.get_piece(pos("h1"))
+        assert promoted is not None and promoted.type == PieceType.QUEEN, \
+            "Australian pawn should promote at rank 1"
+
+    def test_bishop_capture_poisons_captor(self):
+        """A piece that captures an Australian bishop gets poisoned."""
+        eng = engine(Country.AUSTRALIA, Country.UK)
+        # Place a black knight at b3 — can jump to c1 (df=1,dr=-2)
+        clear(eng.board, "b3")
+        place(eng.board, PieceType.KNIGHT, Color.BLACK, "b3")
+
+        apply(eng, "a5", "a4")   # white filler
+        apply(eng, "b3", "c1")   # black knight captures c1 bishop on first black move
+
+        assert len(eng.white_rules.poisoned) == 1, "Capturing knight should be poisoned"
+
+    def test_poisoned_piece_dies_after_timeout(self):
+        """A poisoned piece that never returns home is removed after 2 turns."""
+        eng = engine(Country.AUSTRALIA, Country.UK)
+        clear(eng.board, "b3")
+        place(eng.board, PieceType.KNIGHT, Color.BLACK, "b3")
+
+        apply(eng, "a5", "a4")   # white 1
+        apply(eng, "b3", "c1")   # black 1 — captures bishop on first move, expiry = clock+4
+
+        # Knight at c1 (rank 0) — cure_rank for black non-pawn is rank 7. Not cured.
+        apply(eng, "c5", "c4")          # white 3
+        apply(eng, "c1", "d3")          # black 3 — knight to d3 (rank 2, not rank 7)
+        apply(eng, "d5", "d4")          # white 4
+        apply(eng, "d3", "c5")          # black 4 — clock hits expiry, poison kills it
+
+        assert eng.board.get_piece(pos("c5")) is None, \
+            "Poisoned knight should be removed after timeout"
+
+
+# ── COLOMBIA ─────────────────────────────────────────────────────────────────
+
+class TestColombia:
+    def test_cartel_boss_sideways_move(self):
+        """Cartel Boss has a sideways move available (once per game)."""
+        eng = engine(Country.COLOMBIA, Country.UK)
+        boss = eng.board.get_piece(pos("e2"))
+        eng.white_rules.set_cartel_boss(boss)
+
+        # Advance boss so d4/f4 are empty
+        apply(eng, "e2", "e4")
+        apply(eng, "a7", "a6")
+
+        boss_piece = eng.board.get_piece(pos("e4"))
+        moves = eng.white_rules.get_legal_moves(boss_piece, eng.board)
+        sideways = [m for m in moves if m.to_pos.rank == boss_piece.position.rank]
+        assert len(sideways) > 0, "Boss should have at least one sideways move"
+
+    def test_cartel_boss_sideways_only_once(self):
+        """Boss can only move sideways once per game."""
+        eng = engine(Country.COLOMBIA, Country.UK)
+        boss = eng.board.get_piece(pos("e2"))
+        eng.white_rules.set_cartel_boss(boss)
+
+        apply(eng, "e2", "e4")
+        apply(eng, "a7", "a6")
+        apply(eng, "e4", "d4")   # boss slides sideways — uses the one-time ability
+        apply(eng, "b7", "b6")
+
+        boss_piece = eng.board.get_piece(pos("d4"))
+        moves = eng.white_rules.get_legal_moves(boss_piece, eng.board)
+        sideways = [m for m in moves if m.to_pos.rank == boss_piece.position.rank]
+        assert len(sideways) == 0, "Boss should have no more sideways moves"
+
+    def test_boss_promotion_revives_pawn(self):
+        """Boss reaching the back rank promotes to queen and revives a captured pawn."""
+        eng = engine(Country.COLOMBIA, Country.UK)
+        # Set e2 pawn as boss
+        boss = eng.board.get_piece(pos("e2"))
+        eng.white_rules.set_cartel_boss(boss)
+        # Simulate a captured white pawn by clearing a2
+        clear(eng.board, "a2")
+        # Teleport boss to d7 (UK has no queen so d8 is empty)
+        clear(eng.board, "e2")
+        clear(eng.board, "d7")   # UK black d-pawn is here — clear it
+        boss.position = pos("d7")
+        boss.has_moved = True
+        eng.board.place_piece(boss)
+
+        ok = eng.make_move(make("d7", "d8"))
+        assert ok, "Boss promotion move should succeed"
+        assert eng.board.get_piece(pos("d8")).type == PieceType.QUEEN, \
+            "Boss should promote to queen"
+        assert eng.board.get_piece(pos("a2")) is not None, "A pawn should be revived"
+        assert eng.board.get_piece(pos("a2")).type == PieceType.PAWN
+
+    def test_boss_capture_disables_promotion(self):
+        """After the Boss is captured, Colombia pawns can reach the back rank but won't promote."""
+        eng = engine(Country.COLOMBIA, Country.UK)
+        boss = eng.board.get_piece(pos("e2"))
+        eng.white_rules.set_cartel_boss(boss)
+
+        # Advance boss into capture range
+        apply(eng, "e2", "e4")
+        apply(eng, "a7", "a6")
+        apply(eng, "e4", "e5")
+        # Place a black knight that can capture e5 (d7→e5 is df=1,dr=-2 — valid knight move)
+        clear(eng.board, "d7")
+        place(eng.board, PieceType.KNIGHT, Color.BLACK, "d7")
+        apply(eng, "d7", "e5")   # black knight captures the boss
+
+        assert eng.white_rules.cartel_boss_dead, "Boss should be marked dead after capture"
+
+        # Now place a white pawn at g7 and try to advance it to g8
+        clear(eng.board, "g8")   # remove any black piece at g8
+        clear(eng.board, "g7")   # clear existing piece
+        wp = Piece(PieceType.PAWN, Color.WHITE, pos("g7"))
+        wp.has_moved = True
+        eng.board.place_piece(wp)
+
+        ok = eng.make_move(make("g7", "g8"))
+        assert ok
+        at_g8 = eng.board.get_piece(pos("g8"))
+        assert at_g8 is not None and at_g8.type == PieceType.PAWN, \
+            "Pawn must NOT promote when the Cartel Boss is dead"
+
+
+# ── MEXICO ───────────────────────────────────────────────────────────────────
+
+class TestMexico:
+    def test_queen_slides_through_own_pawns(self):
+        """Mexico queen can move past a friendly pawn on the same file."""
+        eng = engine(Country.MEXICO, Country.UK)
+        # d2 has a white pawn — standard queen would be blocked, Mexico queen is not
+        queen = eng.board.get_piece(pos("d1"))
+        moves = eng.white_rules.get_legal_moves(queen, eng.board)
+        dests = {m.to_pos.to_notation() for m in moves}
+        assert "d3" in dests, "Mexico queen should slide through d2 pawn to reach d3"
+
+    def test_rook_slides_through_own_pawns(self):
+        """Mexico rook can slide past a friendly pawn."""
+        eng = engine(Country.MEXICO, Country.UK)
+        # Clear b1 knight so the a1 rook can move, then check it can pass a2 pawn
+        clear(eng.board, "b1")
+        rook = eng.board.get_piece(pos("a1"))
+        moves = eng.white_rules.get_legal_moves(rook, eng.board)
+        dests = {m.to_pos.to_notation() for m in moves}
+        assert "a3" in dests, "Mexico rook should slide through a2 pawn to reach a3"
+
+    def test_pawns_cannot_promote(self):
+        """Mexico pawn reaching the back rank is rejected."""
+        eng = engine(Country.MEXICO, Country.UK)
+        # Place white pawn at d7 (d8 is empty — UK has no queen)
+        clear(eng.board, "d7")
+        pawn = Piece(PieceType.PAWN, Color.WHITE, pos("d7"))
+        pawn.has_moved = True
+        eng.board.place_piece(pawn)
+
+        result = eng.make_move(make("d7", "d8"))
+        assert not result, "Mexico pawn must not be able to promote"
+
+    def test_fourth_rank_wall_blocks_crossing(self):
+        """Enemy piece cannot move from one side of Mexico's rank-4 wall to the other."""
+        eng = engine(Country.MEXICO, Country.UK)
+        # White Mexico pawn advances to d4 (rank-3 index = chess rank 4 = wall position)
+        apply(eng, "d2", "d4")
+        apply(eng, "a7", "a6")   # black filler
+
+        # Place a black knight at e5 (rank 4) — e5→d3 crosses rank 3 through file d/e
+        clear(eng.board, "e5")
+        place(eng.board, PieceType.KNIGHT, Color.BLACK, "e5")
+        apply(eng, "a2", "a3")   # white filler so it's black's turn
+
+        # e5 (rank 4) → d3 (rank 2): crosses wall at rank 3, d4 pawn guards file 3
+        result = eng.make_move(make("e5", "d3"))
+        assert not result, "Knight jump across Mexico's rank-3 wall should be vetoed"
+
+    def test_wall_allows_move_that_does_not_cross(self):
+        """A move that stays on the same side of the wall is not blocked."""
+        eng = engine(Country.MEXICO, Country.UK)
+        apply(eng, "d2", "d4")
+        apply(eng, "a7", "a6")
+        # Black knight at g8 can move to h6 or f6 — neither crosses the wall
+        apply(eng, "a2", "a3")
+        apply(eng, "g8", "f6")   # f6 is rank 5, from rank 7: min=5, max=7, wall=4 → 5<4<7 false
+        knight = eng.board.get_piece(pos("f6"))
+        assert knight is not None and knight.type == PieceType.KNIGHT
