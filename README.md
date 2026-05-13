@@ -1,104 +1,118 @@
-# World Chess - Chess Variant Game
+# World Chess
 
-A web-based chess game featuring country-specific rules and multiplayer capabilities.
+A web-based chess variant where each player picks a country with unique rules that alter piece behavior and board setup.
 
 ## Project Structure
 
 ```
 WorldChess/
-├── frontend/          # React + TypeScript web client
-│   ├── src/
-│   │   ├── components/     # React components
-│   │   ├── types/          # TypeScript types
-│   │   ├── utils/          # Utility functions
-│   │   ├── App.tsx         # Main app component
-│   │   └── index.tsx       # Entry point
-│   ├── public/
-│   └── package.json
-├── backend/           # Python Flask server
+├── backend/
 │   ├── app/
-│   │   ├── models/         # Game logic and data models
-│   │   │   ├── types.py
-│   │   │   ├── board.py
-│   │   │   ├── rules.py
-│   │   │   ├── engine.py
-│   │   │   └── session.py
+│   │   ├── models/         # Game logic (board, rules, engine, session)
 │   │   ├── api.py          # REST API routes
-│   │   └── __init__.py     # Flask app factory
+│   │   └── __init__.py     # FastAPI app factory
 │   ├── run.py              # Server entry point
-│   └── requirements.txt    # Python dependencies
-└── README.md
+│   ├── requirements.txt
+│   └── .env.example        # Environment variable reference
+└── frontend/
+    ├── src/
+    │   ├── components/     # React components
+    │   ├── types/          # TypeScript types
+    │   └── utils/          # API client and chess utilities
+    └── package.json
 ```
 
-## Getting Started
+## Local Development
 
-### Backend Setup
+### Backend
 
 ```bash
-# Navigate to backend
 cd backend
 
-# Create Python virtual environment
+# First time only
 python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
+# Windows:
+venv\Scripts\activate
+# Mac/Linux:
+source venv/bin/activate
 
-# Install dependencies
 pip install -r requirements.txt
+cp .env.example .env   # edit as needed
+```
 
-# Run server
+```bash
 python run.py
 ```
 
-The backend will start on `http://localhost:5000`
+Server runs on `http://localhost:8000`. Set `DEV=0` for production mode (no auto-reload).
 
-### Frontend Setup
+### Frontend (dev server)
 
 ```bash
-# Navigate to frontend
 cd frontend
-
-# Install dependencies
 npm install
-
-# Start development server
-npm start
+npm run dev
 ```
 
-The frontend will start on `http://localhost:3000`
+Dev server runs on `http://localhost:5173` and proxies API calls to the backend.
 
-## Features
+### Rebuilding the Frontend
 
-### Current Implementation (MVP)
+The backend serves the built frontend from `frontend/dist/`. After changing frontend code, rebuild before testing against the backend directly:
 
-- **USA**: No Rooks, Pawns can attack without moving
-- **UK**: No Queen, Pawns can attack directly in front
-- **FRANCE**: Pawns can always perform en passant, Queen dies at move 15
+```bash
+cd frontend
+npm run build
+```
 
-### Game Mechanics
+Then visit `http://localhost:8000` — the backend serves the fresh build.
 
-- Real-time multiplayer using WebSockets
-- Country selection with random spin or manual selection
-- Game ends on king capture (not checkmate)
-- Move validation with country-specific rules
-- Session management for multiple concurrent games
+## Deployment
+
+The backend is hosted on **Render**. The `Dockerfile` at the repo root handles the full build:
+
+1. Builds the React frontend (`npm run build`)
+2. Packages it with the Python backend
+3. Starts the FastAPI server via `uvicorn`
+
+To deploy, push to the main branch — Render picks up the change and rebuilds automatically.
+
+Required environment variables on Render:
+
+| Variable | Description |
+|---|---|
+| `PORT` | Port to listen on (Render sets this automatically) |
+| `ALLOWED_ORIGINS` | Comma-separated allowed CORS origins |
+| `SESSIONS_FILE` | Path for session persistence (e.g. `/data/sessions.pkl`) |
+| `DEV` | Set to `0` in production |
+
+## Country Rules
+
+| Country | Rules |
+|---|---|
+| USA | No rooks; pawns attack without moving |
+| UK | No queen; pawns attack directly in front |
+| France | Pawns can en passant from anywhere; queen is removed at move 15 |
+| Germany | Sacrifice opposite-color bishop; knights explode on capture (1-tile radius) |
+| Russia | Pawns can retreat; gulag mechanic — one piece guards, if captured it returns |
+| India | Knights need 2+ attackers to capture; can't move two turns in a row; bishops replaced by pawns |
+| Vatican City | Knights replaced by bishops; king (pope) moves 1–2 squares any direction; no pawns in front of bishops |
+| Saudi Arabia | Bishops explode on capture; rooks replaced by knights |
+| Jeff | Queen moves like a rook; explodes in 2-tile radius on capture; rooks replaced by bishops |
+| Ndongo | King replaced by second queen; when one dies the other becomes king; knights replaced by pawns |
+| Japan | Rooks and knights replaced by bishops; all bishops die on capture and explode; pawns promote one rank early (bishops only) |
 
 ## API Endpoints
 
-- `GET /api/health` - Health check
-- `GET /api/countries` - List all countries
-- `POST /api/session` - Create new game session
-- `GET /api/session/<id>` - Get session state
-- `POST /api/session/<id>/join` - Join game session
-- `POST /api/session/<id>/start` - Start game
-- `POST /api/session/<id>/move` - Make a move
-- `GET /api/session/<id>/legal-moves/<position>` - Get legal moves
+All endpoints are prefixed with `/api`:
 
-## Future Implementations
-
-- Remaining 8 countries with their unique mechanics
-- Enhanced en passant logic for France
-- Piece sacrifice mechanics (Germany, Russia)
-- Explosion effects and visual feedback
-- Move history and replay system
-- ELO rating system
-- Spectator mode
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/health` | Health check |
+| `GET` | `/countries` | List all countries |
+| `POST` | `/session` | Create a new game session |
+| `GET` | `/session/<id>` | Get session state |
+| `POST` | `/session/<id>/join` | Join a session |
+| `POST` | `/session/<id>/start` | Start the game with country selections |
+| `POST` | `/session/<id>/move` | Submit a move |
+| `GET` | `/session/<id>/legal-moves/<pos>` | Get legal moves for a piece |
