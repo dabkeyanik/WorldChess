@@ -47,6 +47,7 @@ export interface GameSession {
   black_country_choice: string | null;
   white_ready: boolean;
   black_ready: boolean;
+  draw_offered_by: string | null;
 }
 
 export enum Square {

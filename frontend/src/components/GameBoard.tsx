@@ -14,9 +14,10 @@ interface GameBoardProps {
   isSpectator: boolean;
   onRematch: () => void;
   onDeclineRematch: () => void;
+  onSessionUpdate: (updated: GameSession) => void;
 }
 
-const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, isSpectator, onRematch, onDeclineRematch }) => {
+const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, isSpectator, onRematch, onDeclineRematch, onSessionUpdate }) => {
   const [gameState, setGameState] = useState<GameState | null>(session.game_state);
   const [selectedSquare, setSelectedSquare] = useState<string | null>(null);
   const [legalMoves, setLegalMoves] = useState<string[]>([]);
@@ -305,6 +306,33 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     }
   };
 
+  const handleResign = async () => {
+    if (!playerColor || !window.confirm('Are you sure you want to resign?')) return;
+    try {
+      const newGameState = await gameAPI.resign(session.session_id, playerColor);
+      setGameState(newGameState);
+      setGameEnded(true);
+    } catch (err) {
+      setError('Failed to resign');
+      console.error(err);
+    }
+  };
+
+  const handleDrawAction = async (action: 'offer' | 'accept' | 'decline') => {
+    if (!playerColor) return;
+    try {
+      const updated = await gameAPI.drawAction(session.session_id, playerColor, action);
+      onSessionUpdate(updated);
+      if (action === 'accept') {
+        setGameState(updated.game_state);
+        setGameEnded(true);
+      }
+    } catch (err) {
+      setError('Draw action failed');
+      console.error(err);
+    }
+  };
+
   if (!gameState) {
     return <div className="game-board">Loading game...</div>;
   }
@@ -476,16 +504,25 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
         <div className="game-end-modal">
           <div className="game-end-content">
             <h2>🎮 GAME OVER 🎮</h2>
-            <p className="winner-announcement">
-              {gameState.winner?.toUpperCase()} WINS!
-            </p>
-            <p className="result-message">
-              {playerColor === gameState.winner ? (
-                <span className="you-won">🎉 YOU WON! Congratulations! 🎉</span>
-              ) : (
-                <span className="you-lost">😢 You lost. Better luck next time!</span>
-              )}
-            </p>
+            {gameState.winner ? (
+              <>
+                <p className="winner-announcement">{gameState.winner.toUpperCase()} WINS!</p>
+                <p className="result-message">
+                  {playerColor === gameState.winner ? (
+                    <span className="you-won">🎉 YOU WON! Congratulations! 🎉</span>
+                  ) : (
+                    <span className="you-lost">😢 You lost. Better luck next time!</span>
+                  )}
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="winner-announcement">DRAW</p>
+                <p className="result-message">
+                  <span className="you-draw">🤝 The game ended in a draw!</span>
+                </p>
+              </>
+            )}
             {!isSpectator && (
               <div className="rematch-area">
                 {session.rematch_declined ? (
@@ -543,6 +580,24 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
             <p className="waiting">Waiting for opponent...</p>
           )}
           {error && <p className="error">{error}</p>}
+          {!isSpectator && !gameState.game_over && (
+            <div className="in-game-actions">
+              {session.draw_offered_by && session.draw_offered_by !== playerColor ? (
+                <div className="draw-offer-incoming">
+                  <p className="draw-offer-text">Opponent offers a draw</p>
+                  <div className="draw-offer-btns">
+                    <button className="btn-accept-draw" onClick={() => handleDrawAction('accept')}>✅ Accept</button>
+                    <button className="btn-decline-draw" onClick={() => handleDrawAction('decline')}>❌ Decline</button>
+                  </div>
+                </div>
+              ) : session.draw_offered_by === playerColor ? (
+                <p className="draw-waiting">⏳ Draw offer sent...</p>
+              ) : (
+                <button className="btn-offer-draw" onClick={() => handleDrawAction('offer')}>🤝 Offer Draw</button>
+              )}
+              <button className="btn-resign" onClick={handleResign}>🏳 Resign</button>
+            </div>
+          )}
           {isRussiaPlayer && (
             <p style={{ marginTop: '8px' }}>Gulag prisoner: <strong>{myGulag ?? 'none'}</strong></p>
           )}

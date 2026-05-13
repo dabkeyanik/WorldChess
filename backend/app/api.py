@@ -352,6 +352,65 @@ def decline_rematch(session_id: str):
     return {"ok": True}
 
 
+class ResignRequest(BaseModel):
+    player_color: str
+
+
+@router.post("/session/{session_id}/resign")
+def resign(session_id: str, body: ResignRequest):
+    session = session_manager.get_session(session_id)
+    if not session or not session.engine:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if session.engine.game_over:
+        raise HTTPException(status_code=400, detail="Game is already over")
+    color = Color.WHITE if body.player_color == "white" else Color.BLACK
+    opponent = Color.BLACK if color == Color.WHITE else Color.WHITE
+    session.engine.game_over = True
+    session.engine.winner = opponent
+    session.status = "finished"
+    session.touch()
+    session_manager.save()
+    return session.engine.get_game_state()
+
+
+class DrawRequest(BaseModel):
+    player_color: str
+    action: str  # "offer", "accept", "decline"
+
+
+@router.post("/session/{session_id}/draw")
+def draw_action(session_id: str, body: DrawRequest):
+    session = session_manager.get_session(session_id)
+    if not session or not session.engine:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if session.engine.game_over:
+        raise HTTPException(status_code=400, detail="Game is already over")
+    if body.action == "offer":
+        session.draw_offered_by = body.player_color
+        session.touch()
+        session_manager.save()
+        return session.to_dict()
+    elif body.action == "accept":
+        if not getattr(session, 'draw_offered_by', None):
+            raise HTTPException(status_code=400, detail="No draw offer pending")
+        if session.draw_offered_by == body.player_color:
+            raise HTTPException(status_code=400, detail="Cannot accept your own draw offer")
+        session.engine.game_over = True
+        session.engine.winner = None
+        session.status = "finished"
+        session.draw_offered_by = None
+        session.touch()
+        session_manager.save()
+        return session.to_dict()
+    elif body.action == "decline":
+        session.draw_offered_by = None
+        session.touch()
+        session_manager.save()
+        return session.to_dict()
+    else:
+        raise HTTPException(status_code=400, detail="Invalid action")
+
+
 @router.get("/session/{session_id}/legal-moves/{piece_pos}")
 def get_legal_moves(session_id: str, piece_pos: str):
     session = session_manager.get_session(session_id)
