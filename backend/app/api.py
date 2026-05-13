@@ -2,6 +2,8 @@
 API routes for the World Chess backend
 """
 
+import random as _random
+
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 from typing import Optional
@@ -196,6 +198,110 @@ def set_cartel_boss(session_id: str, body: CartelBossRequest):
         raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+class CountryChoiceRequest(BaseModel):
+    player_color: str
+    country: str
+
+
+@router.post("/session/{session_id}/country")
+def set_country_choice(session_id: str, body: CountryChoiceRequest):
+    session = session_manager.get_session(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    try:
+        Country[body.country]  # validate
+    except KeyError:
+        raise HTTPException(status_code=400, detail="Invalid country")
+    if body.player_color == "white":
+        session.white_country_choice = body.country
+    else:
+        session.black_country_choice = body.country
+    session.touch()
+    session_manager.save()
+    return {"ok": True}
+
+
+class ReadyRequest(BaseModel):
+    player_color: str
+    country: str  # specific country name or "RANDOM"
+
+
+class UnreadyRequest(BaseModel):
+    player_color: str
+
+
+def _resolve_countries(white_choice: str, black_choice: str):
+    all_countries = list(Country)
+    if white_choice == "RANDOM" and black_choice == "RANDOM":
+        return tuple(_random.sample(all_countries, 2))
+    if white_choice == "RANDOM":
+        b = Country[black_choice]
+        return _random.choice([c for c in all_countries if c != b]), b
+    if black_choice == "RANDOM":
+        w = Country[white_choice]
+        return w, _random.choice([c for c in all_countries if c != w])
+    w, b = Country[white_choice], Country[black_choice]
+    if w == b:
+        raise ValueError("Both players chose the same country")
+    return w, b
+
+
+@router.post("/session/{session_id}/ready")
+def set_ready(session_id: str, body: ReadyRequest):
+    session = session_manager.get_session(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if not session.white_player_id or not session.black_player_id:
+        raise HTTPException(status_code=400, detail="Both players must be connected first")
+
+    # Validate and store this player's country choice atomically with ready
+    if body.country != "RANDOM":
+        try:
+            Country[body.country]
+        except KeyError:
+            raise HTTPException(status_code=400, detail="Invalid country")
+
+    if body.player_color == "white":
+        session.white_country_choice = body.country
+        session.white_ready = True
+    else:
+        session.black_country_choice = body.country
+        session.black_ready = True
+
+    wc = getattr(session, 'white_country_choice', None)
+    bc = getattr(session, 'black_country_choice', None)
+
+    if session.white_ready and session.black_ready and wc and bc:
+        try:
+            w, b = _resolve_countries(wc, bc)
+        except (ValueError, KeyError) as e:
+            session.white_ready = False
+            session.black_ready = False
+            session.touch()
+            session_manager.save()
+            raise HTTPException(status_code=400, detail=str(e))
+        if not session.start_game(w, b):
+            raise HTTPException(status_code=400, detail="Failed to start game")
+
+    session.touch()
+    session_manager.save()
+    return session.to_dict()
+
+
+@router.post("/session/{session_id}/unready")
+def set_unready(session_id: str, body: UnreadyRequest):
+    session = session_manager.get_session(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if body.player_color == "white":
+        session.white_ready = False
+    else:
+        session.black_ready = False
+    session.touch()
+    session_manager.save()
+    return {"ok": True}
 
 
 class RematchRequest(BaseModel):

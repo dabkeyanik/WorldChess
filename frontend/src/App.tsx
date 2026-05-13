@@ -79,6 +79,7 @@ const App: React.FC = () => {
       setSession(newSession);
       setPlayerColor(joinResult.player_color as 'white' | 'black');
       setIsSpectator(false);
+      window.history.replaceState(null, '', `?session=${sessionId}`);
 
       const link = `${window.location.origin}?session=${sessionId}`;
       try {
@@ -138,15 +139,22 @@ const App: React.FC = () => {
     }
   };
 
-  const handleStartGame = async (whiteCountry: string, blackCountry: string) => {
-    if (!session) return;
+  const handleReady = async (country: string) => {
+    if (!session || !playerColor) return;
     try {
-      const updatedSession = await gameAPI.startGame(session.session_id, whiteCountry, blackCountry);
-      setSession(updatedSession);
-      setScreen('game');
-      setError('');
+      const updated = await gameAPI.setReady(session.session_id, playerColor, country);
+      setSession(updated);
+    } catch (err: any) {
+      const detail = err?.response?.data?.detail;
+      setError(detail ?? 'Could not ready up');
+    }
+  };
+
+  const handleUnready = async () => {
+    if (!session || !playerColor) return;
+    try {
+      await gameAPI.setUnready(session.session_id, playerColor);
     } catch (err) {
-      setError('Failed to start game');
       console.error(err);
     }
   };
@@ -169,7 +177,8 @@ const App: React.FC = () => {
           isSpectator={isSpectator}
           onCreateSession={handleCreateSession}
           onJoinSession={handleJoinSession}
-          onStartGame={handleStartGame}
+          onReady={handleReady}
+          onUnready={handleUnready}
         />
       )}
 
