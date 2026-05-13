@@ -250,6 +250,12 @@ class GameEngine:
             "winner": self.winner.value if self.winner else None,
             "white_gulag": None,
             "black_gulag": None,
+            "white_cartel_boss": None,
+            "black_cartel_boss": None,
+            "white_cartel_boss_dead": False,
+            "black_cartel_boss_dead": False,
+            "white_cartel_boss_selected": True,
+            "black_cartel_boss_selected": True,
             "move_history": history,
         }
 
@@ -257,6 +263,17 @@ class GameEngine:
         for rules, key in ((self.white_rules, "white_gulag"), (self.black_rules, "black_gulag")):
             if hasattr(rules, "gulag_piece") and rules.gulag_piece:
                 state[key] = rules.gulag_piece.position.to_notation()
+
+        # Expose cartel boss info for Colombia players
+        for rules, boss_key, dead_key, sel_key in (
+            (self.white_rules, "white_cartel_boss", "white_cartel_boss_dead", "white_cartel_boss_selected"),
+            (self.black_rules, "black_cartel_boss", "black_cartel_boss_dead", "black_cartel_boss_selected"),
+        ):
+            if hasattr(rules, "cartel_boss"):
+                if rules.cartel_boss:
+                    state[boss_key] = rules.cartel_boss.position.to_notation()
+                state[dead_key] = rules.cartel_boss_dead
+                state[sel_key] = rules.cartel_boss_selected
 
         # Expose poisoned piece positions (Australia mechanic)
         poisoned: list = []

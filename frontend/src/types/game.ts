@@ -24,6 +24,12 @@ export interface GameState {
   winner: string | null;
   white_gulag: string | null;
   black_gulag: string | null;
+  white_cartel_boss: string | null;
+  black_cartel_boss: string | null;
+  white_cartel_boss_dead: boolean;
+  black_cartel_boss_dead: boolean;
+  white_cartel_boss_selected: boolean;
+  black_cartel_boss_selected: boolean;
   poisoned_squares: string[];
   move_history: HistoryEntry[];
 }

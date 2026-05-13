@@ -22,6 +22,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
   const [promotionPending, setPromotionPending] = useState<{ from: string; to: string } | null>(null);
   // null = live, number = index into gameState.move_history being reviewed
   const [viewingIndex, setViewingIndex] = useState<number | null>(null);
+  const [bossBannerMsg, setBossBannerMsg] = useState<string | null>(null);
 
   // Sync game state when parent session updates (App.tsx owns the poll)
   useEffect(() => {
@@ -37,6 +38,21 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
     const t = setTimeout(() => setError(''), 3000);
     return () => clearTimeout(t);
   }, [error]);
+
+  // Show notification on boss capture events
+  useEffect(() => {
+    if (!myCartelBossDead) return;
+    setBossBannerMsg('☠ Your Cartel Boss was captured! Promotions are permanently disabled.');
+    const t = setTimeout(() => setBossBannerMsg(null), 5000);
+    return () => clearTimeout(t);
+  }, [myCartelBossDead]);
+
+  useEffect(() => {
+    if (!opponentCartelBossDead) return;
+    setBossBannerMsg('💀 You captured the opponent\'s Cartel Boss! They can no longer promote pawns.');
+    const t = setTimeout(() => setBossBannerMsg(null), 5000);
+    return () => clearTimeout(t);
+  }, [opponentCartelBossDead]);
 
   // Arrow-key navigation through move history
   useEffect(() => {
@@ -67,6 +83,17 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
 
   const needsGulagSelection = isRussiaPlayer && !myGulag;
 
+  const isColombiaPlayer =
+    (playerColor === 'white' && gameState?.white_country === 'COLOMBIA') ||
+    (playerColor === 'black' && gameState?.black_country === 'COLOMBIA');
+
+  const myCartelBoss = playerColor === 'white' ? gameState?.white_cartel_boss : gameState?.black_cartel_boss;
+  const myCartelBossDead = playerColor === 'white' ? gameState?.white_cartel_boss_dead : gameState?.black_cartel_boss_dead;
+  const myCartelBossSelected = playerColor === 'white' ? (gameState?.white_cartel_boss_selected ?? true) : (gameState?.black_cartel_boss_selected ?? true);
+  const opponentCartelBossDead = playerColor === 'white' ? gameState?.black_cartel_boss_dead : gameState?.white_cartel_boss_dead;
+
+  const needsCartelBossSelection = isColombiaPlayer && !myCartelBossSelected;
+
   const BACK_RANK = ['rook', 'knight', 'bishop', 'queen', 'king', 'bishop', 'knight', 'rook'];
   const FILES = 'abcdefgh';
   const PIECE_SYMBOLS: Record<string, string> = playerColor === 'white'
@@ -94,8 +121,18 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
     }
   };
 
+  const handleCartelBossSelect = async (pos: string) => {
+    if (!playerColor) return;
+    try {
+      const updated = await gameAPI.setCartelBoss(session.session_id, playerColor, pos);
+      setGameState(updated);
+    } catch {
+      setError('Failed to set cartel boss');
+    }
+  };
+
   const handleSquareClick = async (square: string) => {
-    if (!gameState || needsGulagSelection) return;
+    if (!gameState || needsGulagSelection || needsCartelBossSelection) return;
     if (viewingIndex !== null) {
       setError('Return to live to make moves (click "Live" or press →)');
       return;
@@ -123,6 +160,37 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
             (movingPiece.color === 'black' && square.endsWith(australiaBlack ? '8' : '1')));
 
         if (isPromotion) {
+          // If boss is dead, pawns reach the back rank but don't promote — just send the move normally
+          if (isColombiaPlayer && myCartelBossDead) {
+            try {
+              const newGameState = await gameAPI.makeMove(session.session_id, selectedSquare, square);
+              setGameState(newGameState);
+              setSelectedSquare(null);
+              setLegalMoves([]);
+              setError('');
+              if (newGameState.game_over) setGameEnded(true);
+            } catch (err) {
+              setError('Failed to make move');
+              console.error(err);
+            }
+            return;
+          }
+          // Cartel boss always auto-promotes to queen
+          const isCartelBossMove = isColombiaPlayer && myCartelBoss === selectedSquare;
+          if (isCartelBossMove) {
+            try {
+              const newGameState = await gameAPI.makeMove(session.session_id, selectedSquare, square, 'queen');
+              setGameState(newGameState);
+              setSelectedSquare(null);
+              setLegalMoves([]);
+              setError('');
+              if (newGameState.game_over) setGameEnded(true);
+            } catch (err) {
+              setError('Failed to promote cartel boss');
+              console.error(err);
+            }
+            return;
+          }
           setPromotionPending({ from: selectedSquare, to: square });
           setSelectedSquare(null);
           setLegalMoves([]);
@@ -241,6 +309,8 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
       const isGulag =
         (notation === gameState.white_gulag) || (notation === gameState.black_gulag);
       const isPoisoned = piece !== undefined && (gameState.poisoned_squares ?? []).includes(notation);
+      // Only show the cartel boss highlight to the owning player
+      const isCartelBoss = piece !== undefined && notation === myCartelBoss;
 
       // Show rank number on the leftmost visible column, file letter on the bottom visible row
       const showRank = isFlipped ? file === 7 : file === 0;
@@ -251,7 +321,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
           key={notation}
           className={`square ${isLight ? 'light' : 'dark'} ${isSelected ? 'selected' : ''} ${
             isLegal ? 'legal-move' : ''
-          } ${isGulag ? 'gulag-piece' : ''} ${isPoisoned ? 'poisoned-piece' : ''}`}
+          } ${isGulag ? 'gulag-piece' : ''} ${isPoisoned ? 'poisoned-piece' : ''} ${isCartelBoss ? 'cartel-boss' : ''}`}
           onClick={() => handleSquareClick(notation)}
         >
           {showRank && <span className="coord-rank">{rank + 1}</span>}
@@ -340,6 +410,44 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
         </div>
       )}
 
+      {needsCartelBossSelection && gameState && (
+        <div className="game-end-modal">
+          <div className="game-end-content gulag-picker-modal">
+            <h2>Choose Your Cartel Boss</h2>
+            <p className="gulag-instructions">
+              Pick one pawn to secretly designate as the Cartel Boss. They gain a one-time sideways move
+              and promote to a queen with a bonus pawn revival. If captured before promoting, all your
+              promotions are permanently disabled.
+            </p>
+            <div className="cartel-boss-picker">
+              {gameState.pieces
+                .filter(p => p.color === playerColor && p.type === 'pawn')
+                .sort((a, b) => a.position.localeCompare(b.position))
+                .map(p => (
+                  <button
+                    key={p.position}
+                    className="cartel-boss-pawn-btn"
+                    onClick={() => handleCartelBossSelect(p.position)}
+                    title={`${p.position}`}
+                  >
+                    <span className={`cartel-boss-pawn-symbol piece-${p.color}`}>
+                      {PIECE_SYMBOLS['pawn']}
+                    </span>
+                    <span className="cartel-boss-pawn-label">{p.position}</span>
+                  </button>
+                ))}
+            </div>
+            <p className="gulag-hint">The boss's identity is visible to both players.</p>
+          </div>
+        </div>
+      )}
+
+      {bossBannerMsg && (
+        <div className="boss-captured-banner">
+          <span className="boss-captured-text">{bossBannerMsg}</span>
+        </div>
+      )}
+
       {gameEnded && gameState && (
         <div className="game-end-modal">
           <div className="game-end-content">
@@ -386,6 +494,16 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
           {error && <p className="error">{error}</p>}
           {isRussiaPlayer && (
             <p style={{ marginTop: '8px' }}>Gulag prisoner: <strong>{myGulag ?? 'none'}</strong></p>
+          )}
+          {isColombiaPlayer && myCartelBoss && !myCartelBossDead && (
+            <p style={{ marginTop: '8px' }}>
+              Cartel Boss: <strong>{myCartelBoss}</strong>
+            </p>
+          )}
+          {isColombiaPlayer && myCartelBossDead && (
+            <p className="error" style={{ marginTop: '8px' }}>
+              ☠ Cartel Boss captured — no promotions!
+            </p>
           )}
         </div>
 

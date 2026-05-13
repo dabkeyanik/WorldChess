@@ -27,6 +27,11 @@ class GulagRequest(BaseModel):
     position: Optional[str] = None
 
 
+class CartelBossRequest(BaseModel):
+    player_color: str
+    position: str
+
+
 @router.get("/health")
 def health():
     return {"status": "ok"}
@@ -129,6 +134,28 @@ def set_gulag(session_id: str, body: GulagRequest):
             rules.set_gulag(piece)
         else:
             rules.set_gulag(None)
+        return session.engine.get_game_state()
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/session/{session_id}/cartel-boss")
+def set_cartel_boss(session_id: str, body: CartelBossRequest):
+    session = session_manager.get_session(session_id)
+    if not session or not session.engine:
+        raise HTTPException(status_code=404, detail="Session not found")
+    try:
+        color = Color.WHITE if body.player_color == "white" else Color.BLACK
+        rules = session.engine.white_rules if color == Color.WHITE else session.engine.black_rules
+        if not hasattr(rules, "set_cartel_boss"):
+            raise HTTPException(status_code=400, detail="This country does not have a cartel boss")
+        pos = Position.from_notation(body.position)
+        piece = session.engine.board.get_piece(pos)
+        if not piece or piece.color != color or piece.type.value != "pawn":
+            raise HTTPException(status_code=400, detail="No valid pawn at that position")
+        rules.set_cartel_boss(piece)
         return session.engine.get_game_state()
     except HTTPException:
         raise
