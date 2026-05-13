@@ -46,10 +46,19 @@ const App: React.FC = () => {
 
     const interval = setInterval(async () => {
       try {
-        const updated = await gameAPI.getSession(session.session_id);
+        const updated = await gameAPI.getSession(session.session_id, playerId);
         setSession(updated);
-      } catch (err) {
-        console.error('Failed to refresh session:', err);
+      } catch (err: any) {
+        if (err?.response?.status === 404) {
+          // Server restarted and lost the session — stop polling and go back to lobby
+          clearInterval(interval);
+          setSession(null);
+          setPlayerColor(null);
+          setScreen('lobby');
+          setError('Session lost (server restarted). Please create a new game.');
+        } else {
+          console.error('Failed to refresh session:', err);
+        }
       }
     }, 500);
 
@@ -64,10 +73,10 @@ const App: React.FC = () => {
       // Player 1 joins as the first player (white)
       const joinResult = await gameAPI.joinSession(sessionId, playerId);
       
-      const newSession = await gameAPI.getSession(sessionId);
+      const newSession = await gameAPI.getSession(sessionId, playerId);
       setSession(newSession);
       setPlayerColor(joinResult.player_color as 'white' | 'black');
-      
+
       const link = `${window.location.origin}?session=${sessionId}`;
       try {
         await navigator.clipboard.writeText(link);
@@ -84,7 +93,7 @@ const App: React.FC = () => {
   const handleJoinSession = async (sessionId: string) => {
     try {
       const joinResult = await gameAPI.joinSession(sessionId, playerId);
-      const updatedSession = await gameAPI.getSession(sessionId);
+      const updatedSession = await gameAPI.getSession(sessionId, playerId);
       setSession(updatedSession);
       setPlayerColor(joinResult.player_color as 'white' | 'black');
       setError('');

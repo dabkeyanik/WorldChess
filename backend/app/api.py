@@ -49,11 +49,22 @@ def create_session():
 
 
 @router.get("/session/{session_id}")
-def get_session(session_id: str):
+def get_session(session_id: str, player_id: Optional[str] = None):
     session = session_manager.get_session(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
-    return session.to_dict()
+    data = session.to_dict()
+    # Redact the opponent's cartel boss to preserve secrecy
+    gs = data.get("game_state")
+    if gs:
+        if player_id == session.white_player_id:
+            gs["black_cartel_boss"] = None
+        elif player_id == session.black_player_id:
+            gs["white_cartel_boss"] = None
+        else:
+            gs["white_cartel_boss"] = None
+            gs["black_cartel_boss"] = None
+    return data
 
 
 @router.post("/session/{session_id}/join")

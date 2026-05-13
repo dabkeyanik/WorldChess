@@ -39,21 +39,6 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
     return () => clearTimeout(t);
   }, [error]);
 
-  // Show notification on boss capture events
-  useEffect(() => {
-    if (!myCartelBossDead) return;
-    setBossBannerMsg('☠ Your Cartel Boss was captured! Promotions are permanently disabled.');
-    const t = setTimeout(() => setBossBannerMsg(null), 5000);
-    return () => clearTimeout(t);
-  }, [myCartelBossDead]);
-
-  useEffect(() => {
-    if (!opponentCartelBossDead) return;
-    setBossBannerMsg('💀 You captured the opponent\'s Cartel Boss! They can no longer promote pawns.');
-    const t = setTimeout(() => setBossBannerMsg(null), 5000);
-    return () => clearTimeout(t);
-  }, [opponentCartelBossDead]);
-
   // Arrow-key navigation through move history
   useEffect(() => {
     const histLen = gameState?.move_history?.length ?? 0;
@@ -94,6 +79,21 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
 
   const needsCartelBossSelection = isColombiaPlayer && !myCartelBossSelected;
 
+  // Show notification on boss capture events (must be after variable declarations)
+  useEffect(() => {
+    if (!myCartelBossDead) return;
+    setBossBannerMsg('☠ Your Cartel Boss was captured! Promotions are permanently disabled.');
+    const t = setTimeout(() => setBossBannerMsg(null), 5000);
+    return () => clearTimeout(t);
+  }, [myCartelBossDead]);
+
+  useEffect(() => {
+    if (!opponentCartelBossDead) return;
+    setBossBannerMsg('💀 You captured the opponent\'s Cartel Boss! They can no longer promote pawns.');
+    const t = setTimeout(() => setBossBannerMsg(null), 5000);
+    return () => clearTimeout(t);
+  }, [opponentCartelBossDead]);
+
   const BACK_RANK = ['rook', 'knight', 'bishop', 'queen', 'king', 'bishop', 'knight', 'rook'];
   const FILES = 'abcdefgh';
   const PIECE_SYMBOLS: Record<string, string> = playerColor === 'white'
@@ -108,6 +108,28 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
       if (rank === 7) return BACK_RANK[file];
       if (rank === 6) return 'pawn';
     }
+    return null;
+  };
+
+  const getPieceOverlay = (piece: GamePiece): string | null => {
+    if (!gameState) return null;
+    const country = piece.color === 'white' ? gameState.white_country : gameState.black_country;
+    const bossPos = piece.color === 'white' ? gameState.white_cartel_boss : gameState.black_cartel_boss;
+
+    if ((country === 'GERMANY'      && piece.type === 'knight') ||
+        (country === 'SAUDI_ARABIA' && piece.type === 'bishop') ||
+        (country === 'JEFF'         && piece.type === 'queen')  ||
+        (country === 'JAPAN'        && piece.type === 'bishop')) return '💥';
+
+    if (country === 'COLOMBIA' && piece.type === 'pawn' && piece.position === bossPos && piece.color === playerColor) return '👑';
+
+    if (country === 'AUSTRALIA' && piece.type === 'bishop') return '☠';
+
+    if (country === 'MEXICO' && piece.type === 'pawn') {
+      const wallRank = piece.color === 'white' ? '4' : '5';
+      if (piece.position.endsWith(wallRank)) return '🧱';
+    }
+
     return null;
   };
 
@@ -311,6 +333,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
       const isPoisoned = piece !== undefined && (gameState.poisoned_squares ?? []).includes(notation);
       // Only show the cartel boss highlight to the owning player
       const isCartelBoss = piece !== undefined && notation === myCartelBoss;
+      const overlay = piece ? getPieceOverlay(piece) : null;
 
       // Show rank number on the leftmost visible column, file letter on the bottom visible row
       const showRank = isFlipped ? file === 7 : file === 0;
@@ -334,6 +357,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor }) => {
               {getPieceSymbol(piece.type, piece.color)}
             </span>
           )}
+          {overlay && <span className="piece-badge">{overlay}</span>}
           {isLegal && <div className="legal-indicator" />}
         </div>
       );
