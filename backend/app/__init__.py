@@ -3,13 +3,39 @@ Main FastAPI application
 """
 
 import os
+import asyncio
+import logging
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from .api import router
+from .state import session_manager
 
-app = FastAPI()
+log = logging.getLogger(__name__)
+
+CLEANUP_INTERVAL = 300   # run every 5 minutes
+WAITING_TTL     = 1800   # unstarted sessions expire after 30 minutes
+ACTIVE_TTL      = 7200   # started/finished sessions expire after 2 hours
+
+
+async def _cleanup_loop() -> None:
+    while True:
+        await asyncio.sleep(CLEANUP_INTERVAL)
+        removed = session_manager.cleanup(waiting_ttl=WAITING_TTL, active_ttl=ACTIVE_TTL)
+        if removed:
+            log.info("Session cleanup: removed %d stale session(s)", removed)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    task = asyncio.create_task(_cleanup_loop())
+    yield
+    task.cancel()
+
+
+app = FastAPI(lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
