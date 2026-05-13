@@ -124,6 +124,15 @@
   display: block;
 }
 
+.spectating-label {
+  background-color: #e8e8e8;
+  color: #555;
+  padding: 10px;
+  border-radius: 4px;
+  font-weight: bold;
+  font-style: italic;
+}
+
 .your-turn {
   background-color: #d4edda;
   color: #155724;

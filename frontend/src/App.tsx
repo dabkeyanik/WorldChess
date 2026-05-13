@@ -20,6 +20,7 @@ const App: React.FC = () => {
     return id;
   });
   const [playerColor, setPlayerColor] = useState<'white' | 'black' | null>(null);
+  const [isSpectator, setIsSpectator] = useState(false);
   const [error, setError] = useState<string>('');
   const [notification, setNotification] = useState<string>('');
 
@@ -27,13 +28,12 @@ const App: React.FC = () => {
     // Check if there's a session ID in URL
     const params = new URLSearchParams(window.location.search);
     const sessionId = params.get('session');
-    
     if (sessionId) {
       handleJoinSession(sessionId);
     }
   }, []);
 
-  // Switch to game screen when session becomes active (handles player 2)
+  // Switch to game screen when session becomes active (handles player 2 and spectators)
   useEffect(() => {
     if (session?.status === 'playing' && screen !== 'game') {
       setScreen('game');
@@ -50,10 +50,10 @@ const App: React.FC = () => {
         setSession(updated);
       } catch (err: any) {
         if (err?.response?.status === 404) {
-          // Server restarted and lost the session — stop polling and go back to lobby
           clearInterval(interval);
           setSession(null);
           setPlayerColor(null);
+          setIsSpectator(false);
           setScreen('lobby');
           setError('Session lost (server restarted). Please create a new game.');
         } else {
@@ -69,13 +69,11 @@ const App: React.FC = () => {
     setError('');
     try {
       const sessionId = await gameAPI.createSession();
-      
-      // Player 1 joins as the first player (white)
       const joinResult = await gameAPI.joinSession(sessionId, playerId);
-      
       const newSession = await gameAPI.getSession(sessionId, playerId);
       setSession(newSession);
       setPlayerColor(joinResult.player_color as 'white' | 'black');
+      setIsSpectator(false);
 
       const link = `${window.location.origin}?session=${sessionId}`;
       try {
@@ -95,7 +93,13 @@ const App: React.FC = () => {
       const joinResult = await gameAPI.joinSession(sessionId, playerId);
       const updatedSession = await gameAPI.getSession(sessionId, playerId);
       setSession(updatedSession);
-      setPlayerColor(joinResult.player_color as 'white' | 'black');
+      if (joinResult.player_color === 'spectator') {
+        setPlayerColor(null);
+        setIsSpectator(true);
+      } else {
+        setPlayerColor(joinResult.player_color as 'white' | 'black');
+        setIsSpectator(false);
+      }
       setError('');
     } catch (err) {
       setError('Failed to join session');
@@ -105,7 +109,6 @@ const App: React.FC = () => {
 
   const handleStartGame = async (whiteCountry: string, blackCountry: string) => {
     if (!session) return;
-
     try {
       const updatedSession = await gameAPI.startGame(session.session_id, whiteCountry, blackCountry);
       setSession(updatedSession);
@@ -132,6 +135,7 @@ const App: React.FC = () => {
           session={session}
           playerId={playerId}
           playerColor={playerColor}
+          isSpectator={isSpectator}
           onCreateSession={handleCreateSession}
           onJoinSession={handleJoinSession}
           onStartGame={handleStartGame}
@@ -139,9 +143,11 @@ const App: React.FC = () => {
       )}
 
       {screen === 'game' && session?.game_state && (
-        <GameBoard 
-          session={session} 
+        <GameBoard
+          session={session}
           playerColor={playerColor}
+          playerId={playerId}
+          isSpectator={isSpectator}
         />
       )}
     </div>

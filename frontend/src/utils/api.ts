@@ -56,10 +56,12 @@ class GameAPI {
     sessionId: string,
     from: string,
     to: string,
-    promotionTo?: string
+    promotionTo?: string,
+    playerId?: string
   ): Promise<GameState> {
     const body: Record<string, string> = { from, to };
     if (promotionTo) body.promotion_to = promotionTo;
+    if (playerId) body.player_id = playerId;
     const response = await this.api.post(`/session/${sessionId}/move`, body);
     return response.data;
   }
