@@ -34,6 +34,7 @@ class CartelBossRequest(BaseModel):
 
 
 @router.get("/health")
+@router.head("/health")
 def health():
     return {"status": "ok"}
 
