@@ -12,9 +12,11 @@ interface GameBoardProps {
   playerColor: 'white' | 'black' | null;
   playerId: string;
   isSpectator: boolean;
+  onRematch: () => void;
+  onDeclineRematch: () => void;
 }
 
-const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, isSpectator }) => {
+const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, isSpectator, onRematch, onDeclineRematch }) => {
   const [gameState, setGameState] = useState<GameState | null>(session.game_state);
   const [selectedSquare, setSelectedSquare] = useState<string | null>(null);
   const [legalMoves, setLegalMoves] = useState<string[]>([]);
@@ -470,7 +472,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
         </div>
       )}
 
-      {gameEnded && gameState && (
+      {(gameEnded || gameState?.game_over) && gameState && (
         <div className="game-end-modal">
           <div className="game-end-content">
             <h2>🎮 GAME OVER 🎮</h2>
@@ -484,8 +486,31 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
                 <span className="you-lost">😢 You lost. Better luck next time!</span>
               )}
             </p>
-            <button onClick={() => { window.location.href = window.location.origin; }} className="play-again-btn">
-              Play Again
+            {!isSpectator && (
+              <div className="rematch-area">
+                {session.rematch_declined ? (
+                  <p className="rematch-status">Rematch declined.</p>
+                ) : session.rematch_requested_by === playerColor ? (
+                  <p className="rematch-status rematch-waiting">⏳ Waiting for opponent to accept...</p>
+                ) : session.rematch_requested_by ? (
+                  <div className="rematch-request-popup">
+                    <p className="rematch-status">Opponent wants a rematch!</p>
+                    <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
+                      <button onClick={onRematch} className="play-again-btn rematch-btn">✅ Accept</button>
+                      <button onClick={onDeclineRematch} className="play-again-btn decline-btn">❌ Decline</button>
+                    </div>
+                  </div>
+                ) : (
+                  <button onClick={onRematch} className="play-again-btn rematch-btn">🔄 Rematch</button>
+                )}
+              </div>
+            )}
+            <button
+              onClick={() => { window.location.href = window.location.origin; }}
+              className="play-again-btn"
+              style={{ marginTop: '8px' }}
+            >
+              New Game
             </button>
           </div>
         </div>

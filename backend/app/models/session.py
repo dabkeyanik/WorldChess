@@ -26,6 +26,9 @@ class GameSession:
         self.status = "waiting"  # waiting, playing, finished
         self.last_activity: float = time.monotonic()
         self.spectators: set = set()
+        self.rematch_session_id: Optional[str] = None
+        self.rematch_requested_by: Optional[str] = None  # "white" or "black"
+        self.rematch_declined: bool = False
 
     def touch(self) -> None:
         self.last_activity = time.monotonic()
@@ -66,7 +69,10 @@ class GameSession:
             "white_player_id": self.white_player_id,
             "black_player_id": self.black_player_id,
             "status": self.status,
-            "game_state": self.engine.get_game_state() if self.engine else None
+            "game_state": self.engine.get_game_state() if self.engine else None,
+            "rematch_session_id": getattr(self, 'rematch_session_id', None),
+            "rematch_requested_by": getattr(self, 'rematch_requested_by', None),
+            "rematch_declined": getattr(self, 'rematch_declined', False),
         }
 
 

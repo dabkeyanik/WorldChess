@@ -48,6 +48,11 @@ const App: React.FC = () => {
       try {
         const updated = await gameAPI.getSession(session.session_id, playerId);
         setSession(updated);
+        // If the other player requested a rematch, auto-join it
+        if (updated.rematch_session_id && !isSpectator) {
+          clearInterval(interval);
+          await handleJoinSession(updated.rematch_session_id);
+        }
       } catch (err: any) {
         if (err?.response?.status === 404) {
           clearInterval(interval);
@@ -100,9 +105,35 @@ const App: React.FC = () => {
         setPlayerColor(joinResult.player_color as 'white' | 'black');
         setIsSpectator(false);
       }
+      setScreen('lobby');
+      window.history.replaceState(null, '', `?session=${sessionId}`);
       setError('');
     } catch (err) {
       setError('Failed to join session');
+      console.error(err);
+    }
+  };
+
+  const handleRematch = async () => {
+    if (!session || !playerColor) return;
+    try {
+      const result = await gameAPI.requestRematch(session.session_id, playerColor);
+      if (result.rematch_session_id) {
+        // Other player had already requested — both agreed, navigate now
+        await handleJoinSession(result.rematch_session_id);
+      }
+      // Otherwise: just requested, wait for opponent to accept (polling updates session)
+    } catch (err) {
+      setError('Failed to request rematch');
+      console.error(err);
+    }
+  };
+
+  const handleDeclineRematch = async () => {
+    if (!session) return;
+    try {
+      await gameAPI.declineRematch(session.session_id);
+    } catch (err) {
       console.error(err);
     }
   };
@@ -148,6 +179,8 @@ const App: React.FC = () => {
           playerColor={playerColor}
           playerId={playerId}
           isSpectator={isSpectator}
+          onRematch={handleRematch}
+          onDeclineRematch={handleDeclineRematch}
         />
       )}
     </div>
