@@ -708,15 +708,30 @@ class MexicoRules(CountryRules):
 
     def get_legal_moves(self, piece: Piece, board: ChessBoard) -> List[Move]:
         if piece.type == PieceType.PAWN:
-            moves = board.get_legal_moves(piece)
-            # No promotion: strip moves that reach the back rank
-            promo_rank = 7 if piece.color == Color.WHITE else 0
-            return [m for m in moves if m.to_pos.rank != promo_rank]
+            return board.get_legal_moves(piece)  # back-rank move allowed; promotion blocked in apply_move
 
         if piece.type in (PieceType.ROOK, PieceType.BISHOP, PieceType.QUEEN):
             return self._slide_through_own_pawns(piece, board)
 
         return board.get_legal_moves(piece)
+
+    def apply_move(self, move: Move, board: ChessBoard) -> Dict:
+        piece = board.get_piece(move.from_pos)
+        promo_rank = 7 if self.color == Color.WHITE else 0
+        if piece and piece.type == PieceType.PAWN and move.to_pos.rank == promo_rank:
+            # Reach the back rank but stay a pawn — no promotion
+            result: Dict = {"captures": []}
+            p = board.remove_piece(move.from_pos)
+            if not p:
+                return result
+            captured = board.remove_piece(move.to_pos)
+            if captured:
+                result["captures"].append(captured)
+            p.position = move.to_pos
+            p.has_moved = True
+            board.place_piece(p)
+            return result
+        return super().apply_move(move, board)
 
     def _slide_through_own_pawns(self, piece: Piece, board: ChessBoard) -> List[Move]:
         if piece.type == PieceType.BISHOP:

@@ -607,8 +607,8 @@ class TestMexico:
         dests = {m.to_pos.to_notation() for m in moves}
         assert "a3" in dests, "Mexico rook should slide through a2 pawn to reach a3"
 
-    def test_pawns_cannot_promote(self):
-        """Mexico pawn reaching the back rank is rejected."""
+    def test_pawns_can_reach_back_rank_but_not_promote(self):
+        """Mexico pawn can move to the back rank but stays a pawn — no promotion."""
         eng = engine(Country.MEXICO, Country.UK)
         # Place white pawn at d7 (d8 is empty — UK has no queen)
         clear(eng.board, "d7")
@@ -617,7 +617,10 @@ class TestMexico:
         eng.board.place_piece(pawn)
 
         result = eng.make_move(make("d7", "d8"))
-        assert not result, "Mexico pawn must not be able to promote"
+        assert result, "Mexico pawn should be allowed to reach the back rank"
+        at_d8 = eng.board.get_piece(pos("d8"))
+        assert at_d8 is not None and at_d8.type == PieceType.PAWN, \
+            "Mexico pawn must stay a pawn — no promotion"
 
     def test_fourth_rank_wall_blocks_crossing(self):
         """Enemy piece cannot move from one side of Mexico's rank-4 wall to the other."""

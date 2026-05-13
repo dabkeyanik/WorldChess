@@ -27,8 +27,9 @@ class GameAPI {
     return response.data.session_id;
   }
 
-  async getSession(sessionId: string): Promise<GameSession> {
-    const response = await this.api.get(`/session/${sessionId}`);
+  async getSession(sessionId: string, playerId?: string): Promise<GameSession> {
+    const params = playerId ? { player_id: playerId } : {};
+    const response = await this.api.get(`/session/${sessionId}`, { params });
     return response.data;
   }
 
