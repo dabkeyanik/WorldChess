@@ -29,6 +29,10 @@ class GameSession:
         self.rematch_session_id: Optional[str] = None
         self.rematch_requested_by: Optional[str] = None  # "white" or "black"
         self.rematch_declined: bool = False
+        self.white_country_choice: Optional[str] = None
+        self.black_country_choice: Optional[str] = None
+        self.white_ready: bool = False
+        self.black_ready: bool = False
 
     def touch(self) -> None:
         self.last_activity = time.monotonic()
@@ -73,6 +77,10 @@ class GameSession:
             "rematch_session_id": getattr(self, 'rematch_session_id', None),
             "rematch_requested_by": getattr(self, 'rematch_requested_by', None),
             "rematch_declined": getattr(self, 'rematch_declined', False),
+            "white_country_choice": getattr(self, 'white_country_choice', None),
+            "black_country_choice": getattr(self, 'black_country_choice', None),
+            "white_ready": getattr(self, 'white_ready', False),
+            "black_ready": getattr(self, 'black_ready', False),
         }
 
 

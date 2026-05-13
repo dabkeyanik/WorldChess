@@ -43,6 +43,10 @@ export interface GameSession {
   rematch_session_id: string | null;
   rematch_requested_by: string | null;
   rematch_declined: boolean;
+  white_country_choice: string | null;
+  black_country_choice: string | null;
+  white_ready: boolean;
+  black_ready: boolean;
 }
 
 export enum Square {
