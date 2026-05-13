@@ -8,7 +8,11 @@ RUN npm run build
 
 # ── Stage 2: production backend ───────────────────────────────────────────────
 FROM python:3.12-slim
-WORKDIR /app
+
+# Mirror the local dev layout so __init__.py's relative path to frontend/dist works:
+#   local:  WorldChess/backend/app/__init__.py  →  ../../frontend/dist
+#   docker: /app/backend/app/__init__.py        →  ../../frontend/dist  ✓
+WORKDIR /app/backend
 
 # Install dependencies
 COPY backend/requirements.txt ./
@@ -17,19 +21,17 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copy backend source
 COPY backend/ ./
 
-# Copy built frontend into the location the backend serves it from
-COPY --from=frontend-builder /app/frontend/dist ./frontend/dist
+# Copy built frontend two levels up (same relative position as local dev)
+COPY --from=frontend-builder /app/frontend/dist /app/frontend/dist
 
-# Persist sessions to a volume-mountable path
-ENV SESSIONS_FILE=/data/sessions.pkl
-VOLUME ["/data"]
-
-# Production defaults — override via docker run -e or compose environment:
+# Production defaults — override via environment variables
 ENV DEV=0
 ENV PORT=8000
 ENV WORKERS=1
 ENV ALLOWED_ORIGINS=*
+ENV SESSIONS_FILE=/data/sessions.pkl
 
+VOLUME ["/data"]
 EXPOSE 8000
 
 CMD ["python", "run.py"]
