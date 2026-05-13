@@ -572,7 +572,7 @@ class AustraliaRules(CountryRules):
     def __init__(self, country: Country, color: Optional[Color] = None):
         super().__init__(country, color)
         self.poisoned: List[Dict] = []   # {"piece", "expiry", "cure_rank"}
-        self._bishop_count: Optional[int] = None  # lazily initialised
+        self._bishop_count: int = 2      # standard 2 bishops; set before first opponent move
         self.half_move_clock: int = 0
 
     def setup_pieces(self, board: ChessBoard) -> None:
@@ -659,9 +659,7 @@ class AustraliaRules(CountryRules):
         self.half_move_clock += 1
         current_count = self._count_my_bishops(board)
 
-        if self._bishop_count is None:
-            self._bishop_count = current_count
-        elif current_count < self._bishop_count:
+        if current_count < self._bishop_count:
             # An Australian bishop was just captured — poison the captor
             captor = board.get_piece(move.to_pos)
             if captor and captor.color != self.color:
