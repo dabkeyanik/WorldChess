@@ -6,11 +6,9 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 from typing import Optional
 from .models.types import Country, Color, Position, Move, PieceType
-from .models.session import SessionManager
+from .state import session_manager
 
 router = APIRouter()
-
-session_manager = SessionManager()
 
 
 class JoinRequest(BaseModel):
@@ -74,6 +72,7 @@ def join_session(session_id: str, body: JoinRequest):
         raise HTTPException(status_code=404, detail="Session not found")
     if not session.add_player(body.player_id):
         raise HTTPException(status_code=400, detail="Session is full")
+    session.touch()
     player_color = "white" if session.white_player_id == body.player_id else "black"
     return {"session_id": session_id, "player_color": player_color}
 
@@ -90,6 +89,7 @@ def start_session(session_id: str, body: StartRequest):
         raise HTTPException(status_code=400, detail="Invalid country")
     if not session.start_game(white_country_enum, black_country_enum):
         raise HTTPException(status_code=400, detail="Cannot start game")
+    session.touch()
     return session.to_dict()
 
 
@@ -119,6 +119,7 @@ async def make_move(session_id: str, request: Request):
         move = Move(from_position, to_position, promotion_to=promotion_to)
 
         if session.engine.make_move(move):
+            session.touch()
             return session.engine.get_game_state()
         raise HTTPException(status_code=400, detail="Invalid move")
     except HTTPException:
@@ -145,6 +146,7 @@ def set_gulag(session_id: str, body: GulagRequest):
             rules.set_gulag(piece)
         else:
             rules.set_gulag(None)
+        session.touch()
         return session.engine.get_game_state()
     except HTTPException:
         raise
@@ -167,6 +169,7 @@ def set_cartel_boss(session_id: str, body: CartelBossRequest):
         if not piece or piece.color != color or piece.type.value != "pawn":
             raise HTTPException(status_code=400, detail="No valid pawn at that position")
         rules.set_cartel_boss(piece)
+        session.touch()
         return session.engine.get_game_state()
     except HTTPException:
         raise

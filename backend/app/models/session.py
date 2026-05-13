@@ -3,10 +3,14 @@ Game session management for multiplayer
 """
 
 import uuid
+import time
+import logging
 from typing import Dict, Optional
 from .types import Country, Color
 from .engine import GameEngine
 import random
+
+log = logging.getLogger(__name__)
 
 class GameSession:
     """Manages a single game session"""
@@ -17,6 +21,10 @@ class GameSession:
         self.black_player_id: Optional[str] = None
         self.engine: Optional[GameEngine] = None
         self.status = "waiting"  # waiting, playing, finished
+        self.last_activity: float = time.monotonic()
+
+    def touch(self) -> None:
+        self.last_activity = time.monotonic()
     
     def add_player(self, player_id: str) -> bool:
         """Add a player to the session, returns False if full with different players"""
@@ -80,3 +88,23 @@ class SessionManager:
             del self.sessions[session_id]
             return True
         return False
+
+    def cleanup(self,
+                waiting_ttl: int = 1800,
+                active_ttl: int = 7200) -> int:
+        """Remove stale sessions. Returns the number removed.
+
+        waiting_ttl: seconds before an unstarted session expires (default 30 min)
+        active_ttl:  seconds before a started/finished session expires (default 2 h)
+        """
+        now = time.monotonic()
+        stale = [
+            sid for sid, s in self.sessions.items()
+            if s.status != "finished"
+            and now - s.last_activity > (waiting_ttl if s.status == "waiting" else active_ttl)
+        ]
+        for sid in stale:
+            del self.sessions[sid]
+        if stale:
+            log.info("Cleaned up %d stale session(s): %s", len(stale), stale)
+        return len(stale)
