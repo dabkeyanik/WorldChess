@@ -86,6 +86,15 @@ class GameAPI {
     const response = await this.api.get(`/session/${sessionId}/legal-moves/${position}`);
     return response.data.legal_moves;
   }
+
+  async requestRematch(sessionId: string, playerColor: string): Promise<{ rematch_session_id: string | null; rematch_requested_by: string | null }> {
+    const response = await this.api.post(`/session/${sessionId}/rematch`, { player_color: playerColor });
+    return response.data;
+  }
+
+  async declineRematch(sessionId: string): Promise<void> {
+    await this.api.post(`/session/${sessionId}/rematch/decline`);
+  }
 }
 
 export const gameAPI = new GameAPI();

@@ -8,6 +8,7 @@ from typing import Optional
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 from .models.types import Country, Color, Position, Move, PieceType
+from .models.session import GameSession
 from .state import session_manager
 
 router = APIRouter()
@@ -195,6 +196,54 @@ def set_cartel_boss(session_id: str, body: CartelBossRequest):
         raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+class RematchRequest(BaseModel):
+    player_color: str
+
+
+@router.post("/session/{session_id}/rematch")
+def rematch(session_id: str, body: RematchRequest):
+    session = session_manager.get_session(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if not session.engine or not session.engine.game_over:
+        raise HTTPException(status_code=400, detail="Game is not finished")
+
+    player_color = body.player_color
+    existing_id = getattr(session, 'rematch_session_id', None)
+    if existing_id:
+        return {"rematch_session_id": existing_id, "rematch_requested_by": None}
+
+    requested_by = getattr(session, 'rematch_requested_by', None)
+    if requested_by is None or requested_by == player_color:
+        session.rematch_requested_by = player_color
+        session.touch()
+        session_manager.save()
+        return {"rematch_session_id": None, "rematch_requested_by": player_color}
+
+    # Other player already requested — both agreed, create the rematch session
+    new_session = GameSession()
+    new_session.white_player_id = session.black_player_id
+    new_session.black_player_id = session.white_player_id
+    session_manager.sessions[new_session.session_id] = new_session
+    session.rematch_session_id = new_session.session_id
+    session.rematch_requested_by = None
+    session.touch()
+    session_manager.save()
+    return {"rematch_session_id": new_session.session_id, "rematch_requested_by": None}
+
+
+@router.post("/session/{session_id}/rematch/decline")
+def decline_rematch(session_id: str):
+    session = session_manager.get_session(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    session.rematch_declined = True
+    session.rematch_requested_by = None
+    session.touch()
+    session_manager.save()
+    return {"ok": True}
 
 
 @router.get("/session/{session_id}/legal-moves/{piece_pos}")
