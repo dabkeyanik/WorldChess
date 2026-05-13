@@ -190,6 +190,7 @@ const App: React.FC = () => {
           isSpectator={isSpectator}
           onRematch={handleRematch}
           onDeclineRematch={handleDeclineRematch}
+          onSessionUpdate={setSession}
         />
       )}
     </div>

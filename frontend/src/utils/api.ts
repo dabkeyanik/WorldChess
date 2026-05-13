@@ -108,6 +108,16 @@ class GameAPI {
   async declineRematch(sessionId: string): Promise<void> {
     await this.api.post(`/session/${sessionId}/rematch/decline`);
   }
+
+  async resign(sessionId: string, playerColor: string): Promise<GameState> {
+    const response = await this.api.post(`/session/${sessionId}/resign`, { player_color: playerColor });
+    return response.data;
+  }
+
+  async drawAction(sessionId: string, playerColor: string, action: 'offer' | 'accept' | 'decline'): Promise<GameSession> {
+    const response = await this.api.post(`/session/${sessionId}/draw`, { player_color: playerColor, action });
+    return response.data;
+  }
 }
 
 export const gameAPI = new GameAPI();

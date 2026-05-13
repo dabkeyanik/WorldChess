@@ -33,6 +33,7 @@ class GameSession:
         self.black_country_choice: Optional[str] = None
         self.white_ready: bool = False
         self.black_ready: bool = False
+        self.draw_offered_by: Optional[str] = None
 
     def touch(self) -> None:
         self.last_activity = time.monotonic()
@@ -81,6 +82,7 @@ class GameSession:
             "black_country_choice": getattr(self, 'black_country_choice', None),
             "white_ready": getattr(self, 'white_ready', False),
             "black_ready": getattr(self, 'black_ready', False),
+            "draw_offered_by": getattr(self, 'draw_offered_by', None),
         }
 
 
