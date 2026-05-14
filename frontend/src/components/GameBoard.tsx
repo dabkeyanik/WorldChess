@@ -348,6 +348,28 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     return displayedPieces.find((p) => p.position === notation);
   };
 
+  // Captured/removed pieces: initial snapshot vs currently displayed board
+  const initialPieces = gameState.move_history[0]?.pieces ?? [];
+  const PIECE_ORDER = ['queen', 'rook', 'bishop', 'knight', 'pawn'];
+
+  const getMissing = (color: 'white' | 'black') => {
+    const init: Record<string, number> = {};
+    const now: Record<string, number> = {};
+    for (const p of initialPieces) if (p.color === color) init[p.type] = (init[p.type] ?? 0) + 1;
+    for (const p of displayedPieces) if (p.color === color) now[p.type] = (now[p.type] ?? 0) + 1;
+    const result: Array<{ type: string; color: 'white' | 'black' }> = [];
+    for (const type of PIECE_ORDER) {
+      const diff = (init[type] ?? 0) - (now[type] ?? 0);
+      for (let i = 0; i < Math.max(0, diff); i++) result.push({ type, color });
+    }
+    return result;
+  };
+
+  // Top bar = pieces the top-side player captured (opponent's losses).
+  // White is at the bottom by default; board flips when playerColor === 'black'.
+  const topBar    = isFlipped ? getMissing('black') : getMissing('white');
+  const bottomBar = isFlipped ? getMissing('white') : getMissing('black');
+
   const squares = [];
   for (let rank = 7; rank >= 0; rank--) {
     for (let file = 0; file < 8; file++) {
@@ -656,7 +678,19 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
         )}
       </div>
 
-      <div className={`board ${playerColor === 'black' ? 'flipped' : ''}`}>{squares}</div>
+      <div className="board-col">
+        <div className="captured-bar">
+          {topBar.map((p, i) => (
+            <span key={i} className={`cap-piece piece-${p.color}`}>{getPieceSymbol(p.type, p.color)}</span>
+          ))}
+        </div>
+        <div className={`board ${isFlipped ? 'flipped' : ''}`}>{squares}</div>
+        <div className="captured-bar">
+          {bottomBar.map((p, i) => (
+            <span key={i} className={`cap-piece piece-${p.color}`}>{getPieceSymbol(p.type, p.color)}</span>
+          ))}
+        </div>
+      </div>
 
       <div className="info-panel">
         <h3>Rules</h3>

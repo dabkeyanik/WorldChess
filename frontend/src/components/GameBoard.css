@@ -32,10 +32,37 @@
   border-radius: 8px;
 }
 
+/* ── Board column (board + capture bars) ─────────────────────────────────── */
+
+.board-col {
+  --sq: 60px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.captured-bar {
+  width: calc(var(--sq) * 8);
+  min-height: 28px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 6px;
+  background: #1a1d2e;
+  border: 1px solid #252840;
+  border-radius: 4px;
+}
+
+.cap-piece {
+  font-size: 20px;
+  line-height: 1;
+}
+
 /* ── Board ───────────────────────────────────────────────────────────────── */
 
 .board {
-  --sq: 60px;
   width: calc(var(--sq) * 8);   /* 480px */
   height: calc(var(--sq) * 8);  /* 480px */
   flex-shrink: 0;
@@ -682,12 +709,19 @@
     max-height: none;
   }
 
-  .board {
+  .board-col {
     --sq: min(60px, calc((95vw) / 8));
+  }
+
+  .board {
     width: calc(var(--sq) * 8);
     height: calc(var(--sq) * 8);
     grid-template-columns: repeat(8, var(--sq));
     grid-template-rows: repeat(8, var(--sq));
+  }
+
+  .captured-bar {
+    width: calc(var(--sq) * 8);
   }
 
   .square {
