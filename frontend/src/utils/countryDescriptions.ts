@@ -105,9 +105,10 @@ export const COUNTRY_DESCRIPTIONS: Record<string, CountryDescription> = {
     name: 'Australia',
     emoji: '🇦🇺',
     rules: [
-      'Pawns start on the 5th rank and can only move backwards (toward own home)',
+      'Pawns start on the 5th rank and move backwards (one square at a time, no double-step)',
+      'Pawns promote when they reach their own back rank (rank 1 for white, rank 8 for black)',
       'Any piece that captures an Australian bishop is poisoned — removed after 2 turns unless it returns home (pawn to 2nd rank, any other piece to 1st rank)',
-      'Beyond move 20 the window shrinks to 1 turn',
+      'Beyond move 20 the poison window shrinks to 1 turn',
     ],
   },
   MEXICO: {

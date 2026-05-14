@@ -449,7 +449,7 @@ class TestAustralia:
         dests = {m.to_pos.to_notation() for m in moves}
 
         assert "e4" in dests, "Pawn should move backward to e4"
-        assert "e3" in dests, "Pawn should double-step backward to e3 from start rank"
+        assert "e3" not in dests, "Pawn must not double-step (no double-step for Australia)"
         assert "e6" not in dests, "Pawn must not move forward"
 
     def test_pawn_promotes_at_home_rank(self):
@@ -496,6 +496,33 @@ class TestAustralia:
 
         assert eng.board.get_piece(pos("c5")) is None, \
             "Poisoned knight should be removed after timeout"
+
+    def test_poison_short_timer_triggers_after_move_20(self):
+        """After full move 20 (40 half-moves) the poison window drops to 1 full turn.
+
+        Clock timeline:
+          set clock=39 manually, then:
+          white apply_move  → clock 39→40
+          black on_opponent_move (capture) → clock 40→41, 41>40 → duration=2, expiry=43
+          white apply_move  → clock 41→42  (< 43, survives)
+          black on_opponent_move → clock 42→43  (>= 43, dies)
+        """
+        eng = engine(Country.AUSTRALIA, Country.UK)
+        clear(eng.board, "b3")
+        place(eng.board, PieceType.KNIGHT, Color.BLACK, "b3")
+
+        # Artificially advance the clock to 39 so the next white move tips it to 40
+        # and the subsequent black capture sees clock=41 > 40 → short timer.
+        eng.white_rules.half_move_clock = 39
+
+        apply(eng, "a5", "a4")   # white — clock: 39→40
+        apply(eng, "b3", "c1")   # black captures bishop — clock: 40→41, duration=2, expiry=43
+
+        apply(eng, "c5", "c4")   # white — clock: 41→42  (piece survives: 42 < 43)
+        apply(eng, "c1", "d3")   # black — clock: 42→43 = expiry → piece dies
+
+        assert eng.board.get_piece(pos("d3")) is None, \
+            "Short-timer poison (after move 20) should kill the piece after only 1 full turn"
 
 
 # ── COLOMBIA ─────────────────────────────────────────────────────────────────
