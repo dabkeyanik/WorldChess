@@ -2,12 +2,15 @@
 API routes for the World Chess backend
 """
 
+import random as _random
+
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 from typing import Optional
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 from .models.types import Country, Color, Position, Move, PieceType
+from .models.session import GameSession
 from .state import session_manager
 
 router = APIRouter()
@@ -196,6 +199,217 @@ def set_cartel_boss(session_id: str, body: CartelBossRequest):
         raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+class CountryChoiceRequest(BaseModel):
+    player_color: str
+    country: str
+
+
+@router.post("/session/{session_id}/country")
+def set_country_choice(session_id: str, body: CountryChoiceRequest):
+    session = session_manager.get_session(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    try:
+        Country[body.country]  # validate
+    except KeyError:
+        raise HTTPException(status_code=400, detail="Invalid country")
+    if body.player_color == "white":
+        session.white_country_choice = body.country
+    else:
+        session.black_country_choice = body.country
+    session.touch()
+    session_manager.save()
+    return {"ok": True}
+
+
+class ReadyRequest(BaseModel):
+    player_color: str
+    country: str  # specific country name or "RANDOM"
+
+
+class UnreadyRequest(BaseModel):
+    player_color: str
+
+
+def _resolve_countries(white_choice: str, black_choice: str):
+    all_countries = list(Country)
+    if white_choice == "RANDOM" and black_choice == "RANDOM":
+        return tuple(_random.sample(all_countries, 2))
+    if white_choice == "RANDOM":
+        b = Country[black_choice]
+        return _random.choice([c for c in all_countries if c != b]), b
+    if black_choice == "RANDOM":
+        w = Country[white_choice]
+        return w, _random.choice([c for c in all_countries if c != w])
+    w, b = Country[white_choice], Country[black_choice]
+    if w == b:
+        raise ValueError("Both players chose the same country")
+    return w, b
+
+
+@router.post("/session/{session_id}/ready")
+def set_ready(session_id: str, body: ReadyRequest):
+    session = session_manager.get_session(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if not session.white_player_id or not session.black_player_id:
+        raise HTTPException(status_code=400, detail="Both players must be connected first")
+
+    # Validate and store this player's country choice atomically with ready
+    if body.country != "RANDOM":
+        try:
+            Country[body.country]
+        except KeyError:
+            raise HTTPException(status_code=400, detail="Invalid country")
+
+    if body.player_color == "white":
+        session.white_country_choice = body.country
+        session.white_ready = True
+    else:
+        session.black_country_choice = body.country
+        session.black_ready = True
+
+    wc = getattr(session, 'white_country_choice', None)
+    bc = getattr(session, 'black_country_choice', None)
+
+    if session.white_ready and session.black_ready and wc and bc:
+        try:
+            w, b = _resolve_countries(wc, bc)
+        except (ValueError, KeyError) as e:
+            session.white_ready = False
+            session.black_ready = False
+            session.touch()
+            session_manager.save()
+            raise HTTPException(status_code=400, detail=str(e))
+        if not session.start_game(w, b):
+            raise HTTPException(status_code=400, detail="Failed to start game")
+
+    session.touch()
+    session_manager.save()
+    return session.to_dict()
+
+
+@router.post("/session/{session_id}/unready")
+def set_unready(session_id: str, body: UnreadyRequest):
+    session = session_manager.get_session(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if body.player_color == "white":
+        session.white_ready = False
+    else:
+        session.black_ready = False
+    session.touch()
+    session_manager.save()
+    return {"ok": True}
+
+
+class RematchRequest(BaseModel):
+    player_color: str
+
+
+@router.post("/session/{session_id}/rematch")
+def rematch(session_id: str, body: RematchRequest):
+    session = session_manager.get_session(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if not session.engine or not session.engine.game_over:
+        raise HTTPException(status_code=400, detail="Game is not finished")
+
+    player_color = body.player_color
+    existing_id = getattr(session, 'rematch_session_id', None)
+    if existing_id:
+        return {"rematch_session_id": existing_id, "rematch_requested_by": None}
+
+    requested_by = getattr(session, 'rematch_requested_by', None)
+    if requested_by is None or requested_by == player_color:
+        session.rematch_requested_by = player_color
+        session.touch()
+        session_manager.save()
+        return {"rematch_session_id": None, "rematch_requested_by": player_color}
+
+    # Other player already requested — both agreed, create the rematch session
+    new_session = GameSession()
+    new_session.white_player_id = session.black_player_id
+    new_session.black_player_id = session.white_player_id
+    session_manager.sessions[new_session.session_id] = new_session
+    session.rematch_session_id = new_session.session_id
+    session.rematch_requested_by = None
+    session.touch()
+    session_manager.save()
+    return {"rematch_session_id": new_session.session_id, "rematch_requested_by": None}
+
+
+@router.post("/session/{session_id}/rematch/decline")
+def decline_rematch(session_id: str):
+    session = session_manager.get_session(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    session.rematch_declined = True
+    session.rematch_requested_by = None
+    session.touch()
+    session_manager.save()
+    return {"ok": True}
+
+
+class ResignRequest(BaseModel):
+    player_color: str
+
+
+@router.post("/session/{session_id}/resign")
+def resign(session_id: str, body: ResignRequest):
+    session = session_manager.get_session(session_id)
+    if not session or not session.engine:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if session.engine.game_over:
+        raise HTTPException(status_code=400, detail="Game is already over")
+    color = Color.WHITE if body.player_color == "white" else Color.BLACK
+    opponent = Color.BLACK if color == Color.WHITE else Color.WHITE
+    session.engine.game_over = True
+    session.engine.winner = opponent
+    session.status = "finished"
+    session.touch()
+    session_manager.save()
+    return session.engine.get_game_state()
+
+
+class DrawRequest(BaseModel):
+    player_color: str
+    action: str  # "offer", "accept", "decline"
+
+
+@router.post("/session/{session_id}/draw")
+def draw_action(session_id: str, body: DrawRequest):
+    session = session_manager.get_session(session_id)
+    if not session or not session.engine:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if session.engine.game_over:
+        raise HTTPException(status_code=400, detail="Game is already over")
+    if body.action == "offer":
+        session.draw_offered_by = body.player_color
+        session.touch()
+        session_manager.save()
+        return session.to_dict()
+    elif body.action == "accept":
+        if not getattr(session, 'draw_offered_by', None):
+            raise HTTPException(status_code=400, detail="No draw offer pending")
+        if session.draw_offered_by == body.player_color:
+            raise HTTPException(status_code=400, detail="Cannot accept your own draw offer")
+        session.engine.game_over = True
+        session.engine.winner = None
+        session.status = "finished"
+        session.draw_offered_by = None
+        session.touch()
+        session_manager.save()
+        return session.to_dict()
+    elif body.action == "decline":
+        session.draw_offered_by = None
+        session.touch()
+        session_manager.save()
+        return session.to_dict()
+    else:
+        raise HTTPException(status_code=400, detail="Invalid action")
 
 
 @router.get("/session/{session_id}/legal-moves/{piece_pos}")

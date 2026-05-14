@@ -40,6 +40,14 @@ export interface GameSession {
   black_player_id: string | null;
   status: 'waiting' | 'playing' | 'finished';
   game_state: GameState | null;
+  rematch_session_id: string | null;
+  rematch_requested_by: string | null;
+  rematch_declined: boolean;
+  white_country_choice: string | null;
+  black_country_choice: string | null;
+  white_ready: boolean;
+  black_ready: boolean;
+  draw_offered_by: string | null;
 }
 
 export enum Square {

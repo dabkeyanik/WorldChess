@@ -86,6 +86,38 @@ class GameAPI {
     const response = await this.api.get(`/session/${sessionId}/legal-moves/${position}`);
     return response.data.legal_moves;
   }
+
+  async setCountryChoice(sessionId: string, playerColor: string, country: string): Promise<void> {
+    await this.api.post(`/session/${sessionId}/country`, { player_color: playerColor, country });
+  }
+
+  async setReady(sessionId: string, playerColor: string, country: string): Promise<GameSession> {
+    const response = await this.api.post(`/session/${sessionId}/ready`, { player_color: playerColor, country });
+    return response.data;
+  }
+
+  async setUnready(sessionId: string, playerColor: string): Promise<void> {
+    await this.api.post(`/session/${sessionId}/unready`, { player_color: playerColor });
+  }
+
+  async requestRematch(sessionId: string, playerColor: string): Promise<{ rematch_session_id: string | null; rematch_requested_by: string | null }> {
+    const response = await this.api.post(`/session/${sessionId}/rematch`, { player_color: playerColor });
+    return response.data;
+  }
+
+  async declineRematch(sessionId: string): Promise<void> {
+    await this.api.post(`/session/${sessionId}/rematch/decline`);
+  }
+
+  async resign(sessionId: string, playerColor: string): Promise<GameState> {
+    const response = await this.api.post(`/session/${sessionId}/resign`, { player_color: playerColor });
+    return response.data;
+  }
+
+  async drawAction(sessionId: string, playerColor: string, action: 'offer' | 'accept' | 'decline'): Promise<GameSession> {
+    const response = await this.api.post(`/session/${sessionId}/draw`, { player_color: playerColor, action });
+    return response.data;
+  }
 }
 
 export const gameAPI = new GameAPI();

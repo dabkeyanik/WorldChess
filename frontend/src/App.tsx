@@ -48,6 +48,11 @@ const App: React.FC = () => {
       try {
         const updated = await gameAPI.getSession(session.session_id, playerId);
         setSession(updated);
+        // If the other player requested a rematch, auto-join it
+        if (updated.rematch_session_id && !isSpectator) {
+          clearInterval(interval);
+          await handleJoinSession(updated.rematch_session_id);
+        }
       } catch (err: any) {
         if (err?.response?.status === 404) {
           clearInterval(interval);
@@ -74,6 +79,7 @@ const App: React.FC = () => {
       setSession(newSession);
       setPlayerColor(joinResult.player_color as 'white' | 'black');
       setIsSpectator(false);
+      window.history.replaceState(null, '', `?session=${sessionId}`);
 
       const link = `${window.location.origin}?session=${sessionId}`;
       try {
@@ -100,6 +106,8 @@ const App: React.FC = () => {
         setPlayerColor(joinResult.player_color as 'white' | 'black');
         setIsSpectator(false);
       }
+      setScreen('lobby');
+      window.history.replaceState(null, '', `?session=${sessionId}`);
       setError('');
     } catch (err) {
       setError('Failed to join session');
@@ -107,15 +115,46 @@ const App: React.FC = () => {
     }
   };
 
-  const handleStartGame = async (whiteCountry: string, blackCountry: string) => {
+  const handleRematch = async () => {
+    if (!session || !playerColor) return;
+    try {
+      const result = await gameAPI.requestRematch(session.session_id, playerColor);
+      if (result.rematch_session_id) {
+        // Other player had already requested — both agreed, navigate now
+        await handleJoinSession(result.rematch_session_id);
+      }
+      // Otherwise: just requested, wait for opponent to accept (polling updates session)
+    } catch (err) {
+      setError('Failed to request rematch');
+      console.error(err);
+    }
+  };
+
+  const handleDeclineRematch = async () => {
     if (!session) return;
     try {
-      const updatedSession = await gameAPI.startGame(session.session_id, whiteCountry, blackCountry);
-      setSession(updatedSession);
-      setScreen('game');
-      setError('');
+      await gameAPI.declineRematch(session.session_id);
     } catch (err) {
-      setError('Failed to start game');
+      console.error(err);
+    }
+  };
+
+  const handleReady = async (country: string) => {
+    if (!session || !playerColor) return;
+    try {
+      const updated = await gameAPI.setReady(session.session_id, playerColor, country);
+      setSession(updated);
+    } catch (err: any) {
+      const detail = err?.response?.data?.detail;
+      setError(detail ?? 'Could not ready up');
+    }
+  };
+
+  const handleUnready = async () => {
+    if (!session || !playerColor) return;
+    try {
+      await gameAPI.setUnready(session.session_id, playerColor);
+    } catch (err) {
       console.error(err);
     }
   };
@@ -138,7 +177,8 @@ const App: React.FC = () => {
           isSpectator={isSpectator}
           onCreateSession={handleCreateSession}
           onJoinSession={handleJoinSession}
-          onStartGame={handleStartGame}
+          onReady={handleReady}
+          onUnready={handleUnready}
         />
       )}
 
@@ -148,6 +188,9 @@ const App: React.FC = () => {
           playerColor={playerColor}
           playerId={playerId}
           isSpectator={isSpectator}
+          onRematch={handleRematch}
+          onDeclineRematch={handleDeclineRematch}
+          onSessionUpdate={setSession}
         />
       )}
     </div>

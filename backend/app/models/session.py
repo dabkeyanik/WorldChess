@@ -26,6 +26,14 @@ class GameSession:
         self.status = "waiting"  # waiting, playing, finished
         self.last_activity: float = time.monotonic()
         self.spectators: set = set()
+        self.rematch_session_id: Optional[str] = None
+        self.rematch_requested_by: Optional[str] = None  # "white" or "black"
+        self.rematch_declined: bool = False
+        self.white_country_choice: Optional[str] = None
+        self.black_country_choice: Optional[str] = None
+        self.white_ready: bool = False
+        self.black_ready: bool = False
+        self.draw_offered_by: Optional[str] = None
 
     def touch(self) -> None:
         self.last_activity = time.monotonic()
@@ -66,7 +74,15 @@ class GameSession:
             "white_player_id": self.white_player_id,
             "black_player_id": self.black_player_id,
             "status": self.status,
-            "game_state": self.engine.get_game_state() if self.engine else None
+            "game_state": self.engine.get_game_state() if self.engine else None,
+            "rematch_session_id": getattr(self, 'rematch_session_id', None),
+            "rematch_requested_by": getattr(self, 'rematch_requested_by', None),
+            "rematch_declined": getattr(self, 'rematch_declined', False),
+            "white_country_choice": getattr(self, 'white_country_choice', None),
+            "black_country_choice": getattr(self, 'black_country_choice', None),
+            "white_ready": getattr(self, 'white_ready', False),
+            "black_ready": getattr(self, 'black_ready', False),
+            "draw_offered_by": getattr(self, 'draw_offered_by', None),
         }
 
 
