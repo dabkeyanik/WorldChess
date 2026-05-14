@@ -480,6 +480,44 @@
   background-color: #0056b3;
 }
 
+.rematch-btn {
+  background-color: #28a745;
+}
+
+.rematch-btn:hover {
+  background-color: #1e7e34;
+}
+
+.decline-btn {
+  background-color: #dc3545;
+}
+
+.decline-btn:hover {
+  background-color: #b02a37;
+}
+
+.rematch-area {
+  margin: 12px 0;
+}
+
+.rematch-status {
+  font-size: 15px;
+  margin-bottom: 10px;
+  color: #555;
+}
+
+.rematch-waiting {
+  color: #856404;
+  font-weight: 600;
+}
+
+.rematch-request-popup p {
+  font-size: 16px;
+  font-weight: 700;
+  color: #155724;
+  margin-bottom: 10px;
+}
+
 /* Board coordinates — rendered inside corner squares */
 .coord-rank {
   position: absolute;
@@ -646,4 +684,108 @@
 @keyframes bossBannerOut {
   from { opacity: 1; }
   to   { opacity: 0; }
+}
+
+/* In-game resign / draw actions */
+.in-game-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0 4px;
+}
+
+.btn-resign {
+  background: #dc3545;
+  color: white;
+  border: none;
+  padding: 6px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  width: 100%;
+}
+
+.btn-resign:hover {
+  background: #b02a37;
+}
+
+.btn-offer-draw {
+  background: #6c757d;
+  color: white;
+  border: none;
+  padding: 6px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  width: 100%;
+}
+
+.btn-offer-draw:hover {
+  background: #545b62;
+}
+
+.draw-offer-incoming {
+  background: #fff3cd;
+  border: 1px solid #ffc107;
+  border-radius: 6px;
+  padding: 8px 10px;
+  text-align: center;
+}
+
+.draw-offer-text {
+  font-size: 13px;
+  font-weight: 700;
+  color: #856404;
+  margin: 0 0 6px;
+}
+
+.draw-offer-btns {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+}
+
+.btn-accept-draw {
+  background: #28a745;
+  color: white;
+  border: none;
+  padding: 5px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.btn-accept-draw:hover {
+  background: #1e7e34;
+}
+
+.btn-decline-draw {
+  background: #dc3545;
+  color: white;
+  border: none;
+  padding: 5px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.btn-decline-draw:hover {
+  background: #b02a37;
+}
+
+.draw-waiting {
+  font-size: 12px;
+  color: #856404;
+  font-weight: 600;
+  text-align: center;
+  margin: 2px 0;
+}
+
+.you-draw {
+  color: #155724;
+  font-weight: 700;
 }

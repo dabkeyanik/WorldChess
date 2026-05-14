@@ -13,7 +13,8 @@ interface LobbyScreenProps {
   isSpectator: boolean;
   onCreateSession: () => void;
   onJoinSession: (sessionId: string) => void;
-  onStartGame: (whiteCountry: string, blackCountry: string) => void;
+  onReady: (country: string) => void;
+  onUnready: () => void;
 }
 
 const CountryCard: React.FC<{ country: string }> = ({ country }) => {
@@ -33,66 +34,87 @@ const CountryCard: React.FC<{ country: string }> = ({ country }) => {
 
 const LobbyScreen: React.FC<LobbyScreenProps> = ({
   session,
-  playerId,
   playerColor,
   isSpectator,
   onCreateSession,
   onJoinSession,
-  onStartGame,
+  onReady,
+  onUnready,
 }) => {
   const [countries, setCountries] = useState<string[]>([]);
   const [sessionIdInput, setSessionIdInput] = useState('');
-  const [whiteCountry, setWhiteCountry] = useState('');
-  const [blackCountry, setBlackCountry] = useState('');
+  const [myChoice, setMyChoice] = useState('');
+  const [isRandom, setIsRandom] = useState(false);
+  const [isReady, setIsReady] = useState(false);
+  const [initialized, setInitialized] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const fetchCountries = async () => {
-      try {
-        const countryList = await gameAPI.getCountries();
-        setCountries(countryList);
-        if (countryList.length > 0) {
-          setWhiteCountry(countryList[0]);
-          setBlackCountry(countryList[1] || countryList[0]);
-        }
-      } catch (err) {
-        console.error('Failed to fetch countries:', err);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchCountries();
+    gameAPI.getCountries()
+      .then(list => { setCountries(list); })
+      .catch(console.error)
+      .finally(() => setLoading(false));
   }, []);
 
-  const handleJoin = () => {
-    if (sessionIdInput) {
-      onJoinSession(sessionIdInput);
+  // Set a default choice once countries are available
+  useEffect(() => {
+    if (initialized || countries.length === 0) return;
+    setMyChoice(countries[0]);
+    setInitialized(true);
+  }, [countries, initialized]);
+
+  // Sync ready state from session (e.g. if opponent un-readies which might reset ours on next poll)
+  const myReadyFromSession = playerColor === 'white' ? session?.white_ready : session?.black_ready;
+  useEffect(() => {
+    if (myReadyFromSession !== undefined) setIsReady(myReadyFromSession);
+  }, [myReadyFromSession]);
+
+  const unreadyIfReady = () => {
+    if (isReady) {
+      setIsReady(false);
+      onUnready();
     }
   };
 
-  const handleSpinCountries = () => {
-    const randomCountry1 = countries[Math.floor(Math.random() * countries.length)];
-    let randomCountry2 = countries[Math.floor(Math.random() * countries.length)];
-    while (randomCountry2 === randomCountry1) {
-      randomCountry2 = countries[Math.floor(Math.random() * countries.length)];
-    }
-    setWhiteCountry(randomCountry1);
-    setBlackCountry(randomCountry2);
+  const handleChoiceChange = (country: string) => {
+    setMyChoice(country);
+    unreadyIfReady();
   };
 
-  const canStartGame = session && session.white_player_id && session.black_player_id;
-  const isReadyToStart = whiteCountry && blackCountry && whiteCountry !== blackCountry;
+  const handleToggleRandom = () => {
+    const next = !isRandom;
+    setIsRandom(next);
+    if (!next && !myChoice && countries[0]) setMyChoice(countries[0]);
+    unreadyIfReady();
+  };
 
-  if (loading) {
-    return <div className="lobby">Loading countries...</div>;
-  }
+  const handleRandomizeSpecific = () => {
+    const pick = countries[Math.floor(Math.random() * countries.length)];
+    handleChoiceChange(pick);
+  };
+
+  const handleReady = () => {
+    const country = isRandom ? 'RANDOM' : (myChoice || countries[0]);
+    setIsReady(true);
+    onReady(country);
+  };
+
+  const handleUnready = () => {
+    setIsReady(false);
+    onUnready();
+  };
+
+  const bothConnected = !!(session?.white_player_id && session?.black_player_id);
+  const opponentReady = playerColor === 'white' ? session?.black_ready : session?.white_ready;
+  const myChoiceSet = isRandom || !!myChoice;
+
+  if (loading) return <div className="lobby">Loading...</div>;
 
   return (
     <div className="lobby">
       {!session ? (
         <div className="lobby-section">
-          <h2>Create or Join a Game</h2>
+          <h2>World Chess</h2>
           <button onClick={onCreateSession} className="btn btn-primary">
             Create New Game
           </button>
@@ -100,11 +122,16 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
           <div className="join-section">
             <input
               type="text"
-              placeholder="Enter session ID"
+              placeholder="Enter session ID or paste link"
               value={sessionIdInput}
-              onChange={(e) => setSessionIdInput(e.target.value)}
+              onChange={e => setSessionIdInput(e.target.value.trim())}
+              onKeyDown={e => e.key === 'Enter' && sessionIdInput && onJoinSession(sessionIdInput)}
             />
-            <button onClick={handleJoin} className="btn btn-secondary" disabled={!sessionIdInput}>
+            <button
+              onClick={() => onJoinSession(sessionIdInput)}
+              className="btn btn-secondary"
+              disabled={!sessionIdInput}
+            >
               Join Game
             </button>
           </div>
@@ -112,66 +139,116 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
       ) : (
         <div className="lobby-section">
           <h2>Game Lobby</h2>
+
           <div className="session-info">
-            <p>Session ID: <code>{session.session_id}</code></p>
-            <p>Your ID: <code>{playerId}</code></p>
-            <p>Your Role: <strong>{isSpectator ? '👁 Spectating' : (playerColor?.toUpperCase() || 'Waiting...')}</strong></p>
+            <p>Session: <code>{session.session_id}</code></p>
             <p>
-              White Player: {session.white_player_id ? '✓ Connected' : '⏳ Waiting...'}
+              ⬜ White: {session.white_player_id ? '✓ Connected' : '⏳ Waiting...'}
+              &nbsp;&nbsp;|&nbsp;&nbsp;
+              ⬛ Black: {session.black_player_id ? '✓ Connected' : '⏳ Waiting...'}
             </p>
-            <p>
-              Black Player: {session.black_player_id ? '✓ Connected' : '⏳ Waiting...'}
-            </p>
+            {isSpectator && <p><strong>👁 Spectating</strong></p>}
           </div>
 
-          {isSpectator && (
-            <p className="waiting-text">👁 You are spectating this game.</p>
-          )}
+          {!isSpectator && playerColor && countries.length > 0 && (
+            <div className="country-pick-section">
+              {/* My pick */}
+              <div className="my-pick">
+                <label className="pick-label">
+                  Your country&nbsp;
+                  <span className="color-badge">{playerColor === 'white' ? '⬜ White' : '⬛ Black'}</span>
+                </label>
 
-          {canStartGame && !isSpectator && (
-            <div className="country-selection">
-              <h3>Select Countries</h3>
-              <button onClick={handleSpinCountries} className="btn btn-secondary">
-                🎡 Spin Random
-              </button>
+                {!isRandom ? (
+                  <div className="pick-row">
+                    <select
+                      value={myChoice}
+                      onChange={e => handleChoiceChange(e.target.value)}
+                      className="country-select-input"
+                      disabled={isReady}
+                    >
+                      {countries.map(c => (
+                        <option key={c} value={c}>
+                          {COUNTRY_DESCRIPTIONS[c]?.emoji} {COUNTRY_DESCRIPTIONS[c]?.name ?? c}
+                        </option>
+                      ))}
+                    </select>
+                    {!isReady && (
+                      <button
+                        className="btn btn-secondary random-btn"
+                        onClick={handleRandomizeSpecific}
+                        title="Pick a random specific country (you'll see which one)"
+                      >
+                        🎲
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="random-chosen">
+                    <span className="random-lock-icon">🎲</span>
+                    <span>You're going <strong>Random</strong> — country revealed at game start</span>
+                  </div>
+                )}
 
-              <div className="country-row">
-                <div className="country-select">
-                  <label>White Country:</label>
-                  <select value={whiteCountry} onChange={(e) => setWhiteCountry(e.target.value)}>
-                    {countries.map((c) => (
-                      <option key={c} value={c}>{c}</option>
-                    ))}
-                  </select>
-                  <CountryCard country={whiteCountry} />
-                </div>
-                <div className="country-select">
-                  <label>Black Country:</label>
-                  <select value={blackCountry} onChange={(e) => setBlackCountry(e.target.value)}>
-                    {countries.map((c) => (
-                      <option key={c} value={c}>{c}</option>
-                    ))}
-                  </select>
-                  <CountryCard country={blackCountry} />
-                </div>
+                {myChoice && !isRandom && <CountryCard country={myChoice} />}
+
+                {/* Random toggle */}
+                {!isReady && (
+                  <button
+                    className={`btn random-toggle-btn ${isRandom ? 'random-toggle-active' : ''}`}
+                    onClick={handleToggleRandom}
+                  >
+                    {isRandom ? '↩ Pick a specific country instead' : '🎲 Go Random (secret — both must choose Random)'}
+                  </button>
+                )}
               </div>
 
-              {whiteCountry === blackCountry && (
-                <p className="warning">⚠️ Both players must select different countries!</p>
-              )}
+              {/* Opponent status — no country info shown */}
+              <div className="opponent-status">
+                <label className="pick-label">
+                  Opponent&nbsp;
+                  <span className="color-badge">{playerColor === 'white' ? '⬛ Black' : '⬜ White'}</span>
+                </label>
+                {!bothConnected ? (
+                  <p className="pick-waiting">⏳ Waiting for opponent to join...</p>
+                ) : opponentReady ? (
+                  <p className="opponent-ready">✅ Ready</p>
+                ) : (
+                  <p className="pick-waiting">⏳ Choosing...</p>
+                )}
+              </div>
 
-              <button
-                onClick={() => onStartGame(whiteCountry, blackCountry)}
-                className="btn btn-primary"
-                disabled={!isReadyToStart}
-              >
-                Start Game
-              </button>
+              {/* Ready button */}
+              {bothConnected && (
+                <div className="ready-section">
+                  {!isReady ? (
+                    <button
+                      className="btn btn-primary ready-btn"
+                      onClick={handleReady}
+                      disabled={!myChoiceSet}
+                    >
+                      ✅ I'm Ready
+                    </button>
+                  ) : (
+                    <div className="ready-state">
+                      <span className="ready-label">✅ You're ready!</span>
+                      <button className="btn btn-secondary unready-btn" onClick={handleUnready}>
+                        Change my choice
+                      </button>
+                    </div>
+                  )}
+                  {isReady && !opponentReady && (
+                    <p className="pick-waiting" style={{ marginTop: '8px' }}>
+                      ⏳ Waiting for opponent to ready up...
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
-          {!canStartGame && !isSpectator && (
-            <p className="waiting-text">Waiting for both players to connect...</p>
+          {isSpectator && (
+            <p className="waiting-text">You are spectating. Waiting for players to start.</p>
           )}
         </div>
       )}
