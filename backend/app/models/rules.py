@@ -595,15 +595,10 @@ class AustraliaRules(CountryRules):
         direction = -1 if piece.color == Color.WHITE else 1
         start_rank = 4 if piece.color == Color.WHITE else 3
 
-        # Single step backward
+        # Single step backward only (no double-step)
         fwd = Position(piece.position.file, piece.position.rank + direction)
         if board.is_valid_position(fwd) and not board.get_piece(fwd):
             moves.append(Move(piece.position, fwd))
-            # Double step from starting rank
-            if piece.position.rank == start_rank:
-                dbl = Position(piece.position.file, piece.position.rank + 2 * direction)
-                if board.is_valid_position(dbl) and not board.get_piece(dbl):
-                    moves.append(Move(piece.position, dbl))
 
         # Diagonal captures (backward)
         for df in [-1, 1]:
@@ -665,8 +660,8 @@ class AustraliaRules(CountryRules):
             if captor and captor.color != self.color:
                 cure_rank = (1 if captor.color == Color.WHITE else 6) if captor.type == PieceType.PAWN \
                             else (0 if captor.color == Color.WHITE else 7)
-                # 1 turn (2 half-moves) if past move 20, else 2 turns (4 half-moves)
-                duration = 2 if self.half_move_clock > 20 else 4
+                # 2 turns (4 half-moves) early game; 1 turn (2 half-moves) after full move 20 (40 half-moves)
+                duration = 2 if self.half_move_clock > 40 else 4
                 self.poisoned.append({
                     "piece": captor,
                     "expiry": self.half_move_clock + duration,
