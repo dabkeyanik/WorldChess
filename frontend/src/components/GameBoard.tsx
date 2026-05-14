@@ -28,6 +28,8 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   // null = live, number = index into gameState.move_history being reviewed
   const [viewingIndex, setViewingIndex] = useState<number | null>(null);
   const [bossBannerMsg, setBossBannerMsg] = useState<string | null>(null);
+  const [whiteClock, setWhiteClock] = useState<number>(session.game_state?.white_time ?? 900);
+  const [blackClock, setBlackClock] = useState<number>(session.game_state?.black_time ?? 900);
 
   // Sync game state when parent session updates (App.tsx owns the poll)
   useEffect(() => {
@@ -36,6 +38,25 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       if (session.game_state.game_over) setGameEnded(true);
     }
   }, [session.game_state?.move_count, session.game_state?.game_over]);
+
+  // Sync clocks from server (authoritative) on every poll
+  useEffect(() => {
+    if (session.game_state?.white_time !== undefined) setWhiteClock(session.game_state.white_time);
+    if (session.game_state?.black_time !== undefined) setBlackClock(session.game_state.black_time);
+  }, [session.game_state?.white_time, session.game_state?.black_time]);
+
+  // Local countdown — keeps display smooth between server polls
+  useEffect(() => {
+    if (!gameState || gameState.game_over) return;
+    const id = setInterval(() => {
+      if (gameState.current_player === 'white') {
+        setWhiteClock(prev => Math.max(0, prev - 0.1));
+      } else {
+        setBlackClock(prev => Math.max(0, prev - 0.1));
+      }
+    }, 100);
+    return () => clearInterval(id);
+  }, [gameState?.current_player, gameState?.game_over]);
 
   // Auto-clear errors after 3 seconds
   useEffect(() => {
@@ -370,6 +391,18 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   const topBar    = isFlipped ? getMissing('black') : getMissing('white');
   const bottomBar = isFlipped ? getMissing('white') : getMissing('black');
 
+  const formatTime = (s: number): string => {
+    const m = Math.floor(s / 60);
+    const sec = Math.floor(s % 60);
+    return `${m}:${sec.toString().padStart(2, '0')}`;
+  };
+
+  const isActive = !gameState.game_over;
+  const topClock    = isFlipped ? whiteClock : blackClock;
+  const bottomClock = isFlipped ? blackClock : whiteClock;
+  const topActive    = isActive && (isFlipped ? gameState.current_player === 'white' : gameState.current_player === 'black');
+  const bottomActive = isActive && (isFlipped ? gameState.current_player === 'black' : gameState.current_player === 'white');
+
   const squares = [];
   for (let rank = 7; rank >= 0; rank--) {
     for (let file = 0; file < 8; file++) {
@@ -680,15 +713,25 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
 
       <div className="board-col">
         <div className="captured-bar">
-          {topBar.map((p, i) => (
-            <span key={i} className={`cap-piece piece-${p.color}`}>{getPieceSymbol(p.type, p.color)}</span>
-          ))}
+          <div className="cap-pieces">
+            {topBar.map((p, i) => (
+              <span key={i} className={`cap-piece piece-${p.color}`}>{getPieceSymbol(p.type, p.color)}</span>
+            ))}
+          </div>
+          <div className={`clock${topActive ? ' clock-active' : ''}${topClock < 60 ? ' clock-low' : ''}`}>
+            {formatTime(topClock)}
+          </div>
         </div>
         <div className={`board ${isFlipped ? 'flipped' : ''}`}>{squares}</div>
         <div className="captured-bar">
-          {bottomBar.map((p, i) => (
-            <span key={i} className={`cap-piece piece-${p.color}`}>{getPieceSymbol(p.type, p.color)}</span>
-          ))}
+          <div className="cap-pieces">
+            {bottomBar.map((p, i) => (
+              <span key={i} className={`cap-piece piece-${p.color}`}>{getPieceSymbol(p.type, p.color)}</span>
+            ))}
+          </div>
+          <div className={`clock${bottomActive ? ' clock-active' : ''}${bottomClock < 60 ? ' clock-low' : ''}`}>
+            {formatTime(bottomClock)}
+          </div>
         </div>
       </div>
 
