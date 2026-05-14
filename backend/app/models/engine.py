@@ -2,6 +2,7 @@
 Game engine that manages game state and validates moves
 """
 
+import time
 from typing import List, Optional, Tuple, Dict
 from .types import Country, Color, Move, Piece, Position, PieceType
 from .board import ChessBoard
@@ -32,6 +33,25 @@ class GameEngine:
         self._initial_snapshot = self._get_pieces_snapshot()
         self.game_over = False
         self.winner: Optional[Color] = None
+        self.white_time: float = 900.0   # 15 minutes in seconds
+        self.black_time: float = 900.0
+        self.turn_start: float = time.time()
+
+    def __getstate__(self) -> Dict:
+        """Pickle: bake in elapsed time so the clock survives a restart."""
+        d = self.__dict__.copy()
+        if not self.game_over:
+            elapsed = time.time() - self.turn_start
+            if self.current_player == Color.WHITE:
+                d['white_time'] = max(0.0, self.white_time - elapsed)
+            else:
+                d['black_time'] = max(0.0, self.black_time - elapsed)
+        d.pop('turn_start', None)
+        return d
+
+    def __setstate__(self, state: Dict) -> None:
+        self.__dict__.update(state)
+        self.turn_start = time.time()
 
     def _get_pieces_snapshot(self) -> List[Dict]:
         pieces = []
@@ -207,24 +227,60 @@ class GameEngine:
             "player": player_str,
         })
 
+        mover = self.current_player  # capture before any switch
+
         if opponent_king is None:
             self.game_over = True
             self.winner = self.current_player
-            return True
-
-        # Own king destroyed (e.g. German knight explosion blew up own king)
-        if own_king is None:
+        elif own_king is None:
             self.game_over = True
             self.winner = opponent_color
-            return True
+        else:
+            self.current_player = opponent_color
 
-        # Switch player
-        self.current_player = opponent_color
-        
+        # Deduct clock for the player who just moved
+        elapsed = time.time() - self.turn_start
+        if mover == Color.WHITE:
+            self.white_time = max(0.0, self.white_time - elapsed)
+            if self.white_time == 0.0 and not self.game_over:
+                self.game_over = True
+                self.winner = Color.BLACK
+        else:
+            self.black_time = max(0.0, self.black_time - elapsed)
+            if self.black_time == 0.0 and not self.game_over:
+                self.game_over = True
+                self.winner = Color.WHITE
+        self.turn_start = time.time()
+
         return True
     
     def get_game_state(self) -> Dict:
         """Get current game state as dict"""
+        # Timeout detection: check on every poll so the frontend sees it promptly
+        if not self.game_over:
+            elapsed = time.time() - self.turn_start
+            if self.current_player == Color.WHITE and self.white_time - elapsed <= 0:
+                self.white_time = 0.0
+                self.game_over = True
+                self.winner = Color.BLACK
+            elif self.current_player == Color.BLACK and self.black_time - elapsed <= 0:
+                self.black_time = 0.0
+                self.game_over = True
+                self.winner = Color.WHITE
+
+        # Compute live remaining times (subtract elapsed for the active player)
+        if not self.game_over:
+            elapsed = time.time() - self.turn_start
+            if self.current_player == Color.WHITE:
+                white_time = max(0.0, self.white_time - elapsed)
+                black_time = self.black_time
+            else:
+                white_time = self.white_time
+                black_time = max(0.0, self.black_time - elapsed)
+        else:
+            white_time = self.white_time
+            black_time = self.black_time
+
         pieces = []
         for rank in self.board.board:
             for piece in rank:
@@ -257,6 +313,8 @@ class GameEngine:
             "white_cartel_boss_selected": True,
             "black_cartel_boss_selected": True,
             "move_history": history,
+            "white_time": round(white_time, 1),
+            "black_time": round(black_time, 1),
         }
 
         # Expose gulag positions for Russia players
