@@ -1,6 +1,6 @@
 /**Lobby screen component */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { GameSession } from '../types/game';
 import { gameAPI } from '../utils/api';
 import { COUNTRY_DESCRIPTIONS } from '../utils/countryDescriptions';
@@ -28,6 +28,59 @@ const CountryCard: React.FC<{ country: string }> = ({ country }) => {
           <li key={i}>{rule}</li>
         ))}
       </ul>
+    </div>
+  );
+};
+
+const CountrySelector: React.FC<{
+  value: string;
+  countries: string[];
+  onChange: (c: string) => void;
+  disabled?: boolean;
+}> = ({ value, countries, onChange, disabled }) => {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, []);
+
+  const desc = COUNTRY_DESCRIPTIONS[value];
+
+  return (
+    <div className="country-selector" ref={ref}>
+      <button
+        type="button"
+        className="cs-btn"
+        onClick={() => !disabled && setOpen(o => !o)}
+        disabled={disabled}
+      >
+        <span className="cs-emoji">{desc?.emoji}</span>
+        <span className="cs-name">{desc?.name ?? value}</span>
+        <span className="cs-arrow">{open ? '▲' : '▼'}</span>
+      </button>
+      {open && (
+        <div className="cs-dropdown">
+          {countries.map(c => {
+            const d = COUNTRY_DESCRIPTIONS[c];
+            return (
+              <button
+                key={c}
+                type="button"
+                className={`cs-option${c === value ? ' cs-selected' : ''}`}
+                onClick={() => { onChange(c); setOpen(false); }}
+              >
+                <span className="cs-emoji">{d?.emoji}</span>
+                <span className="cs-name">{d?.name ?? c}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 };
@@ -161,18 +214,12 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
                 {!isRandom ? (
                   <div className="pick-row">
-                    <select
+                    <CountrySelector
                       value={myChoice}
-                      onChange={e => handleChoiceChange(e.target.value)}
-                      className="country-select-input"
+                      countries={countries}
+                      onChange={handleChoiceChange}
                       disabled={isReady}
-                    >
-                      {countries.map(c => (
-                        <option key={c} value={c}>
-                          {COUNTRY_DESCRIPTIONS[c]?.emoji} {COUNTRY_DESCRIPTIONS[c]?.name ?? c}
-                        </option>
-                      ))}
-                    </select>
+                    />
                     {!isReady && (
                       <button
                         className="btn btn-secondary random-btn"
