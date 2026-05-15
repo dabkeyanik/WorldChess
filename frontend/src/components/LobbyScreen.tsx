@@ -247,7 +247,9 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   </div>
                 )}
 
-                {myChoice && !isRandom && <CountryCard country={myChoice} />}
+                <div className="country-card-wrap">
+                  {myChoice && !isRandom && <CountryCard country={myChoice} />}
+                </div>
 
                 {/* Random toggle */}
                 {!isReady && (

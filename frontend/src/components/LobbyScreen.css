@@ -312,6 +312,11 @@
   font-size: 13px;
 }
 
+.country-card-wrap {
+  height: 160px;
+  overflow-y: auto;
+}
+
 .country-card {
   margin-top: 8px;
   padding: 10px 12px;
