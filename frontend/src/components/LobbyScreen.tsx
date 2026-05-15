@@ -188,6 +188,16 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
               Join Game
             </button>
           </div>
+
+          <div className="how-to-play">
+            <p className="how-to-play-title">How it works</p>
+            <ul>
+              <li>The game ends when a king is <strong>captured</strong> — not on checkmate</li>
+              <li>You are <strong>allowed to move into check</strong> — your opponent must actually take your king to win</li>
+              <li>Each country has unique rules that change how pieces move, capture, or interact</li>
+            </ul>
+            <p className="how-to-play-tip">Tip: always keep an eye on your king — one unguarded move and it can be taken immediately</p>
+          </div>
         </div>
       ) : (
         <div className="lobby-section">
