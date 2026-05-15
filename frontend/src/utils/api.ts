@@ -66,14 +66,6 @@ class GameAPI {
     return response.data;
   }
 
-  async setGulag(sessionId: string, playerColor: string, position: string | null): Promise<GameState> {
-    const response = await this.api.post(`/session/${sessionId}/gulag`, {
-      player_color: playerColor,
-      position,
-    });
-    return response.data;
-  }
-
   async setCartelBoss(sessionId: string, playerColor: string, position: string): Promise<GameState> {
     const response = await this.api.post(`/session/${sessionId}/cartel-boss`, {
       player_color: playerColor,

@@ -211,7 +211,7 @@ class GameEngine:
 
         # Notify the opponent's rules about this move (e.g. France en passant tracking)
         opponent_rules = self.black_rules if self.current_player == Color.WHITE else self.white_rules
-        opponent_rules.on_opponent_move(matched, self.board)
+        opponent_rules.on_opponent_move(matched, self.board, result)
 
         # Check win condition (king captured, not checkmate)
         opponent_color = Color.BLACK if self.current_player == Color.WHITE else Color.WHITE
@@ -306,6 +306,8 @@ class GameEngine:
             "winner": self.winner.value if self.winner else None,
             "white_gulag": None,
             "black_gulag": None,
+            "white_gulag_type": None,
+            "black_gulag_type": None,
             "white_cartel_boss": None,
             "black_cartel_boss": None,
             "white_cartel_boss_dead": False,
@@ -317,10 +319,14 @@ class GameEngine:
             "black_time": round(black_time, 1),
         }
 
-        # Expose gulag positions for Russia players
-        for rules, key in ((self.white_rules, "white_gulag"), (self.black_rules, "black_gulag")):
+        # Expose gulag info for Russia players
+        for rules, pos_key, type_key in (
+            (self.white_rules, "white_gulag", "white_gulag_type"),
+            (self.black_rules, "black_gulag", "black_gulag_type"),
+        ):
             if hasattr(rules, "gulag_piece") and rules.gulag_piece:
-                state[key] = rules.gulag_piece.position.to_notation()
+                state[pos_key] = rules.gulag_piece.position.to_notation()
+                state[type_key] = rules.gulag_piece.type.value
 
         # Expose cartel boss info for Colombia players
         for rules, boss_key, dead_key, sel_key in (

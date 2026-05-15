@@ -63,7 +63,7 @@ class CountryRules:
 
         return result
 
-    def on_opponent_move(self, move: Move, board: ChessBoard) -> None:
+    def on_opponent_move(self, move: Move, board: ChessBoard, result: Optional[Dict] = None) -> None:
         """Called after the opponent makes a move. Override to track game state."""
         pass
 
@@ -484,7 +484,7 @@ class NdongoRules(CountryRules):
         queens = [p for p in board.get_all_pieces(self.color) if p.type == PieceType.QUEEN]
         return queens[0] if queens else None
 
-    def on_opponent_move(self, move: Move, board: ChessBoard) -> None:
+    def on_opponent_move(self, move: Move, board: ChessBoard, result: Optional[Dict] = None) -> None:
         # When the opponent captures one of our queens and we have no king yet,
         # convert the surviving queen to a king (changes its movement to king-range).
         if not board.find_king(self.color):
@@ -495,27 +495,22 @@ class NdongoRules(CountryRules):
 
 
 class RussiaRules(CountryRules):
-    """RUSSIA: Pawns can retreat any number of squares; one piece sits in the gulag (frozen);
-    capturing an opponent's piece whose type matches the gulag piece releases it to its original square."""
+    """RUSSIA: King is a Tsar — slides like a queen in all 8 directions (castling retained).
+    Pawns can retreat any number of squares.
+    The most recently captured Russian piece sits in the gulag (off-board);
+    capturing an opponent piece whose type matches the gulag piece revives it at its capture square."""
 
     def __init__(self, country: Country, color: Optional[Color] = None):
         super().__init__(country, color)
         self.gulag_piece: Optional[Piece] = None
-        # Position recorded at the moment the piece was sent to the gulag
         self.gulag_original_pos: Optional[Position] = None
 
-    def set_gulag(self, piece: Optional[Piece]) -> None:
-        """Designate a piece as the gulag prisoner (or clear with None)."""
-        self.gulag_piece = piece
-        if piece:
-            self.gulag_original_pos = Position(piece.position.file, piece.position.rank)
-        else:
-            self.gulag_original_pos = None
-
     def get_legal_moves(self, piece: Piece, board: ChessBoard) -> List[Move]:
-        # The gulag piece is completely frozen
-        if self.gulag_piece and id(piece) == id(self.gulag_piece):
-            return []
+        # Tsar slides like a queen; castling rights retained
+        if piece.type == PieceType.KING:
+            sliding = board._get_straight_moves(piece) + board._get_diagonal_moves(piece)
+            castling = [m for m in board._get_king_moves(piece) if m.is_castle]
+            return sliding + castling
 
         moves = board.get_legal_moves(piece)
 
@@ -556,13 +551,15 @@ class RussiaRules(CountryRules):
 
         return result
 
-    def on_opponent_move(self, move: Move, board: ChessBoard) -> None:
-        # Clear gulag reference if the gulag piece was captured by the opponent
-        if self.gulag_piece:
-            at_pos = board.get_piece(self.gulag_piece.position)
-            if at_pos is not self.gulag_piece:
-                self.gulag_piece = None
-                self.gulag_original_pos = None
+    def on_opponent_move(self, move: Move, board: ChessBoard, result: Optional[Dict] = None) -> None:
+        # The most recently captured Russian piece becomes the new gulag piece.
+        # Kings cannot be sent to the gulag (their capture ends the game).
+        if result:
+            for captured in result.get("captures", []):
+                if captured.color == self.color and captured.type != PieceType.KING:
+                    self.gulag_piece = captured
+                    self.gulag_original_pos = Position(captured.position.file,
+                                                        captured.position.rank)
 
 
 class AustraliaRules(CountryRules):
@@ -650,7 +647,7 @@ class AustraliaRules(CountryRules):
         self._process_poison(board)
         return result
 
-    def on_opponent_move(self, move: Move, board: ChessBoard) -> None:
+    def on_opponent_move(self, move: Move, board: ChessBoard, result: Optional[Dict] = None) -> None:
         self.half_move_clock += 1
         current_count = self._count_my_bishops(board)
 
@@ -867,7 +864,7 @@ class ColombiaRules(CountryRules):
 
         return result
 
-    def on_opponent_move(self, move: Move, board: ChessBoard) -> None:
+    def on_opponent_move(self, move: Move, board: ChessBoard, result: Optional[Dict] = None) -> None:
         if self.cartel_boss is not None:
             at_pos = board.get_piece(self.cartel_boss.position)
             if at_pos is not self.cartel_boss:

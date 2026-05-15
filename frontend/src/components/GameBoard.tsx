@@ -90,9 +90,8 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     (playerColor === 'white' && gameState?.white_country === 'RUSSIA') ||
     (playerColor === 'black' && gameState?.black_country === 'RUSSIA');
 
-  const myGulag = playerColor === 'white' ? gameState?.white_gulag : gameState?.black_gulag;
-
-  const needsGulagSelection = isRussiaPlayer && !myGulag;
+  const myGulag     = playerColor === 'white' ? gameState?.white_gulag      : gameState?.black_gulag;
+  const myGulagType = playerColor === 'white' ? gameState?.white_gulag_type : gameState?.black_gulag_type;
 
   const isColombiaPlayer =
     (playerColor === 'white' && gameState?.white_country === 'COLOMBIA') ||
@@ -159,16 +158,6 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     return null;
   };
 
-  const handleGulagSelect = async (pos: string) => {
-    if (!playerColor) return;
-    try {
-      const updated = await gameAPI.setGulag(session.session_id, playerColor, pos);
-      setGameState(updated);
-    } catch {
-      setError('Failed to set gulag piece');
-    }
-  };
-
   const handleCartelBossSelect = async (pos: string) => {
     if (!playerColor) return;
     try {
@@ -180,7 +169,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   };
 
   const handleSquareClick = async (square: string) => {
-    if (!gameState || needsGulagSelection || needsCartelBossSelection) return;
+    if (!gameState || needsCartelBossSelection) return;
     if (isSpectator) return;
     if (viewingIndex !== null) {
       setError('Return to live to make moves (click "Live" or press →)');
@@ -467,56 +456,6 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
         </div>
       )}
 
-      {needsGulagSelection && (
-        <div className="game-end-modal">
-          <div className="game-end-content gulag-picker-modal">
-            <h2>Choose Your Gulag Piece</h2>
-            <p className="gulag-instructions">
-              Click one of your pieces to send it to the gulag — it cannot move until freed by matching capture.
-            </p>
-            <div className="gulag-mini-board">
-              {Array.from({ length: 8 }, (_, rowIdx) => {
-                const rank = playerColor === 'black' ? rowIdx : 7 - rowIdx;
-                return (
-                  <div key={rank} className="gulag-board-row">
-                    {Array.from({ length: 8 }, (_, colIdx) => {
-                      const file = playerColor === 'black' ? 7 - colIdx : colIdx;
-                      const piece = getStartingPiece(file, rank);
-                      const pos = `${FILES[file]}${rank + 1}`;
-                      const isDark = (file + rank) % 2 === 0;
-                      const isKing = piece === 'king';
-                      const isSelectable = !!piece && !isKing;
-                      return (
-                        <div
-                          key={file}
-                          className={`gulag-sq ${isDark ? 'dark' : 'light'}${isSelectable ? ' selectable' : ''}${isKing ? ' king-sq' : ''}`}
-                          onClick={() => isSelectable && handleGulagSelect(pos)}
-                          title={isSelectable ? `${piece} (${pos})` : ''}
-                        >
-                          {piece && (
-                            <span className={`gulag-piece ${playerColor === 'white' ? 'piece-white' : 'piece-black'}`}>
-                              {PIECE_SYMBOLS[piece]}
-                            </span>
-                          )}
-                        </div>
-                      );
-                    })}
-                    <span className="gulag-rank-label">{rank + 1}</span>
-                  </div>
-                );
-              })}
-              <div className="gulag-file-labels">
-                {(playerColor === 'black'
-                  ? [...FILES].reverse()
-                  : [...FILES]
-                ).map(f => <span key={f}>{f}</span>)}
-              </div>
-            </div>
-            <p className="gulag-hint">The King cannot be sent to the gulag.</p>
-          </div>
-        </div>
-      )}
-
       {needsCartelBossSelection && gameState && (
         <div className="game-end-modal">
           <div className="game-end-content gulag-picker-modal">
@@ -654,7 +593,9 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
             </div>
           )}
           {isRussiaPlayer && (
-            <p style={{ marginTop: '8px' }}>Gulag prisoner: <strong>{myGulag ?? 'none'}</strong></p>
+            <p style={{ marginTop: '8px' }}>
+              Gulag: <strong>{myGulagType ? `${myGulagType} → ${myGulag}` : 'empty'}</strong>
+            </p>
           )}
           {isColombiaPlayer && myCartelBoss && !myCartelBossDead && (
             <p style={{ marginTop: '8px' }}>
