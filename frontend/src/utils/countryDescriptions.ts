@@ -11,59 +11,59 @@ export const COUNTRY_DESCRIPTIONS: Record<string, CountryDescription> = {
     name: 'USA',
     emoji: '🇺🇸',
     rules: [
-      'No rooks',
-      'Pawns attack in place — capture diagonally without moving forward',
+      'Starts with no rooks',
+      'Pawns capture in place — when a pawn takes a piece diagonally, it stays on its current square instead of moving forward',
     ],
   },
   UK: {
     name: 'UK',
     emoji: '🇬🇧',
     rules: [
-      'No queen',
-      'King moves like a queen (slides any distance in all 8 directions)',
-      'Pawns can also capture directly forward',
+      'Starts with no queen',
+      'King slides any distance in all 8 directions (like a queen)',
+      'Pawns can also capture the piece directly in front of them, not just diagonally',
     ],
   },
   FRANCE: {
     name: 'France',
     emoji: '🇫🇷',
     rules: [
-      'Pawns can always perform en passant — the window never closes',
-      "France's own queen is removed from the board on France's 15th move",
+      'En passant never expires — after an opponent pawn advances 2 squares, you can capture it "in passing" on any future turn, not just immediately after',
+      "France's queen is automatically removed from the board after France completes their 15th move",
     ],
   },
   GERMANY: {
     name: 'Germany',
     emoji: '🇩🇪',
     rules: [
-      'Starts without one bishop (the one on the opposite color from the king)',
-      'Knights explode on capture — knight is sacrificed and destroys everything in a 1-tile (3×3) radius',
+      'Starts with one bishop removed (the one on the opposite color square from the king)',
+      'When a German knight captures a piece: the knight is sacrificed and every opponent piece in the surrounding 3×3 area is also destroyed',
     ],
   },
   RUSSIA: {
     name: 'Russia',
     emoji: '🇷🇺',
     rules: [
-      'Pawns can retreat any number of squares along their file',
-      'Designate one piece as the Gulag prisoner — it cannot move',
-      'Capturing an opponent piece whose type matches the Gulag piece releases it back to its original square',
+      'King (the Tsar) slides any distance in all 8 directions like a queen; castling still works normally',
+      'Pawns can move backward along their file any number of squares (cannot capture backward)',
+      'Gulag: when one of your pieces is captured, it enters the Gulag. Capture an opponent piece of the same type (e.g. rook for rook) to revive it at the square where it was lost — displacing whatever is standing there',
     ],
   },
   INDIA: {
     name: 'India',
     emoji: '🇮🇳',
     rules: [
-      'Bishops replaced with pawns',
-      'Knights require at least 2 attacking pieces to be captured',
-      'The same knight cannot move two turns in a row',
+      'Bishops replaced with extra pawns at the start',
+      'Indian knights are protected — the opponent needs at least 2 of their pieces attacking the same square simultaneously to capture one; a lone attacker cannot take it',
+      'A knight that moved last turn cannot move again this turn (each knight alternates independently)',
     ],
   },
   VATICAN_CITY: {
     name: 'Vatican City',
     emoji: '🇻🇦',
     rules: [
-      'Knights replaced with bishops; the pawns in front of them are removed',
-      'The King is a Pope — can move 1 or 2 squares in any direction (cannot jump)',
+      'Knights replaced with bishops; the pawns in front of those starting squares are also removed',
+      'King (the Pope) can move 1 or 2 squares in any direction, but cannot jump over pieces — the path to a 2-square destination must be clear',
     ],
   },
   SAUDI_ARABIA: {
@@ -71,7 +71,7 @@ export const COUNTRY_DESCRIPTIONS: Record<string, CountryDescription> = {
     emoji: '🇸🇦',
     rules: [
       'Rooks replaced with knights',
-      'Bishops explode on capture — bishop is sacrificed and destroys everything in a 1-tile (3×3) radius',
+      'When a Saudi bishop captures a piece: the bishop is sacrificed and every opponent piece in the surrounding 3×3 area is also destroyed',
     ],
   },
   JEFF: {
@@ -79,17 +79,17 @@ export const COUNTRY_DESCRIPTIONS: Record<string, CountryDescription> = {
     emoji: '👨',
     rules: [
       'Rooks replaced with bishops',
-      'Queen moves like a rook (straight lines only)',
-      'Queen explodes on capture — sacrificed, destroys everything in a 2-tile (5×5) radius',
+      'Queen can only move in straight lines (up, down, left, right) — it cannot move diagonally',
+      'When the queen captures a piece: the queen is sacrificed and every piece in the surrounding 5×5 area is destroyed — both yours AND the opponent\'s (nuclear bomb)',
     ],
   },
   NDONGO: {
     name: 'Ndongo',
     emoji: '👑',
     rules: [
-      'King replaced with a second queen; knights replaced with pawns',
-      'Both queens move freely — the game ends when neither queen survives',
-      'When the first queen is captured the other converts to a king (restricted movement)',
+      'King replaced with a second queen; knights replaced with extra pawns',
+      'The game does not end when one queen is captured — both must be taken to win',
+      'When your first queen is captured, your second queen converts into a king (moves 1 square in any direction); protect both',
     ],
   },
   JAPAN: {
@@ -97,7 +97,7 @@ export const COUNTRY_DESCRIPTIONS: Record<string, CountryDescription> = {
     emoji: '🇯🇵',
     rules: [
       'Rooks and knights replaced with bishops (6 bishops total)',
-      'All bishops explode on capture — sacrificed, 1-tile (3×3) radius blast',
+      'When a Japanese bishop captures a piece: the bishop is sacrificed and every opponent piece in the surrounding 3×3 area is also destroyed',
       'Pawns promote one rank early and can only become bishops',
     ],
   },
@@ -105,29 +105,28 @@ export const COUNTRY_DESCRIPTIONS: Record<string, CountryDescription> = {
     name: 'Australia',
     emoji: '🇦🇺',
     rules: [
-      'Pawns start on the 5th rank and move backwards (one square at a time, no double-step)',
-      'Pawns promote when they reach their own back rank (rank 1 for white, rank 8 for black)',
-      'Any piece that captures an Australian bishop is poisoned — removed after 2 turns unless it returns home (pawn to 2nd rank, any other piece to 1st rank)',
-      'Beyond move 20 the poison window shrinks to 1 turn',
+      'Pawns start on the 5th rank and move backward toward your own side (1 square at a time, no double-step)',
+      'Pawns promote when they reach your own back rank (rank 1 for white, rank 8 for black)',
+      'When any piece captures one of your bishops: that piece is poisoned and will die after 2 full turns. The only cure is to move the poisoned piece back to its home rank before time runs out. After move 20 the window shrinks to 1 turn',
     ],
   },
   MEXICO: {
     name: 'Mexico',
     emoji: '🇲🇽',
     rules: [
-      'Rooks, bishops, and queens can slide through your own pawns',
-      'Mexican pawns cannot promote',
-      'Mexican pawns on the 4th rank form a wall — enemy pieces cannot jump over them',
+      'Your rooks, bishops, and queens can slide through your own pawns as if they are not there',
+      'Your pawns can never promote — they stay as pawns for the entire game',
+      'Mexican pawns on the 4th rank form a wall — opponent pieces cannot jump over any file where one of your pawns stands on rank 4',
     ],
   },
   COLOMBIA: {
     name: 'Colombia',
     emoji: '🇨🇴',
     rules: [
-      'Secretly designate one pawn as the Cartel Boss at the start of the game',
-      'The Cartel Boss moves like a normal pawn but may move sideways 1 square once per game',
-      'If the Cartel Boss reaches the enemy back rank, it promotes to a queen and revives one captured pawn',
-      'If the Cartel Boss is captured, Colombia permanently loses the ability to promote any pawn',
+      'At the start, secretly pick one pawn as the Cartel Boss — your opponent cannot see which one',
+      'The Cartel Boss moves like a normal pawn but gets one free sideways move (1 square left or right) usable at any point',
+      'If the Boss reaches the enemy back rank: it promotes to a queen and one previously captured pawn returns to the board',
+      'If the Boss is captured before promoting: Colombia permanently loses the ability to promote any pawn',
     ],
   },
 };

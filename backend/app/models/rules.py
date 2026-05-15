@@ -222,15 +222,16 @@ class GermanyRules(CountryRules):
             # Sacrifice the knight (remove it before the blast so it can't "survive" its own radius)
             board.remove_piece(move.from_pos)
 
-            # Explode: remove every piece in the 3×3 area centred on the target square
+            # Explode: remove only opponent pieces in the 3×3 area centred on the target square
             for df in [-1, 0, 1]:
                 for dr in [-1, 0, 1]:
                     blast_pos = Position(move.to_pos.file + df, move.to_pos.rank + dr)
                     if board.is_valid_position(blast_pos):
-                        victim = board.remove_piece(blast_pos)
-                        if victim:
+                        victim = board.get_piece(blast_pos)
+                        if victim and victim.color != self.color:
+                            board.remove_piece(blast_pos)
                             result["captures"].append(victim)
-                            result["explosions"].append(victim.position.to_notation())
+                            result["explosions"].append(blast_pos.to_notation())
 
             return result
 
@@ -306,14 +307,16 @@ class SaudiArabiaRules(CountryRules):
 
             board.remove_piece(move.from_pos)   # bishop is sacrificed
 
+            # Explode: remove only opponent pieces in the 3×3 area
             for df in [-1, 0, 1]:
                 for dr in [-1, 0, 1]:
                     blast_pos = Position(move.to_pos.file + df, move.to_pos.rank + dr)
                     if board.is_valid_position(blast_pos):
-                        victim = board.remove_piece(blast_pos)
-                        if victim:
+                        victim = board.get_piece(blast_pos)
+                        if victim and victim.color != self.color:
+                            board.remove_piece(blast_pos)
                             result["captures"].append(victim)
-                            result["explosions"].append(victim.position.to_notation())
+                            result["explosions"].append(blast_pos.to_notation())
 
             return result
 
@@ -426,7 +429,7 @@ class JapanRules(CountryRules):
         piece = board.get_piece(move.from_pos)
         was_pawn = piece is not None and piece.type == PieceType.PAWN
 
-        # Bishop capture → explosion (bishop sacrificed, 3×3 blast)
+        # Bishop capture → explosion (bishop sacrificed, 3×3 blast, opponent pieces only)
         if piece and piece.type == PieceType.BISHOP and move.is_capture:
             result: Dict = {"captures": [], "explosions": []}
             board.remove_piece(move.from_pos)
@@ -434,10 +437,11 @@ class JapanRules(CountryRules):
                 for dr in [-1, 0, 1]:
                     blast_pos = Position(move.to_pos.file + df, move.to_pos.rank + dr)
                     if board.is_valid_position(blast_pos):
-                        victim = board.remove_piece(blast_pos)
-                        if victim:
+                        victim = board.get_piece(blast_pos)
+                        if victim and victim.color != self.color:
+                            board.remove_piece(blast_pos)
                             result["captures"].append(victim)
-                            result["explosions"].append(victim.position.to_notation())
+                            result["explosions"].append(blast_pos.to_notation())
             return result
 
         result = super().apply_move(move, board)
