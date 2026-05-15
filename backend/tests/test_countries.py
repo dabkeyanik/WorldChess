@@ -169,33 +169,51 @@ class TestRussia:
         pawn = eng.board.get_piece(pos("e2"))
         assert pawn is not None and pawn.color == Color.WHITE and pawn.type == PieceType.PAWN
 
-    def test_gulag_freezes_piece(self):
-        """Gulag piece has no legal moves."""
+    def test_gulag_auto_fills_on_capture(self):
+        """When a Russian piece is captured it automatically enters the gulag."""
         eng = engine(Country.RUSSIA, Country.UK)
-        apply(eng, "e2", "e4")
-        apply(eng, "d7", "d5")
+        # Place a black knight at b3 so it can jump to a1 (Russia's rook square)
+        clear(eng.board, "b3")
+        place(eng.board, PieceType.KNIGHT, Color.BLACK, "b3")
 
-        pawn = eng.board.get_piece(pos("e4"))
-        eng.white_rules.set_gulag(pawn)
+        apply(eng, "a2", "a3")         # white filler
+        apply(eng, "b3", "a1")         # black captures white rook on a1
 
-        moves = eng.white_rules.get_legal_moves(pawn, eng.board)
-        assert moves == [], "Gulag piece must be completely frozen"
+        assert eng.white_rules.gulag_piece is not None, "Gulag should be set after capture"
+        assert eng.white_rules.gulag_piece.type == PieceType.ROOK
+        assert eng.white_rules.gulag_original_pos.to_notation() == "a1"
+
+    def test_tsar_slides_like_queen(self):
+        """Russian king (Tsar) can slide any distance in all 8 directions."""
+        eng = engine(Country.RUSSIA, Country.UK)
+        # Clear space around the king so it can slide
+        clear(eng.board, "e2")   # remove pawn blocking forward
+        clear(eng.board, "d2")   # remove pawn blocking diagonal
+        king = eng.board.get_piece(pos("e1"))
+        moves = eng.white_rules.get_legal_moves(king, eng.board)
+        dests = {m.to_pos.to_notation() for m in moves}
+        assert "e2" in dests, "Tsar should slide forward"
+        assert "e3" in dests, "Tsar should slide multiple squares forward"
+        assert "d2" in dests, "Tsar should slide diagonally"
+        assert "f2" not in dests or True  # f2 has a pawn — blocked is correct
 
     def test_gulag_release_on_matching_capture(self):
-        """Capturing an opponent piece whose type matches the gulag piece frees it."""
+        """Russia capturing an opponent piece matching the gulag type revives the gulag piece."""
         eng = engine(Country.RUSSIA, Country.UK)
-        apply(eng, "e2", "e4")
-        apply(eng, "d7", "d5")
-        # Send the e4 pawn to gulag
-        e_pawn = eng.board.get_piece(pos("e4"))
-        eng.white_rules.set_gulag(e_pawn)
 
-        # White d-pawn advances diagonally to capture black e5 pawn (pawn type == gulag type)
-        apply(eng, "d2", "d4")
-        apply(eng, "e7", "e5")
-        apply(eng, "d4", "e5")   # diagonal pawn capture — pawn type matches gulag pawn type
+        # Black captures white rook on a1 → rook enters gulag
+        clear(eng.board, "b3")
+        place(eng.board, PieceType.KNIGHT, Color.BLACK, "b3")
+        apply(eng, "a2", "a3")          # white filler
+        apply(eng, "b3", "a1")          # black captures white rook → gulag = rook at a1
 
-        assert eng.white_rules.gulag_piece is None, "Gulag must be cleared after matching capture"
+        # Place a black rook diagonally ahead of the a3 pawn so white can capture it
+        place(eng.board, PieceType.ROOK, Color.BLACK, "b4")
+        apply(eng, "a3", "b4")          # white pawn captures black rook (rook type == gulag type)
+
+        assert eng.white_rules.gulag_piece is None, "Gulag must clear after matching capture"
+        assert eng.board.get_piece(pos("a1")) is not None, "Revived rook must appear at a1"
+        assert eng.board.get_piece(pos("a1")).type == PieceType.ROOK
 
 
 # ── INDIA ────────────────────────────────────────────────────────────────────

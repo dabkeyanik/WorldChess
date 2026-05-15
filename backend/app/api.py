@@ -26,11 +26,6 @@ class StartRequest(BaseModel):
     black_country: str
 
 
-class GulagRequest(BaseModel):
-    player_color: str
-    position: Optional[str] = None
-
-
 class CartelBossRequest(BaseModel):
     player_color: str
     position: str
@@ -144,33 +139,6 @@ async def make_move(session_id: str, request: Request):
             session_manager.save()
             return session.engine.get_game_state()
         raise HTTPException(status_code=400, detail="Invalid move")
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-
-@router.post("/session/{session_id}/gulag")
-def set_gulag(session_id: str, body: GulagRequest):
-    session = session_manager.get_session(session_id)
-    if not session or not session.engine:
-        raise HTTPException(status_code=404, detail="Session not found")
-    try:
-        color = Color.WHITE if body.player_color == "white" else Color.BLACK
-        rules = session.engine.white_rules if color == Color.WHITE else session.engine.black_rules
-        if not hasattr(rules, "set_gulag"):
-            raise HTTPException(status_code=400, detail="This country does not have a gulag")
-        if body.position:
-            pos = Position.from_notation(body.position)
-            piece = session.engine.board.get_piece(pos)
-            if not piece or piece.color != color:
-                raise HTTPException(status_code=400, detail="No valid piece at that position")
-            rules.set_gulag(piece)
-        else:
-            rules.set_gulag(None)
-        session.touch()
-        session_manager.save()
-        return session.engine.get_game_state()
     except HTTPException:
         raise
     except Exception as e:

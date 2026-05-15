@@ -24,6 +24,8 @@ export interface GameState {
   winner: string | null;
   white_gulag: string | null;
   black_gulag: string | null;
+  white_gulag_type: string | null;
+  black_gulag_type: string | null;
   white_cartel_boss: string | null;
   black_cartel_boss: string | null;
   white_cartel_boss_dead: boolean;
