@@ -223,43 +223,52 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 </label>
 
                 {!isRandom ? (
-                  <div className="pick-row">
-                    <CountrySelector
-                      value={myChoice}
-                      countries={countries}
-                      onChange={handleChoiceChange}
-                      disabled={isReady}
-                    />
+                  <>
+                    <div className="pick-row">
+                      <CountrySelector
+                        value={myChoice}
+                        countries={countries}
+                        onChange={handleChoiceChange}
+                        disabled={isReady}
+                      />
+                      {!isReady && (
+                        <button
+                          className="btn btn-secondary random-btn"
+                          onClick={handleRandomizeSpecific}
+                          title="Pick a random specific country (you'll see which one)"
+                        >
+                          🎲
+                        </button>
+                      )}
+                    </div>
                     {!isReady && (
                       <button
-                        className="btn btn-secondary random-btn"
-                        onClick={handleRandomizeSpecific}
-                        title="Pick a random specific country (you'll see which one)"
+                        className="btn random-toggle-btn"
+                        onClick={handleToggleRandom}
                       >
-                        🎲
+                        🎲 Go Random (secret — both must choose Random)
                       </button>
                     )}
-                  </div>
+                  </>
                 ) : (
-                  <div className="random-chosen">
-                    <span className="random-lock-icon">🎲</span>
-                    <span>You're going <strong>Random</strong> — country revealed at game start</span>
-                  </div>
+                  <>
+                    <div className="random-chosen">
+                      <span className="random-lock-icon">🎲</span>
+                      <span>You're going <strong>Random</strong> — country revealed at game start</span>
+                    </div>
+                    {!isReady && (
+                      <button
+                        className="btn random-toggle-btn random-toggle-active"
+                        onClick={handleToggleRandom}
+                      >
+                        ↩ Pick a specific country instead
+                      </button>
+                    )}
+                  </>
                 )}
 
-                <div className="country-card-wrap">
-                  {myChoice && !isRandom && <CountryCard country={myChoice} />}
-                </div>
-
-                {/* Random toggle */}
-                {!isReady && (
-                  <button
-                    className={`btn random-toggle-btn ${isRandom ? 'random-toggle-active' : ''}`}
-                    onClick={handleToggleRandom}
-                  >
-                    {isRandom ? '↩ Pick a specific country instead' : '🎲 Go Random (secret — both must choose Random)'}
-                  </button>
-                )}
+                {/* Country card sits at the bottom — variable height doesn't affect buttons above */}
+                {myChoice && !isRandom && <CountryCard country={myChoice} />}
               </div>
 
               {/* Opponent status — no country info shown */}
