@@ -14,9 +14,11 @@ from slowapi.util import get_remote_address
 from .models.types import Country, Color, Position, Move, PieceType
 from .models.session import GameSession
 from .state import session_manager, session_events
+from . import bot as _bot
 
 router = APIRouter()
 limiter = Limiter(key_func=get_remote_address)
+BOT_PLAYER_ID = "worldchess_bot"
 
 
 class JoinRequest(BaseModel):
@@ -128,6 +130,25 @@ def join_session(session_id: str, body: JoinRequest):
     session.add_spectator(body.player_id)
     session.touch()
     return {"session_id": session_id, "player_color": "spectator"}
+
+
+@router.post("/session/{session_id}/join-bot")
+def join_bot(session_id: str):
+    session = session_manager.get_session(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if session.white_player_id and session.black_player_id:
+        raise HTTPException(status_code=400, detail="Session is already full")
+    if session.white_player_id:
+        session.black_player_id = BOT_PLAYER_ID
+        session.bot_color = "black"
+    else:
+        session.white_player_id = BOT_PLAYER_ID
+        session.bot_color = "white"
+    session.touch()
+    session_manager.save()
+    notify_session(session_id)
+    return {"bot_color": session.bot_color}
 
 
 @router.post("/session/{session_id}/start")
@@ -289,6 +310,15 @@ def set_ready(session_id: str, body: ReadyRequest):
         session.black_country_choice = body.country
         session.black_ready = True
 
+    # Auto-ready the bot with a random country if this is a bot game
+    bot_color_attr = getattr(session, 'bot_color', None)
+    if bot_color_attr == 'white' and not session.white_ready:
+        session.white_country_choice = 'RANDOM'
+        session.white_ready = True
+    elif bot_color_attr == 'black' and not session.black_ready:
+        session.black_country_choice = 'RANDOM'
+        session.black_ready = True
+
     wc = getattr(session, 'white_country_choice', None)
     bc = getattr(session, 'black_country_choice', None)
 
@@ -438,6 +468,54 @@ def draw_action(session_id: str, body: DrawRequest):
         return session.to_dict()
     else:
         raise HTTPException(status_code=400, detail="Invalid action")
+
+
+class BotMoveRequest(BaseModel):
+    bot_color: str  # "white" or "black"
+
+
+@router.post("/session/{session_id}/bot-move")
+async def bot_move(session_id: str, body: BotMoveRequest):
+    session = session_manager.get_session(session_id)
+    if not session or not session.engine:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if session.engine.game_over:
+        raise HTTPException(status_code=400, detail="Game is already over")
+
+    bot_color = Color.WHITE if body.bot_color == "white" else Color.BLACK
+    if session.engine.current_player != bot_color:
+        raise HTTPException(status_code=400, detail="It is not the bot's turn")
+
+    # Auto-select a random cartel boss for Colombia if the bot hasn't chosen one yet
+    rules = session.engine.white_rules if bot_color == Color.WHITE else session.engine.black_rules
+    if hasattr(rules, "cartel_boss") and not rules.cartel_boss_selected:
+        pawns = [p for p in session.engine.board.get_all_pieces(bot_color)
+                 if p.type == PieceType.PAWN]
+        if pawns:
+            rules.set_cartel_boss(_random.choice(pawns))
+
+    try:
+        result = await _bot.pick_move(session.engine, bot_color)
+    except RuntimeError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+
+    if result is None:
+        raise HTTPException(status_code=400, detail="No legal moves available")
+
+    from_sq, to_sq, promotion = result
+    try:
+        move = Move(Position.from_notation(from_sq), Position.from_notation(to_sq),
+                    promotion_to=promotion)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Bot returned malformed move: {e}")
+
+    if not session.engine.make_move(move):
+        raise HTTPException(status_code=500, detail="Bot returned an illegal move")
+
+    session.touch()
+    session_manager.save()
+    notify_session(session_id)
+    return session.engine.get_game_state()
 
 
 @router.get("/session/{session_id}/legal-moves/{piece_pos}")

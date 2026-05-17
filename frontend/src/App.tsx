@@ -72,6 +72,24 @@ const App: React.FC = () => {
     return () => es.close();
   }, [session?.session_id]);
 
+  const handleCreateBotGame = async () => {
+    setError('');
+    try {
+      const sessionId = await gameAPI.createSession();
+      await gameAPI.joinSession(sessionId, playerId);
+      await gameAPI.joinBot(sessionId);
+      const newSession = await gameAPI.getSession(sessionId, playerId);
+      setSession(newSession);
+      setPlayerColor('white');
+      setIsSpectator(false);
+      setScreen('lobby');
+      window.history.replaceState(null, '', `?session=${sessionId}`);
+    } catch (err) {
+      setError('Failed to create bot game');
+      console.error(err);
+    }
+  };
+
   const handleCreateSession = async () => {
     setError('');
     try {
@@ -178,6 +196,7 @@ const App: React.FC = () => {
           playerColor={playerColor}
           isSpectator={isSpectator}
           onCreateSession={handleCreateSession}
+          onCreateBotGame={handleCreateBotGame}
           onJoinSession={handleJoinSession}
           onReady={handleReady}
           onUnready={handleUnready}
@@ -190,6 +209,7 @@ const App: React.FC = () => {
           playerColor={playerColor}
           playerId={playerId}
           isSpectator={isSpectator}
+          botColor={(session.bot_color as 'white' | 'black' | null) ?? null}
           onRematch={handleRematch}
           onDeclineRematch={handleDeclineRematch}
           onSessionUpdate={setSession}

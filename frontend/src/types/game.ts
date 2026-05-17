@@ -52,6 +52,7 @@ export interface GameSession {
   white_ready: boolean;
   black_ready: boolean;
   draw_offered_by: string | null;
+  bot_color: string | null;
 }
 
 export enum Square {

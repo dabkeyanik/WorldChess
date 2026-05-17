@@ -110,6 +110,16 @@ class GameAPI {
     const response = await this.api.post(`/session/${sessionId}/draw`, { player_color: playerColor, action });
     return response.data;
   }
+
+  async joinBot(sessionId: string): Promise<{ bot_color: string }> {
+    const response = await this.api.post(`/session/${sessionId}/join-bot`);
+    return response.data;
+  }
+
+  async botMove(sessionId: string, botColor: string): Promise<GameState> {
+    const response = await this.api.post(`/session/${sessionId}/bot-move`, { bot_color: botColor });
+    return response.data;
+  }
 }
 
 export const gameAPI = new GameAPI();
