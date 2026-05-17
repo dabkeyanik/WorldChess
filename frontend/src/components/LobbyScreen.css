@@ -97,6 +97,37 @@
   color: #a8b4ff;
 }
 
+.session-link-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.copy-link-btn {
+  padding: 4px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #252840;
+  color: #8b90b8;
+  border: 1px solid #353860;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.copy-link-btn:hover { background: #2e3260; color: #d8daf0; }
+
+.copy-link-btn--copied {
+  background: #0f2a1a !important;
+  color: #4ade80 !important;
+  border-color: #166534 !important;
+}
+
 .country-pick-section {
   margin-top: 20px;
   padding-top: 20px;
