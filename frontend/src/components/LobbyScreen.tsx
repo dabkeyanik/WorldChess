@@ -101,6 +101,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const [isReady, setIsReady] = useState(false);
   const [initialized, setInitialized] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     gameAPI.getCountries()
@@ -161,6 +162,17 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const opponentReady = playerColor === 'white' ? session?.black_ready : session?.white_ready;
   const myChoiceSet = isRandom || !!myChoice;
 
+  const handleCopyLink = async () => {
+    const link = `${window.location.origin}?session=${session?.session_id}`;
+    try {
+      await navigator.clipboard.writeText(link);
+    } catch {
+      prompt('Copy this link:', link);
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
   if (loading) return <div className="lobby">Loading...</div>;
 
   return (
@@ -204,7 +216,16 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
           <h2>Game Lobby</h2>
 
           <div className="session-info">
-            <p>Session: <code>{session.session_id}</code></p>
+            <div className="session-link-row">
+              <code>{session.session_id}</code>
+              <button
+                type="button"
+                className={`copy-link-btn${copied ? ' copy-link-btn--copied' : ''}`}
+                onClick={handleCopyLink}
+              >
+                {copied ? '✓ Copied!' : '🔗 Copy Link'}
+              </button>
+            </div>
             <p>
               ⬜ White: {session.white_player_id ? '✓ Connected' : '⏳ Waiting...'}
               &nbsp;&nbsp;|&nbsp;&nbsp;
