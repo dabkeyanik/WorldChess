@@ -40,34 +40,33 @@ const App: React.FC = () => {
     }
   }, [session?.status]);
 
-  // Poll for session updates
+  // Subscribe to server-sent session updates
   useEffect(() => {
     if (!session?.session_id) return;
 
-    const interval = setInterval(async () => {
-      try {
-        const updated = await gameAPI.getSession(session.session_id, playerId);
-        setSession(updated);
-        // If the other player requested a rematch, auto-join it
-        if (updated.rematch_session_id && !isSpectator) {
-          clearInterval(interval);
-          await handleJoinSession(updated.rematch_session_id);
-        }
-      } catch (err: any) {
-        if (err?.response?.status === 404) {
-          clearInterval(interval);
-          setSession(null);
-          setPlayerColor(null);
-          setIsSpectator(false);
-          setScreen('lobby');
-          setError('Session lost (server restarted). Please create a new game.');
-        } else {
-          console.error('Failed to refresh session:', err);
-        }
-      }
-    }, 500);
+    const es = new EventSource(
+      `/api/session/${session.session_id}/stream?player_id=${playerId}`
+    );
 
-    return () => clearInterval(interval);
+    es.onmessage = async (e) => {
+      const updated: GameSession = JSON.parse(e.data);
+      setSession(updated);
+      if (updated.rematch_session_id && !isSpectator) {
+        es.close();
+        await handleJoinSession(updated.rematch_session_id);
+      }
+    };
+
+    es.onerror = () => {
+      es.close();
+      setSession(null);
+      setPlayerColor(null);
+      setIsSpectator(false);
+      setScreen('lobby');
+      setError('Session lost (server restarted). Please create a new game.');
+    };
+
+    return () => es.close();
   }, [session?.session_id]);
 
   const handleCreateSession = async () => {
