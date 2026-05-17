@@ -1,6 +1,6 @@
 /**Game board component */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { GameSession, GameState, GamePiece, HistoryEntry } from '../types/game';
 import { gameAPI } from '../utils/api';
 import { notationToCoordinates, coordinatesToNotation, getPieceSymbol } from '../utils/chess';
@@ -12,12 +12,13 @@ interface GameBoardProps {
   playerColor: 'white' | 'black' | null;
   playerId: string;
   isSpectator: boolean;
+  botColor: 'white' | 'black' | null;
   onRematch: () => void;
   onDeclineRematch: () => void;
   onSessionUpdate: (updated: GameSession) => void;
 }
 
-const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, isSpectator, onRematch, onDeclineRematch, onSessionUpdate }) => {
+const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, isSpectator, botColor, onRematch, onDeclineRematch, onSessionUpdate }) => {
   const [gameState, setGameState] = useState<GameState | null>(session.game_state);
   const [selectedSquare, setSelectedSquare] = useState<string | null>(null);
   const [legalMoves, setLegalMoves] = useState<string[]>([]);
@@ -30,6 +31,8 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   const [bossBannerMsg, setBossBannerMsg] = useState<string | null>(null);
   const [whiteClock, setWhiteClock] = useState<number>(session.game_state?.white_time ?? 900);
   const [blackClock, setBlackClock] = useState<number>(session.game_state?.black_time ?? 900);
+  const [botThinking, setBotThinking] = useState(false);
+  const botThinkingRef = useRef(false);
 
   // Sync game state when parent session updates (App.tsx owns the poll)
   useEffect(() => {
@@ -57,6 +60,18 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     }, 100);
     return () => clearInterval(id);
   }, [gameState?.current_player, gameState?.game_over]);
+
+  // Trigger bot move when it's the bot's turn
+  useEffect(() => {
+    if (!botColor || !gameState || gameState.game_over) return;
+    if (gameState.current_player !== botColor) return;
+    if (botThinkingRef.current) return;
+    botThinkingRef.current = true;
+    setBotThinking(true);
+    gameAPI.botMove(session.session_id, botColor)
+      .catch(err => console.error('Bot move failed:', err))
+      .finally(() => { botThinkingRef.current = false; setBotThinking(false); });
+  }, [gameState?.current_player, gameState?.move_count, gameState?.game_over]);
 
   // Auto-clear errors after 3 seconds
   useEffect(() => {
@@ -568,7 +583,9 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
               </button>
             </div>
           ) : isSpectator ? null
-            : isCurrentPlayer ? (
+            : botThinking ? (
+            <p className="waiting">🤖 Claude is thinking...</p>
+          ) : isCurrentPlayer ? (
             <p className="your-turn">Your turn!</p>
           ) : (
             <p className="waiting">Waiting for opponent...</p>

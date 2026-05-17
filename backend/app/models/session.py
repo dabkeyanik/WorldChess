@@ -34,6 +34,7 @@ class GameSession:
         self.white_ready: bool = False
         self.black_ready: bool = False
         self.draw_offered_by: Optional[str] = None
+        self.bot_color: Optional[str] = None
 
     def touch(self) -> None:
         self.last_activity = time.time()
@@ -83,6 +84,7 @@ class GameSession:
             "white_ready": getattr(self, 'white_ready', False),
             "black_ready": getattr(self, 'black_ready', False),
             "draw_offered_by": getattr(self, 'draw_offered_by', None),
+            "bot_color": getattr(self, 'bot_color', None),
         }
 
 

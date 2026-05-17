@@ -12,6 +12,7 @@ interface LobbyScreenProps {
   playerColor: 'white' | 'black' | null;
   isSpectator: boolean;
   onCreateSession: () => void;
+  onCreateBotGame: () => void;
   onJoinSession: (sessionId: string) => void;
   onReady: (country: string) => void;
   onUnready: () => void;
@@ -90,6 +91,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
   playerColor,
   isSpectator,
   onCreateSession,
+  onCreateBotGame,
   onJoinSession,
   onReady,
   onUnready,
@@ -183,6 +185,9 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
           <button onClick={onCreateSession} className="btn btn-primary">
             Create New Game
           </button>
+          <button onClick={onCreateBotGame} className="btn btn-secondary">
+            🤖 Play vs Bot
+          </button>
           <div className="or-divider">OR</div>
           <div className="join-section">
             <input
@@ -227,9 +232,9 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
               </button>
             </div>
             <p>
-              ⬜ White: {session.white_player_id ? '✓ Connected' : '⏳ Waiting...'}
+              ⬜ White: {session.white_player_id ? (session.bot_color === 'white' ? '🤖 Bot' : '✓ Connected') : '⏳ Waiting...'}
               &nbsp;&nbsp;|&nbsp;&nbsp;
-              ⬛ Black: {session.black_player_id ? '✓ Connected' : '⏳ Waiting...'}
+              ⬛ Black: {session.black_player_id ? (session.bot_color === 'black' ? '🤖 Bot' : '✓ Connected') : '⏳ Waiting...'}
             </p>
             {isSpectator && <p><strong>👁 Spectating</strong></p>}
           </div>
@@ -300,6 +305,8 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 </label>
                 {!bothConnected ? (
                   <p className="pick-waiting">⏳ Waiting for opponent to join...</p>
+                ) : session.bot_color ? (
+                  <p className="opponent-ready">🤖 Bot (auto-picks on ready)</p>
                 ) : opponentReady ? (
                   <p className="opponent-ready">✅ Ready</p>
                 ) : (

@@ -8,6 +8,9 @@ Production:   DEV=0 python run.py    (no reload, uses PORT and WORKERS env vars)
 import os
 import logging
 import uvicorn
+from dotenv import load_dotenv
+
+load_dotenv()
 
 log = logging.getLogger(__name__)
 
