@@ -4,14 +4,16 @@ API routes for the World Chess backend
 
 import random as _random
 
+import asyncio, json
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from typing import Optional
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 from .models.types import Country, Color, Position, Move, PieceType
 from .models.session import GameSession
-from .state import session_manager
+from .state import session_manager, session_events
 
 router = APIRouter()
 limiter = Limiter(key_func=get_remote_address)
@@ -49,6 +51,45 @@ def create_session(request: Request):
     return {"session_id": session.session_id, "status": session.status}
 
 
+def notify_session(session_id: str):
+    event = session_events.get(session_id)
+    if event:
+        event.set()
+
+
+@router.get("/session/{session_id}/stream")
+async def stream_session(session_id: str, player_id: Optional[str] = None):
+    if not session_manager.get_session(session_id):
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    event = session_events.setdefault(session_id, asyncio.Event())
+
+    async def generator():
+        while True:
+            try:
+                await asyncio.wait_for(event.wait(), timeout=25)
+            except asyncio.TimeoutError:
+                yield ": ping\n\n"
+                continue
+            event.clear()
+            session = session_manager.get_session(session_id)
+            if not session:
+                break
+            data = session.to_dict()
+            gs = data.get("game_state")
+            if gs:
+                if player_id == session.white_player_id:
+                    gs["black_cartel_boss"] = None
+                elif player_id == session.black_player_id:
+                    gs["white_cartel_boss"] = None
+                else:
+                    gs["white_cartel_boss"] = None
+                    gs["black_cartel_boss"] = None
+            yield f"data: {json.dumps(data)}\n\n"
+
+    return StreamingResponse(generator(), media_type="text/event-stream")
+
+
 @router.get("/session/{session_id}")
 def get_session(session_id: str, player_id: Optional[str] = None):
     session = session_manager.get_session(session_id)
@@ -76,6 +117,7 @@ def join_session(session_id: str, body: JoinRequest):
     if session.add_player(body.player_id):
         session.touch()
         session_manager.save()
+        notify_session(session_id)
         player_color = "white" if session.white_player_id == body.player_id else "black"
         return {"session_id": session_id, "player_color": player_color}
     # Session is full — join as spectator
@@ -98,6 +140,7 @@ def start_session(session_id: str, body: StartRequest):
         raise HTTPException(status_code=400, detail="Cannot start game")
     session.touch()
     session_manager.save()
+    notify_session(session_id)
     return session.to_dict()
 
 
@@ -137,6 +180,7 @@ async def make_move(session_id: str, request: Request):
         if session.engine.make_move(move):
             session.touch()
             session_manager.save()
+            notify_session(session_id)
             return session.engine.get_game_state()
         raise HTTPException(status_code=400, detail="Invalid move")
     except HTTPException:
@@ -162,6 +206,7 @@ def set_cartel_boss(session_id: str, body: CartelBossRequest):
         rules.set_cartel_boss(piece)
         session.touch()
         session_manager.save()
+        notify_session(session_id)
         return session.engine.get_game_state()
     except HTTPException:
         raise
@@ -189,6 +234,7 @@ def set_country_choice(session_id: str, body: CountryChoiceRequest):
         session.black_country_choice = body.country
     session.touch()
     session_manager.save()
+    notify_session(session_id)
     return {"ok": True}
 
 
@@ -250,12 +296,14 @@ def set_ready(session_id: str, body: ReadyRequest):
             session.black_ready = False
             session.touch()
             session_manager.save()
+            notify_session(session_id)
             raise HTTPException(status_code=400, detail=str(e))
         if not session.start_game(w, b):
             raise HTTPException(status_code=400, detail="Failed to start game")
 
     session.touch()
     session_manager.save()
+    notify_session(session_id)
     return session.to_dict()
 
 
@@ -270,6 +318,7 @@ def set_unready(session_id: str, body: UnreadyRequest):
         session.black_ready = False
     session.touch()
     session_manager.save()
+    notify_session(session_id)
     return {"ok": True}
 
 
@@ -295,6 +344,7 @@ def rematch(session_id: str, body: RematchRequest):
         session.rematch_requested_by = player_color
         session.touch()
         session_manager.save()
+        notify_session(session_id)
         return {"rematch_session_id": None, "rematch_requested_by": player_color}
 
     # Other player already requested — both agreed, create the rematch session
@@ -306,6 +356,7 @@ def rematch(session_id: str, body: RematchRequest):
     session.rematch_requested_by = None
     session.touch()
     session_manager.save()
+    notify_session(session_id)
     return {"rematch_session_id": new_session.session_id, "rematch_requested_by": None}
 
 
@@ -318,6 +369,7 @@ def decline_rematch(session_id: str):
     session.rematch_requested_by = None
     session.touch()
     session_manager.save()
+    notify_session(session_id)
     return {"ok": True}
 
 
@@ -339,6 +391,7 @@ def resign(session_id: str, body: ResignRequest):
     session.status = "finished"
     session.touch()
     session_manager.save()
+    notify_session(session_id)
     return session.engine.get_game_state()
 
 
@@ -358,6 +411,7 @@ def draw_action(session_id: str, body: DrawRequest):
         session.draw_offered_by = body.player_color
         session.touch()
         session_manager.save()
+        notify_session(session_id)
         return session.to_dict()
     elif body.action == "accept":
         if not getattr(session, 'draw_offered_by', None):
@@ -370,11 +424,13 @@ def draw_action(session_id: str, body: DrawRequest):
         session.draw_offered_by = None
         session.touch()
         session_manager.save()
+        notify_session(session_id)
         return session.to_dict()
     elif body.action == "decline":
         session.draw_offered_by = None
         session.touch()
         session_manager.save()
+        notify_session(session_id)
         return session.to_dict()
     else:
         raise HTTPException(status_code=400, detail="Invalid action")
