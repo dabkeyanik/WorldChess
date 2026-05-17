@@ -65,27 +65,31 @@ async def stream_session(session_id: str, player_id: Optional[str] = None):
     event = session_events.setdefault(session_id, asyncio.Event())
 
     async def generator():
-        while True:
-            try:
-                await asyncio.wait_for(event.wait(), timeout=25)
-            except asyncio.TimeoutError:
-                yield ": ping\n\n"
-                continue
-            event.clear()
-            session = session_manager.get_session(session_id)
-            if not session:
-                break
-            data = session.to_dict()
-            gs = data.get("game_state")
-            if gs:
-                if player_id == session.white_player_id:
-                    gs["black_cartel_boss"] = None
-                elif player_id == session.black_player_id:
-                    gs["white_cartel_boss"] = None
-                else:
-                    gs["white_cartel_boss"] = None
-                    gs["black_cartel_boss"] = None
-            yield f"data: {json.dumps(data)}\n\n"
+        try:
+            while True:
+                try:
+                    await asyncio.wait_for(event.wait(), timeout=25)
+                except asyncio.TimeoutError:
+                    yield ": ping\n\n"
+                    continue
+                event.clear()
+                session = session_manager.get_session(session_id)
+                if not session:
+                    break
+                data = session.to_dict()
+                gs = data.get("game_state")
+                if gs:
+                    if player_id == session.white_player_id:
+                        gs["black_cartel_boss"] = None
+                    elif player_id == session.black_player_id:
+                        gs["white_cartel_boss"] = None
+                    else:
+                        gs["white_cartel_boss"] = None
+                        gs["black_cartel_boss"] = None
+                yield f"data: {json.dumps(data)}\n\n"
+        finally:
+            if not session_manager.get_session(session_id):
+                session_events.pop(session_id, None)
 
     return StreamingResponse(generator(), media_type="text/event-stream")
 

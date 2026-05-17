@@ -58,12 +58,15 @@ const App: React.FC = () => {
     };
 
     es.onerror = () => {
-      es.close();
-      setSession(null);
-      setPlayerColor(null);
-      setIsSpectator(false);
-      setScreen('lobby');
-      setError('Session lost (server restarted). Please create a new game.');
+      // EventSource auto-reconnects on transient errors (network blip, sleep/wake).
+      // Only bail out if it has permanently closed, which happens on 404.
+      if (es.readyState === EventSource.CLOSED) {
+        setSession(null);
+        setPlayerColor(null);
+        setIsSpectator(false);
+        setScreen('lobby');
+        setError('Session lost (server restarted). Please create a new game.');
+      }
     };
 
     return () => es.close();
