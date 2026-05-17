@@ -13,13 +13,14 @@ from fastapi.responses import FileResponse
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from .api import router, limiter
-from .state import session_manager
+from .state import session_manager, session_events
 
 log = logging.getLogger(__name__)
 
 CLEANUP_INTERVAL = 300   # run every 5 minutes
 WAITING_TTL      = 1800  # unstarted sessions expire after 30 minutes
 ACTIVE_TTL       = 7200  # playing sessions expire after 2 hours
+FINISHED_TTL     = 3600  # finished sessions expire after 1 hour
 
 # CORS — default to allow all in dev, restrict in prod via env var
 # Example: ALLOWED_ORIGINS=https://yourdomain.com
@@ -31,7 +32,11 @@ async def _cleanup_loop() -> None:
     while True:
         await asyncio.sleep(CLEANUP_INTERVAL)
         try:
-            session_manager.cleanup(waiting_ttl=WAITING_TTL, active_ttl=ACTIVE_TTL)
+            removed = session_manager.cleanup(
+                waiting_ttl=WAITING_TTL, active_ttl=ACTIVE_TTL, finished_ttl=FINISHED_TTL
+            )
+            for sid in removed:
+                session_events.pop(sid, None)
         except Exception:
             log.exception("Error during session cleanup")
 

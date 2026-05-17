@@ -7,7 +7,7 @@ import time
 import pickle
 import os
 import logging
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 from .types import Country, Color
 from .engine import GameEngine
 import random
@@ -24,7 +24,7 @@ class GameSession:
         self.black_player_id: Optional[str] = None
         self.engine: Optional[GameEngine] = None
         self.status = "waiting"  # waiting, playing, finished
-        self.last_activity: float = time.monotonic()
+        self.last_activity: float = time.time()
         self.spectators: set = set()
         self.rematch_session_id: Optional[str] = None
         self.rematch_requested_by: Optional[str] = None  # "white" or "black"
@@ -36,7 +36,7 @@ class GameSession:
         self.draw_offered_by: Optional[str] = None
 
     def touch(self) -> None:
-        self.last_activity = time.monotonic()
+        self.last_activity = time.time()
 
     def add_spectator(self, player_id: str) -> None:
         self.spectators.add(player_id)
@@ -138,22 +138,22 @@ class SessionManager:
             return True
         return False
 
-    def cleanup(self, waiting_ttl: int = 1800, active_ttl: int = 7200) -> int:
-        """Remove stale sessions and persist. Returns the number removed.
+    def cleanup(self, waiting_ttl: int = 1800, active_ttl: int = 7200, finished_ttl: int = 3600) -> List[str]:
+        """Remove stale sessions and persist. Returns the list of removed session IDs.
 
-        waiting_ttl: seconds before an unstarted session expires (default 30 min)
-        active_ttl:  seconds before a playing session expires (default 2 h)
-        Finished sessions are skipped — a future archival system handles them.
+        waiting_ttl:  seconds before an unstarted session expires (default 30 min)
+        active_ttl:   seconds before a playing session expires (default 2 h)
+        finished_ttl: seconds before a finished session expires (default 1 h)
         """
-        now = time.monotonic()
+        now = time.time()
+        ttl_map = {"waiting": waiting_ttl, "playing": active_ttl, "finished": finished_ttl}
         stale = [
             sid for sid, s in self.sessions.items()
-            if s.status != "finished"
-            and now - s.last_activity > (waiting_ttl if s.status == "waiting" else active_ttl)
+            if now - s.last_activity > ttl_map.get(s.status, waiting_ttl)
         ]
         for sid in stale:
             del self.sessions[sid]
         if stale:
             log.info("Cleaned up %d stale session(s): %s", len(stale), stale)
             self.save()
-        return len(stale)
+        return stale
