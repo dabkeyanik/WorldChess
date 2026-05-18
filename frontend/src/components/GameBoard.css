@@ -883,43 +883,57 @@
     drop-shadow(-1px 0  0 rgba(255,255,255,0.85));
 }
 
-/* ── 3D theme ────────────────────────────────────────────────────────────── */
+/* ── 3D theme (dark wood) ────────────────────────────────────────────────── */
 /*
- * Warm ivory / dark ebony pieces with directional lighting from top-left.
- * A bright highlight (-2px,-3px) simulates the light source catching the
- * rounded surface; a graduated brown/black offset shadow (2px,4px → 3px,6px)
- * simulates the piece casting an elevation shadow on the board.
+ * White pieces = warm maple/boxwood (#b87830).
+ * Black pieces = dark rosewood/ebony (#1e0a04).
+ *
+ * One bright top-left highlight simulates light catching the carved surface.
+ * One deep bottom-right shadow simulates the piece sitting on the board.
+ * Tight 1px outline for crisp edges. No graduated blur stacks.
  */
 
 [data-piece-theme="3d"] .piece-white {
-  color: #f2e8d0;
+  color: #b87830;
   filter:
-    drop-shadow(-2px -3px 0 #ffffff)
-    drop-shadow(-1px -1px 0 #ffe8c0)
-    drop-shadow( 1px  2px 0 #8a6030)
-    drop-shadow( 2px  4px 0 #4a3018)
-    drop-shadow( 3px  6px 0 #201008)
-    drop-shadow(0  1px 0 #201008)
-    drop-shadow(0 -1px 0 #201008)
-    drop-shadow( 1px 0  0 #201008)
-    drop-shadow(-1px 0  0 #201008);
+    drop-shadow(-2px -2px 0 #e8b060)
+    drop-shadow( 2px  3px 0 #3a1a06)
+    drop-shadow(0  1px 0 #3a1a06)
+    drop-shadow(0 -1px 0 #3a1a06)
+    drop-shadow( 1px 0  0 #3a1a06)
+    drop-shadow(-1px 0  0 #3a1a06);
 }
 
 [data-piece-theme="3d"] .piece-black {
-  color: #1c1610;
+  color: #1e0a04;
   filter:
-    drop-shadow(-2px -3px 0 #786050)
-    drop-shadow(-1px -1px 0 #503828)
-    drop-shadow( 1px  2px 0 #000000)
-    drop-shadow( 2px  4px 0 #000000)
-    drop-shadow( 3px  6px 0 #000000)
-    drop-shadow(0  1px 0 rgba(180,140,100,0.45))
-    drop-shadow(0 -1px 0 rgba(180,140,100,0.45))
-    drop-shadow( 1px 0  0 rgba(180,140,100,0.45))
-    drop-shadow(-1px 0  0 rgba(180,140,100,0.45));
+    drop-shadow(-2px -2px 0 #5a2808)
+    drop-shadow( 2px  3px 0 #000000)
+    drop-shadow(0  1px 0 rgba(140,60,20,0.6))
+    drop-shadow(0 -1px 0 rgba(140,60,20,0.6))
+    drop-shadow( 1px 0  0 rgba(140,60,20,0.6))
+    drop-shadow(-1px 0  0 rgba(140,60,20,0.6));
 }
 
-/* 3D special pieces keep their px-* colours; the elevation filter applies from above */
+/* 3D special pieces — toned to wood palette so they don't clash */
+[data-piece-theme="3d"] .piece-white.px-napoleon    { color: #d4a030; }
+[data-piece-theme="3d"] .piece-white.px-tsar        { color: #c85830; }
+[data-piece-theme="3d"] .piece-white.px-uk-king     { color: #9870b0; }
+[data-piece-theme="3d"] .piece-white.px-pope        { color: #d0b040; }
+[data-piece-theme="3d"] .piece-white.px-tank        { color: #7a9840; }
+[data-piece-theme="3d"] .piece-white.px-explosion   { color: #c87030; }
+[data-piece-theme="3d"] .piece-white.px-desert-blast{ color: #c8a030; }
+[data-piece-theme="3d"] .piece-white.px-sakura-blast{ color: #b84858; }
+[data-piece-theme="3d"] .piece-white.px-nuclear     { color: #90a830; }
+[data-piece-theme="3d"] .piece-white.px-poison      { color: #508840; }
+[data-piece-theme="3d"] .piece-white.px-shielded    { color: #4878b8; }
+[data-piece-theme="3d"] .piece-white.px-ndongo-queen{ color: #b050a0; }
+[data-piece-theme="3d"] .piece-black.px-napoleon    { color: #7a4808; }
+[data-piece-theme="3d"] .piece-black.px-tsar        { color: #6a1808; }
+[data-piece-theme="3d"] .piece-black.px-uk-king     { color: #3a1860; }
+[data-piece-theme="3d"] .piece-black.px-tank        { color: #183808; }
+[data-piece-theme="3d"] .piece-black.px-explosion   { color: #5a2808; }
+[data-piece-theme="3d"] .piece-black.px-ndongo-queen{ color: #5a1848; }
 
 /* ── RETRO / BIT-ART theme ───────────────────────────────────────────────── */
 /*
