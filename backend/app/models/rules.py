@@ -156,14 +156,31 @@ class UKRules(CountryRules):
 
 
 class FranceRules(CountryRules):
-    """FRANCE: Pawns can always perform en passant against any adjacent enemy pawn, Queen dies on move 15"""
+    """FRANCE: King is Napoleon — moves like a king AND a knight.
+    Pawns can always perform en passant. Queen is removed on France's 15th move."""
 
     def __init__(self, country: Country, color: Optional[Color] = None):
         super().__init__(country, color)
         self.move_count = 0
         self.queen_killed_at_move = 15
 
+    _KNIGHT_OFFSETS = [(1,2),(1,-2),(-1,2),(-1,-2),(2,1),(2,-1),(-2,1),(-2,-1)]
+
     def get_legal_moves(self, piece: Piece, board: ChessBoard) -> List[Move]:
+        # Napoleon: king moves like a normal king AND like a knight
+        if piece.type == PieceType.KING:
+            moves = board.get_legal_moves(piece)   # standard king moves + castling
+            for df, dr in self._KNIGHT_OFFSETS:
+                target_pos = Position(piece.position.file + df, piece.position.rank + dr)
+                if not board.is_valid_position(target_pos):
+                    continue
+                target = board.get_piece(target_pos)
+                if target is None:
+                    moves.append(Move(piece.position, target_pos))
+                elif target.color != piece.color:
+                    moves.append(Move(piece.position, target_pos, is_capture=True))
+            return moves
+
         moves = board.get_legal_moves(piece)
 
         if piece.type == PieceType.QUEEN and self.move_count >= self.queen_killed_at_move:

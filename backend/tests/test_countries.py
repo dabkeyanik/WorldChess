@@ -131,6 +131,32 @@ class TestFrance:
         apply(eng, "g3", "g4")   # France's 15th move
         assert eng.board.get_piece(pos("d1")) is None, "France queen must vanish on move 15"
 
+    def test_napoleon_king_has_knight_moves(self):
+        """France's king (Napoléon) can move like a knight as well as a normal king."""
+        eng = engine(Country.FRANCE, Country.UK)
+        # Clear e2 so Napoleon can move forward, and expose knight-jump destinations
+        clear(eng.board, "e2")
+        clear(eng.board, "d2")
+        king = eng.board.get_piece(pos("e1"))
+        moves = eng.white_rules.get_legal_moves(king, eng.board)
+        dests = {m.to_pos.to_notation() for m in moves}
+        # Standard king moves
+        assert "e2" in dests, "Napoleon should move forward like a normal king"
+        # Knight jump from e1: (e=4,1=0) + (2,1) = (6,1) = g2, or (1,2) = f3
+        assert "f3" in dests, "Napoleon should reach f3 via knight jump from e1"
+        assert "d3" in dests, "Napoleon should reach d3 via knight jump from e1"
+
+    def test_napoleon_king_can_capture_by_knight_jump(self):
+        """Napoleon can capture a piece via a knight-jump move."""
+        eng = engine(Country.FRANCE, Country.UK)
+        clear(eng.board, "e2")
+        # Place a black pawn at f3 (knight-jump destination from e1)
+        place(eng.board, PieceType.PAWN, Color.BLACK, "f3")
+        ok = eng.make_move(make("e1", "f3"))
+        assert ok, "Napoleon should be able to capture f3 via knight jump"
+        captured_sq = eng.board.get_piece(pos("f3"))
+        assert captured_sq is not None and captured_sq.type == PieceType.KING
+
 
 # ── GERMANY ──────────────────────────────────────────────────────────────────
 
