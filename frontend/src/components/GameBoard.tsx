@@ -155,6 +155,28 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     return null;
   };
 
+  const getPieceSpecialClass = (piece: GamePiece): string => {
+    if (!gameState) return '';
+    const country = piece.color === 'white' ? gameState.white_country : gameState.black_country;
+    if (country === 'USA'          && piece.type === 'rook')   return 'px-tank';
+    if (country === 'FRANCE'       && piece.type === 'king')   return 'px-napoleon';
+    if (country === 'RUSSIA'       && piece.type === 'king')   return 'px-tsar';
+    if (country === 'VATICAN_CITY' && piece.type === 'king')   return 'px-pope';
+    if (country === 'UK'           && piece.type === 'king')   return 'px-uk-king';
+    if (country === 'GERMANY'      && piece.type === 'knight') return 'px-explosion';
+    if (country === 'SAUDI_ARABIA' && piece.type === 'bishop') return 'px-desert-blast';
+    if (country === 'JAPAN'        && piece.type === 'bishop') return 'px-sakura-blast';
+    if (country === 'JEFF'         && piece.type === 'queen')  return 'px-nuclear';
+    if (country === 'AUSTRALIA'    && piece.type === 'bishop') return 'px-poison';
+    if (country === 'INDIA'        && piece.type === 'knight') return 'px-shielded';
+    if (country === 'NDONGO'       && piece.type === 'queen')  return 'px-ndongo-queen';
+    if (country === 'MEXICO' && piece.type === 'pawn') {
+      const wallRank = piece.color === 'white' ? '4' : '5';
+      if (piece.position.endsWith(wallRank)) return 'px-wall';
+    }
+    return '';
+  };
+
   const getPieceOverlay = (piece: GamePiece): string | null => {
     if (!gameState) return null;
     const country = piece.color === 'white' ? gameState.white_country : gameState.black_country;
@@ -452,7 +474,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
           {showFile && <span className="coord-file">{'abcdefgh'[file]}</span>}
           {piece && (
             <span
-              className={`piece piece-${piece.color}`}
+              className={`piece piece-${piece.color} ${getPieceSpecialClass(piece)}`}
               data-piece={`${piece.color}-${piece.type}`}
             >
               {getPieceSymbol(piece.type, piece.color)}
