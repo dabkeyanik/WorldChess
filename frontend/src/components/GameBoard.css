@@ -834,50 +834,33 @@
 
 /* ── CARTOON theme ───────────────────────────────────────────────────────── */
 /*
- * CARTOON — vivid saturated colours, double-border cell-shading, bold comic shadow.
- *
- * How the double-border works: the 2px white inner shadow renders inside the
- * 4px black outer shadow, producing a classic cartoon cell-shading ring:
- *   piece colour → 2px white → 2px black
- * The 5px down-right coloured shadow gives comic-book page depth.
+ * CARTOON — hollow outline pieces.
+ * color: transparent makes the fill invisible; drop-shadow still renders
+ * around the piece's alpha mask, giving a clean outlined silhouette.
+ * White pieces: gold outline inside a black border.
+ * Black pieces: cyan outline inside a black border.
+ * Special piece badges (💥 🛡 ☠ etc.) still identify abilities.
  */
 
-[data-piece-theme="cartoon"] .piece-white {
-  color: #ffd700;   /* vivid cartoon gold */
+[data-piece-theme="cartoon"] .piece-white,
+[data-piece-theme="cartoon"] .piece-white[class*="px-"] {
+  color: transparent;
   filter:
-    drop-shadow( 0  4px 0 #000) drop-shadow( 0 -4px 0 #000)
-    drop-shadow( 4px  0  0 #000) drop-shadow(-4px  0  0 #000)
-    drop-shadow( 0  2px 0 #fff) drop-shadow( 0 -2px 0 #fff)
-    drop-shadow( 2px  0  0 #fff) drop-shadow(-2px  0  0 #fff)
-    drop-shadow( 4px  6px 0 #7a5800);  /* gold comic depth shadow */
+    drop-shadow( 0  4px 0 #ffd700) drop-shadow( 0 -4px 0 #ffd700)
+    drop-shadow( 4px  0  0 #ffd700) drop-shadow(-4px  0  0 #ffd700)
+    drop-shadow( 0  6px 0 #000) drop-shadow( 0 -6px 0 #000)
+    drop-shadow( 6px  0  0 #000) drop-shadow(-6px  0  0 #000);
 }
 
-[data-piece-theme="cartoon"] .piece-black {
-  color: #00c8ff;   /* vivid cartoon cyan */
+[data-piece-theme="cartoon"] .piece-black,
+[data-piece-theme="cartoon"] .piece-black[class*="px-"] {
+  color: transparent;
   filter:
-    drop-shadow( 0  4px 0 #000) drop-shadow( 0 -4px 0 #000)
-    drop-shadow( 4px  0  0 #000) drop-shadow(-4px  0  0 #000)
-    drop-shadow( 0  2px 0 #fff) drop-shadow( 0 -2px 0 #fff)
-    drop-shadow( 2px  0  0 #fff) drop-shadow(-2px  0  0 #fff)
-    drop-shadow( 4px  6px 0 #005a70);  /* cyan comic depth shadow */
+    drop-shadow( 0  4px 0 #00c8ff) drop-shadow( 0 -4px 0 #00c8ff)
+    drop-shadow( 4px  0  0 #00c8ff) drop-shadow(-4px  0  0 #00c8ff)
+    drop-shadow( 0  6px 0 #000) drop-shadow( 0 -6px 0 #000)
+    drop-shadow( 6px  0  0 #000) drop-shadow(-6px  0  0 #000);
 }
-
-/* Cartoon special pieces: use the same double-border filter, just override colour */
-[data-piece-theme="cartoon"] .piece-white.px-napoleon    { color: #ff9900; }  /* vivid orange-gold */
-[data-piece-theme="cartoon"] .piece-black.px-napoleon    { color: #7a3300; }
-[data-piece-theme="cartoon"] .piece-white.px-tsar        { color: #ff4444; }  /* vivid red */
-[data-piece-theme="cartoon"] .piece-black.px-tsar        { color: #660000; }
-[data-piece-theme="cartoon"] .piece-white.px-uk-king     { color: #cc44ff; }  /* vivid purple */
-[data-piece-theme="cartoon"] .piece-black.px-uk-king     { color: #440066; }
-[data-piece-theme="cartoon"] .piece-white.px-pope        { color: #ffee44; }  /* bright holy yellow */
-[data-piece-theme="cartoon"] .piece-white.px-tank        { color: #44dd44; }  /* vivid green */
-[data-piece-theme="cartoon"] .piece-white.px-explosion   { color: #ff6600; }  /* vivid orange */
-[data-piece-theme="cartoon"] .piece-white.px-desert-blast{ color: #ffcc00; }  /* vivid amber */
-[data-piece-theme="cartoon"] .piece-white.px-sakura-blast{ color: #ff4488; }  /* vivid pink */
-[data-piece-theme="cartoon"] .piece-white.px-nuclear     { color: #aaff00; }  /* vivid lime */
-[data-piece-theme="cartoon"] .piece-white.px-poison      { color: #00ff88; }  /* vivid teal */
-[data-piece-theme="cartoon"] .piece-white.px-shielded    { color: #4488ff; }  /* vivid blue */
-[data-piece-theme="cartoon"] .piece-white.px-ndongo-queen{ color: #ff44cc; }  /* vivid magenta */
 
 /* ── RETRO / BIT-ART theme ───────────────────────────────────────────────── */
 /*
