@@ -3,19 +3,24 @@ Bot for World Chess variant.
 
 Decision layers (in order):
   1. Deterministic: take the winning move if one exists (no search needed)
-  2. Minimax: alpha-beta search at depth 3, ranked by material score
+  2. Iterative-deepening alpha-beta (depth 1 → requested depth, time-capped at 7 s)
   3. Fallback: random legal move
 """
 
-import copy
+import asyncio
+import threading
 import random
+import copy
 import time as _time
+from concurrent.futures import ThreadPoolExecutor
 from typing import List, Optional, Tuple
 
 from .models.types import Color, PieceType, Position, Move
 from .models.engine import GameEngine
 
 DEFAULT_DEPTH = 3
+_TIME_LIMIT = 7.0          # seconds — hard cap for all difficulties
+_executor = ThreadPoolExecutor(max_workers=4)
 
 PIECE_VALUES: dict[str, int] = {
     "queen":  900,
@@ -79,7 +84,7 @@ def _find_winning_move(
 
 
 # ---------------------------------------------------------------------------
-# Minimax / alpha-beta
+# Search helpers
 # ---------------------------------------------------------------------------
 
 def _copy_engine_for_search(engine: GameEngine) -> GameEngine:
@@ -104,7 +109,6 @@ def _apply_move_sim(engine: GameEngine, move: Move) -> None:
 
     result = rules.apply_move(move, engine.board)
 
-    # Update en passant target
     engine.board.en_passant_target = None
     moved = engine.board.get_piece(move.to_pos)
     if (moved and moved.type == PieceType.PAWN and
@@ -127,7 +131,6 @@ def _apply_move_sim(engine: GameEngine, move: Move) -> None:
 
 
 def _evaluate(engine: GameEngine, bot_color: Color) -> int:
-    """Material count from the bot's perspective."""
     opp_color = Color.BLACK if bot_color == Color.WHITE else Color.WHITE
     score = 0
     for piece in engine.board.get_all_pieces(bot_color):
@@ -137,8 +140,8 @@ def _evaluate(engine: GameEngine, bot_color: Color) -> int:
     return score
 
 
-def _moves_for_search(engine: GameEngine) -> List[Move]:
-    """All legal moves for the current player, captures sorted first for better pruning."""
+def _sorted_moves(engine: GameEngine) -> List[Move]:
+    """Legal moves for the current player, captures sorted first."""
     moves: List[Move] = []
     for piece in engine.board.get_all_pieces(engine.current_player):
         moves.extend(engine.get_effective_legal_moves(piece))
@@ -151,6 +154,14 @@ def _moves_for_search(engine: GameEngine) -> List[Move]:
     return moves
 
 
+# ---------------------------------------------------------------------------
+# Alpha-beta with stop-event support
+# ---------------------------------------------------------------------------
+
+class _SearchAborted(Exception):
+    pass
+
+
 def _alpha_beta(
     engine: GameEngine,
     depth: int,
@@ -158,14 +169,18 @@ def _alpha_beta(
     beta: int,
     maximizing: bool,
     bot_color: Color,
+    stop: threading.Event,
 ) -> int:
+    if stop.is_set():
+        raise _SearchAborted()
+
     if engine.game_over:
         return 100000 if engine.winner == bot_color else -100000
 
     if depth == 0:
         return _evaluate(engine, bot_color)
 
-    moves = _moves_for_search(engine)
+    moves = _sorted_moves(engine)
     if not moves:
         return _evaluate(engine, bot_color)
 
@@ -174,7 +189,7 @@ def _alpha_beta(
         for move in moves:
             sim = _copy_engine_for_search(engine)
             _apply_move_sim(sim, move)
-            value = max(value, _alpha_beta(sim, depth - 1, alpha, beta, False, bot_color))
+            value = max(value, _alpha_beta(sim, depth - 1, alpha, beta, False, bot_color, stop))
             alpha = max(alpha, value)
             if alpha >= beta:
                 break
@@ -184,38 +199,76 @@ def _alpha_beta(
         for move in moves:
             sim = _copy_engine_for_search(engine)
             _apply_move_sim(sim, move)
-            value = min(value, _alpha_beta(sim, depth - 1, alpha, beta, True, bot_color))
+            value = min(value, _alpha_beta(sim, depth - 1, alpha, beta, True, bot_color, stop))
             beta = min(beta, value)
             if alpha >= beta:
                 break
         return value
 
 
-def _minimax_best_move(
-    engine: GameEngine, bot_color: Color, depth: int = DEFAULT_DEPTH
-) -> Optional[Tuple[str, str, Optional[PieceType]]]:
-    """Run alpha-beta at the given depth and return the best move found."""
-    best_score = -999999
+# ---------------------------------------------------------------------------
+# Iterative-deepening root search (runs in a worker thread)
+# ---------------------------------------------------------------------------
+
+def _run_search(engine: GameEngine, bot_color: Color, max_depth: int) -> Optional[Move]:
+    """
+    Iterative deepening: search depth 1, 2, ..., max_depth.
+    Stops early if the 7-second timer fires.
+    Always returns the best move found at the deepest *completed* depth.
+    """
+    stop = threading.Event()
+    timer = threading.Timer(_TIME_LIMIT, stop.set)
+    timer.daemon = True
+    timer.start()
+
     best_move: Optional[Move] = None
 
-    for piece in engine.board.get_all_pieces(bot_color):
-        for move in engine.get_effective_legal_moves(piece):
-            sim = _copy_engine_for_search(engine)
-            _apply_move_sim(sim, move)
-            score = _alpha_beta(
-                sim, depth - 1, -999999, 999999, False, bot_color
-            )
-            if score > best_score:
-                best_score = score
-                best_move = move
+    try:
+        for depth in range(1, max_depth + 1):
+            if stop.is_set():
+                break
 
-    if best_move is None:
-        return None
-    return (
-        best_move.from_pos.to_notation(),
-        best_move.to_pos.to_notation(),
-        best_move.promotion_to,
-    )
+            # Collect and sort root moves each iteration
+            root_moves: List[Move] = []
+            for piece in engine.board.get_all_pieces(bot_color):
+                root_moves.extend(engine.get_effective_legal_moves(piece))
+
+            def _cap_val(m: Move) -> int:
+                t = engine.board.get_piece(m.to_pos)
+                return PIECE_VALUES.get(t.type.value, 0) if t else 0
+
+            root_moves.sort(key=_cap_val, reverse=True)
+
+            depth_best: Optional[Move] = None
+            depth_best_score = -999999
+
+            try:
+                for move in root_moves:
+                    if stop.is_set():
+                        raise _SearchAborted()
+
+                    sim = _copy_engine_for_search(engine)
+                    _apply_move_sim(sim, move)
+                    score = _alpha_beta(
+                        sim, depth - 1, -999999, 999999, False, bot_color, stop
+                    )
+                    if score > depth_best_score:
+                        depth_best_score = score
+                        depth_best = move
+
+                # Completed this depth — commit result
+                if depth_best is not None:
+                    best_move = depth_best
+
+            except _SearchAborted:
+                # Partial depth — keep the previous depth's best move
+                break
+
+    finally:
+        timer.cancel()
+        stop.set()
+
+    return best_move
 
 
 # ---------------------------------------------------------------------------
@@ -247,10 +300,18 @@ async def pick_move(
     if winning:
         return winning
 
-    # Layer 2 — minimax at requested depth
-    best = _minimax_best_move(engine, bot_color, depth=depth)
-    if best:
-        return best
+    # Layer 2 — iterative-deepening minimax (runs in thread, won't block event loop)
+    loop = asyncio.get_event_loop()
+    best_move: Optional[Move] = await loop.run_in_executor(
+        _executor, _run_search, engine, bot_color, depth
+    )
 
-    # Layer 3 — random fallback (should almost never reach here)
+    if best_move:
+        return (
+            best_move.from_pos.to_notation(),
+            best_move.to_pos.to_notation(),
+            best_move.promotion_to,
+        )
+
+    # Layer 3 — random fallback (almost never reached)
     return _random_move(engine, bot_color)

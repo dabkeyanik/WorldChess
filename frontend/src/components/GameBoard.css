@@ -244,6 +244,28 @@
 
 /* ── Game status (left panel) ────────────────────────────────────────────── */
 
+.game-status-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.game-status-header h2 { margin-bottom: 0; }
+
+.home-btn {
+  background: none;
+  border: none;
+  font-size: 18px;
+  cursor: pointer;
+  opacity: 0.5;
+  padding: 2px 4px;
+  border-radius: 4px;
+  transition: opacity 0.15s;
+}
+
+.home-btn:hover { opacity: 1; background: #1e2035; }
+
 .game-status h2 {
   font-size: 11px;
   font-weight: 700;

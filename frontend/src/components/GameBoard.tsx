@@ -16,9 +16,10 @@ interface GameBoardProps {
   onRematch: () => void;
   onDeclineRematch: () => void;
   onSessionUpdate: (updated: GameSession) => void;
+  onGoHome: () => void;
 }
 
-const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, isSpectator, botColor, onRematch, onDeclineRematch, onSessionUpdate }) => {
+const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, isSpectator, botColor, onRematch, onDeclineRematch, onSessionUpdate, onGoHome }) => {
   const [gameState, setGameState] = useState<GameState | null>(session.game_state);
   const [selectedSquare, setSelectedSquare] = useState<string | null>(null);
   const [legalMoves, setLegalMoves] = useState<string[]>([]);
@@ -574,7 +575,10 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       )}
       <div className="game-info">
         <div className="game-status">
-          <h2>World Chess</h2>
+          <div className="game-status-header">
+            <h2>World Chess</h2>
+            <button className="home-btn" onClick={onGoHome} title="Back to lobby">🏠</button>
+          </div>
           <p>White: {gameState.white_country}</p>
           <p>Black: {gameState.black_country}</p>
           <p>Move #{gameState.move_count}</p>
@@ -601,7 +605,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
             </div>
           ) : isSpectator ? null
             : botThinking ? (
-            <p className="waiting">🤖 Claude is thinking...</p>
+            <p className="waiting">🤖 Bot is thinking...</p>
           ) : isCurrentPlayer ? (
             <p className="your-turn">Your turn!</p>
           ) : (
