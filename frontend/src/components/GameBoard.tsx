@@ -417,8 +417,8 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       const isSelected = viewingIndex === null && selectedSquare === notation;
       const isLegal = viewingIndex === null && legalMoves.includes(notation);
       const isLight = (file + rank) % 2 === 0;
-      const isGulag =
-        (notation === gameState.white_gulag) || (notation === gameState.black_gulag);
+      // Gulag piece is off-board — no square on the board should be highlighted as frozen
+      const isGulag = false;
       const isPoisoned = piece !== undefined && (gameState.poisoned_squares ?? []).includes(notation);
       // Only show the cartel boss highlight to the owning player
       const isCartelBoss = piece !== undefined && notation === myCartelBoss;
