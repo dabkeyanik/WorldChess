@@ -382,6 +382,21 @@ def rematch(session_id: str, body: RematchRequest):
     if existing_id:
         return {"rematch_session_id": existing_id, "rematch_requested_by": None}
 
+    # Bot game: accept immediately — bot never requests rematch itself
+    bot_color = getattr(session, 'bot_color', None)
+    if bot_color:
+        new_session = GameSession()
+        # Keep same sides so the human stays on the same color
+        new_session.white_player_id = session.white_player_id
+        new_session.black_player_id = session.black_player_id
+        new_session.bot_color = bot_color
+        new_session.bot_depth = getattr(session, 'bot_depth', 3)
+        session_manager.sessions[new_session.session_id] = new_session
+        session.rematch_session_id = new_session.session_id
+        session.touch()
+        session_manager.save()
+        return {"rematch_session_id": new_session.session_id, "rematch_requested_by": None}
+
     requested_by = getattr(session, 'rematch_requested_by', None)
     if requested_by is None or requested_by == player_color:
         session.rematch_requested_by = player_color
