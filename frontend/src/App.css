@@ -727,15 +727,15 @@ code {
 .App[data-theme="3d"] .country-card li { color: #7a5830; }
 
 /* Status */
-.App[data-theme="3d"] .your-turn { background: rgba(0,100,20,0.2); color: #90c050; border: 1px solid #507020; border-radius: 4px !important; box-shadow: inset 0 1px 0 rgba(144,192,80,0.1); }
+.App[data-theme="3d"] .your-turn { background: rgba(200,144,10,0.12); color: #c8900a; border: 1px solid #8a6010; border-radius: 4px !important; box-shadow: inset 0 1px 0 rgba(200,144,10,0.15); }
 .App[data-theme="3d"] .waiting   { background: rgba(200,144,10,0.1); color: #c8900a; border: 1px solid #6a4808; border-radius: 4px !important; box-shadow: inset 0 1px 0 rgba(200,144,10,0.1); }
-.App[data-theme="3d"] .error     { background: rgba(180,60,20,0.15); color: #e08050; border: 1px solid #7a3018; border-radius: 4px !important; }
+.App[data-theme="3d"] .error     { background: rgba(100,40,10,0.25); color: #b87840; border: 1px solid #5a2808; border-radius: 4px !important; }
 .App[data-theme="3d"] .spectating-label { background: rgba(0,0,0,0.3); color: #5a3808; border: 1px solid #3a2808; border-radius: 4px !important; }
 
 /* Clock */
 .App[data-theme="3d"] .clock { color: #3a2808; font-family: Georgia, serif !important; letter-spacing: 2px !important; }
 .App[data-theme="3d"] .clock.clock-active { color: #e8d098; text-shadow: 0 0 6px rgba(200,144,10,0.4) !important; }
-.App[data-theme="3d"] .clock.clock-low { color: #e08050; }
+.App[data-theme="3d"] .clock.clock-low { color: #b87840; }
 
 /* Embossed buttons */
 .App[data-theme="3d"] .btn {
@@ -756,7 +756,7 @@ code {
 .App[data-theme="3d"] .btn:active:not(:disabled) { box-shadow: inset 0 2px 4px rgba(0,0,0,0.6); transform: none; }
 .App[data-theme="3d"] .btn-primary  { color: #e8d098; border-color: #c8900a; }
 .App[data-theme="3d"] .btn-secondary { color: #7a5830; border-color: #4a2e08; }
-.App[data-theme="3d"] .btn-resign   { color: #e08050; border-color: #7a3018; }
+.App[data-theme="3d"] .btn-resign   { color: #b87840; border-color: #5a2808; }
 .App[data-theme="3d"] .btn-offer-draw { color: #7a5830; border-color: #4a2e08; }
 .App[data-theme="3d"] .play-again-btn {
   background: linear-gradient(180deg, #2a1a08 0%, #1a1005 100%);
@@ -768,16 +768,16 @@ code {
   font-size: 14px !important;
 }
 .App[data-theme="3d"] .play-again-btn:hover { background: linear-gradient(180deg, #3a2510 0%, #2a1a08 100%); box-shadow: 0 3px 10px rgba(0,0,0,0.8), inset 0 1px 0 rgba(200,144,10,0.3); transform: none; }
-.App[data-theme="3d"] .rematch-btn { color: #90c050; border-color: #507020; }
-.App[data-theme="3d"] .decline-btn { color: #e08050; border-color: #7a3018; }
+.App[data-theme="3d"] .rematch-btn { color: #c8900a; border-color: #8a6010; }
+.App[data-theme="3d"] .decline-btn { color: #b87840; border-color: #5a2808; }
 .App[data-theme="3d"] .live-btn    { background: #c8900a; color: #0a0703; border: none; box-shadow: 0 2px 4px rgba(0,0,0,0.5); }
 
 /* Game end */
 .App[data-theme="3d"] .game-end-content h2 { font-family: Georgia, serif !important; color: #c8900a; text-shadow: 0 1px 0 rgba(255,220,100,0.2), 0 2px 8px rgba(0,0,0,0.8) !important; font-size: 20px !important; font-weight: 700 !important; letter-spacing: 2px !important; }
 .App[data-theme="3d"] .winner-announcement { font-family: Georgia, serif !important; color: #c8900a; text-shadow: 0 0 20px rgba(200,144,10,0.4) !important; font-size: 28px !important; letter-spacing: 3px !important; }
-.App[data-theme="3d"] .you-won { color: #90c050; text-shadow: none !important; }
-.App[data-theme="3d"] .you-lost { color: #e08050; text-shadow: none !important; }
-.App[data-theme="3d"] .resign-confirm-modal h2 { font-family: Georgia, serif !important; color: #e08050; text-shadow: none !important; font-size: 18px !important; }
+.App[data-theme="3d"] .you-won { color: #e8d060; text-shadow: 0 0 10px rgba(200,144,10,0.4) !important; }
+.App[data-theme="3d"] .you-lost { color: #8a6030; text-shadow: none !important; }
+.App[data-theme="3d"] .resign-confirm-modal h2 { font-family: Georgia, serif !important; color: #b87840; text-shadow: none !important; font-size: 18px !important; }
 .App[data-theme="3d"] .resign-confirm-text { color: #7a5830; }
 
 /* Lobby */
@@ -797,19 +797,19 @@ code {
 .App[data-theme="3d"] .session-info code { background: rgba(200,144,10,0.15); color: #c8900a; }
 .App[data-theme="3d"] .pick-label { color: #e8d098; font-family: Georgia, serif !important; font-weight: 600 !important; }
 .App[data-theme="3d"] .color-badge { background: #0a0703; color: #5a3808; border: 1px solid #3a2808; border-radius: 4px !important; }
-.App[data-theme="3d"] .opponent-ready { color: #90c050; font-family: Georgia, serif !important; }
+.App[data-theme="3d"] .opponent-ready { color: #c8900a; font-family: Georgia, serif !important; }
 .App[data-theme="3d"] .pick-waiting { color: #3a2808; font-family: Georgia, serif !important; }
 .App[data-theme="3d"] .random-chosen { background: rgba(200,144,10,0.1); border: 1px solid #6a4808; border-radius: 4px !important; color: #c8900a; box-shadow: inset 0 1px 3px rgba(0,0,0,0.3); }
 .App[data-theme="3d"] .random-toggle-btn { background: linear-gradient(180deg,#2a1a08,#1a1005); color: #7a5830; border: 1px solid #3a2808; border-radius: 4px !important; }
 .App[data-theme="3d"] .opponent-status { background: #0a0703; border: 1px solid #3a2808; border-radius: 4px !important; box-shadow: inset 0 1px 4px rgba(0,0,0,0.4); }
-.App[data-theme="3d"] .ready-label { color: #90c050; font-family: Georgia, serif !important; }
+.App[data-theme="3d"] .ready-label { color: #c8900a; font-family: Georgia, serif !important; }
 .App[data-theme="3d"] .how-to-play { background: rgba(0,0,0,0.3); border: 1px solid #4a2e08; border-top: 2px solid #c8900a; border-radius: 4px !important; box-shadow: inset 0 1px 4px rgba(0,0,0,0.4); }
 .App[data-theme="3d"] .how-to-play-title { font-family: Georgia, serif !important; color: #6a4808; text-transform: uppercase; letter-spacing: 1px !important; }
 .App[data-theme="3d"] .how-to-play li { color: #7a5830; font-family: Georgia, serif !important; }
 .App[data-theme="3d"] .how-to-play li strong { color: #c8900a; }
 .App[data-theme="3d"] .how-to-play-tip { background: rgba(200,144,10,0.08); border: 1px solid #6a4808; border-radius: 4px !important; box-shadow: none; color: #c8900a; font-family: Georgia, serif !important; }
-.App[data-theme="3d"] .error-message { background: rgba(180,60,20,0.15); border: 1px solid #7a3018; border-radius: 4px !important; color: #e08050; box-shadow: none; }
-.App[data-theme="3d"] .notification-message { background: rgba(0,100,20,0.15); border: 1px solid #507020; border-radius: 4px !important; color: #90c050; box-shadow: none; }
+.App[data-theme="3d"] .error-message { background: rgba(100,40,10,0.25); border: 1px solid #5a2808; border-radius: 4px !important; color: #b87840; box-shadow: none; }
+.App[data-theme="3d"] .notification-message { background: rgba(200,144,10,0.1); border: 1px solid #8a6010; border-radius: 4px !important; color: #c8900a; box-shadow: none; }
 .App[data-theme="3d"] .viewing-banner { background: rgba(200,144,10,0.1); color: #c8900a; border: 1px solid #6a4808; border-radius: 4px !important; box-shadow: none; }
 .App[data-theme="3d"] .country-pick-section { border-top: 1px solid #3a2808; }
 .App[data-theme="3d"] .difficulty-select { background: linear-gradient(180deg,#2a1a08,#1a1005); border: 1px solid #4a2e08; border-radius: 4px !important; color: #e8d098; box-shadow: 0 1px 3px rgba(0,0,0,0.4); }
