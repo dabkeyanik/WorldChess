@@ -185,21 +185,21 @@
 .piece { cursor: grab; line-height: 1; }
 
 .piece-white {
-  color: #ffffff;
+  color: #e8eaff;
   filter:
-    drop-shadow( 0  1px 0 rgba(0,0,0,0.95))
-    drop-shadow( 0 -1px 0 rgba(0,0,0,0.95))
-    drop-shadow( 1px 0   0 rgba(0,0,0,0.95))
-    drop-shadow(-1px 0   0 rgba(0,0,0,0.95));
+    drop-shadow( 0  2px 0 rgba(0,0,0,0.95))
+    drop-shadow( 0 -2px 0 rgba(0,0,0,0.95))
+    drop-shadow( 2px  0  0 rgba(0,0,0,0.95))
+    drop-shadow(-2px  0  0 rgba(0,0,0,0.95));
 }
 
 .piece-black {
-  color: #111111;
+  color: #0d0f1a;
   filter:
-    drop-shadow( 0  1px 0 rgba(255,255,255,0.9))
-    drop-shadow( 0 -1px 0 rgba(255,255,255,0.9))
-    drop-shadow( 1px 0   0 rgba(255,255,255,0.9))
-    drop-shadow(-1px 0   0 rgba(255,255,255,0.9));
+    drop-shadow( 0  2px 0 rgba(255,255,255,0.9))
+    drop-shadow( 0 -2px 0 rgba(255,255,255,0.9))
+    drop-shadow( 2px  0  0 rgba(255,255,255,0.9))
+    drop-shadow(-2px  0  0 rgba(255,255,255,0.9));
 }
 
 [data-piece="black-king"] { font-size: 52px; }
@@ -773,66 +773,61 @@
   .square { font-size: clamp(28px, calc(var(--sq, 60px) * 0.72), 44px); }
 }
 
-/* ── Special piece glows ──────────────────────────────────────────────────── */
+/* ── Special piece colours (pixel art — no blur, colour only) ────────────── */
 /*
- * Each class overrides piece-white / piece-black with a colored glow while
- * preserving the contrast outline (black for white pieces, white for black).
- * Special kings also get a tinted color so they stand out at a glance.
+ * Special pieces inherit the 2px hard outline from piece-white / piece-black.
+ * Only the colour is overridden here. Light colours get the dark outline;
+ * dark colours get the light outline — automatically from the base class.
  */
 
-/* Shared shorthand helpers as comments:
-   W-OUTLINE = drop-shadow(0 1px 0 #000) drop-shadow(0 -1px 0 #000) drop-shadow(1px 0 0 #000) drop-shadow(-1px 0 0 #000)
-   B-OUTLINE = drop-shadow(0 1px 0 rgba(255,255,255,.9)) ...same pattern...
-*/
+/* USA Tanks — military green */
+.piece-white.px-tank        { color: #86efac; }
+.piece-black.px-tank        { color: #14532d; }
 
-/* USA Tanks — military green glow, armoured */
-.piece-white.px-tank { color:#fff; filter: drop-shadow(0 0 9px #4ade80) drop-shadow(0 0 18px #16a34a) drop-shadow(0 1px 0 #000) drop-shadow(0 -1px 0 #000) drop-shadow(1px 0 0 #000) drop-shadow(-1px 0 0 #000); }
-.piece-black.px-tank { color:#111; filter: drop-shadow(0 0 9px #4ade80) drop-shadow(0 0 18px #16a34a) drop-shadow(0 1px 0 rgba(255,255,255,.9)) drop-shadow(0 -1px 0 rgba(255,255,255,.9)) drop-shadow(1px 0 0 rgba(255,255,255,.9)) drop-shadow(-1px 0 0 rgba(255,255,255,.9)); }
-
-/* France Napoleon — imperial gold tint */
-.piece-white.px-napoleon { color:#fbbf24; filter: drop-shadow(0 0 10px #f59e0b) drop-shadow(0 0 20px #d97706) drop-shadow(0 1px 0 #000) drop-shadow(0 -1px 0 #000) drop-shadow(1px 0 0 #000) drop-shadow(-1px 0 0 #000); }
-.piece-black.px-napoleon { color:#92400e; filter: drop-shadow(0 0 10px #f59e0b) drop-shadow(0 0 20px #d97706) drop-shadow(0 1px 0 rgba(255,255,255,.9)) drop-shadow(0 -1px 0 rgba(255,255,255,.9)) drop-shadow(1px 0 0 rgba(255,255,255,.9)) drop-shadow(-1px 0 0 rgba(255,255,255,.9)); }
+/* France Napoleon — imperial gold */
+.piece-white.px-napoleon    { color: #fbbf24; }
+.piece-black.px-napoleon    { color: #78350f; }
 
 /* Russia Tsar — imperial crimson */
-.piece-white.px-tsar { color:#fca5a5; filter: drop-shadow(0 0 10px #dc2626) drop-shadow(0 0 20px #991b1b) drop-shadow(0 1px 0 #000) drop-shadow(0 -1px 0 #000) drop-shadow(1px 0 0 #000) drop-shadow(-1px 0 0 #000); }
-.piece-black.px-tsar { color:#7f1d1d; filter: drop-shadow(0 0 10px #dc2626) drop-shadow(0 0 20px #991b1b) drop-shadow(0 1px 0 rgba(255,255,255,.9)) drop-shadow(0 -1px 0 rgba(255,255,255,.9)) drop-shadow(1px 0 0 rgba(255,255,255,.9)) drop-shadow(-1px 0 0 rgba(255,255,255,.9)); }
+.piece-white.px-tsar        { color: #fca5a5; }
+.piece-black.px-tsar        { color: #7f1d1d; }
 
 /* UK King — royal purple */
-.piece-white.px-uk-king { color:#e9d5ff; filter: drop-shadow(0 0 10px #a855f7) drop-shadow(0 0 20px #7c3aed) drop-shadow(0 1px 0 #000) drop-shadow(0 -1px 0 #000) drop-shadow(1px 0 0 #000) drop-shadow(-1px 0 0 #000); }
-.piece-black.px-uk-king { color:#4c1d95; filter: drop-shadow(0 0 10px #a855f7) drop-shadow(0 0 20px #7c3aed) drop-shadow(0 1px 0 rgba(255,255,255,.9)) drop-shadow(0 -1px 0 rgba(255,255,255,.9)) drop-shadow(1px 0 0 rgba(255,255,255,.9)) drop-shadow(-1px 0 0 rgba(255,255,255,.9)); }
+.piece-white.px-uk-king     { color: #e9d5ff; }
+.piece-black.px-uk-king     { color: #3b0764; }
 
 /* Vatican Pope — holy gold */
-.piece-white.px-pope { color:#fef08a; filter: drop-shadow(0 0 10px #fde68a) drop-shadow(0 0 20px #ca8a04) drop-shadow(0 1px 0 #000) drop-shadow(0 -1px 0 #000) drop-shadow(1px 0 0 #000) drop-shadow(-1px 0 0 #000); }
-.piece-black.px-pope { color:#713f12; filter: drop-shadow(0 0 10px #fde68a) drop-shadow(0 0 20px #ca8a04) drop-shadow(0 1px 0 rgba(255,255,255,.9)) drop-shadow(0 -1px 0 rgba(255,255,255,.9)) drop-shadow(1px 0 0 rgba(255,255,255,.9)) drop-shadow(-1px 0 0 rgba(255,255,255,.9)); }
+.piece-white.px-pope        { color: #fef08a; }
+.piece-black.px-pope        { color: #713f12; }
 
-/* Germany Knights — fiery orange explosion */
-.piece-white.px-explosion { color:#fff; filter: drop-shadow(0 0 9px #f97316) drop-shadow(0 0 18px #dc2626) drop-shadow(0 1px 0 #000) drop-shadow(0 -1px 0 #000) drop-shadow(1px 0 0 #000) drop-shadow(-1px 0 0 #000); }
-.piece-black.px-explosion { color:#111; filter: drop-shadow(0 0 9px #f97316) drop-shadow(0 0 18px #dc2626) drop-shadow(0 1px 0 rgba(255,255,255,.9)) drop-shadow(0 -1px 0 rgba(255,255,255,.9)) drop-shadow(1px 0 0 rgba(255,255,255,.9)) drop-shadow(-1px 0 0 rgba(255,255,255,.9)); }
+/* Germany Knights — fiery orange */
+.piece-white.px-explosion   { color: #fdba74; }
+.piece-black.px-explosion   { color: #7c2d12; }
 
-/* Saudi Arabia Bishops — desert amber blast */
-.piece-white.px-desert-blast { color:#fff; filter: drop-shadow(0 0 9px #f59e0b) drop-shadow(0 0 18px #b45309) drop-shadow(0 1px 0 #000) drop-shadow(0 -1px 0 #000) drop-shadow(1px 0 0 #000) drop-shadow(-1px 0 0 #000); }
-.piece-black.px-desert-blast { color:#111; filter: drop-shadow(0 0 9px #f59e0b) drop-shadow(0 0 18px #b45309) drop-shadow(0 1px 0 rgba(255,255,255,.9)) drop-shadow(0 -1px 0 rgba(255,255,255,.9)) drop-shadow(1px 0 0 rgba(255,255,255,.9)) drop-shadow(-1px 0 0 rgba(255,255,255,.9)); }
+/* Saudi Arabia Bishops — desert amber */
+.piece-white.px-desert-blast { color: #fcd34d; }
+.piece-black.px-desert-blast { color: #78350f; }
 
 /* Japan Bishops — sakura crimson */
-.piece-white.px-sakura-blast { color:#fff; filter: drop-shadow(0 0 9px #e11d48) drop-shadow(0 0 18px #9f1239) drop-shadow(0 1px 0 #000) drop-shadow(0 -1px 0 #000) drop-shadow(1px 0 0 #000) drop-shadow(-1px 0 0 #000); }
-.piece-black.px-sakura-blast { color:#111; filter: drop-shadow(0 0 9px #e11d48) drop-shadow(0 0 18px #9f1239) drop-shadow(0 1px 0 rgba(255,255,255,.9)) drop-shadow(0 -1px 0 rgba(255,255,255,.9)) drop-shadow(1px 0 0 rgba(255,255,255,.9)) drop-shadow(-1px 0 0 rgba(255,255,255,.9)); }
+.piece-white.px-sakura-blast { color: #fda4af; }
+.piece-black.px-sakura-blast { color: #881337; }
 
-/* Jeff Queen — nuclear green */
-.piece-white.px-nuclear { color:#fff; filter: drop-shadow(0 0 10px #84cc16) drop-shadow(0 0 20px #4d7c0f) drop-shadow(0 1px 0 #000) drop-shadow(0 -1px 0 #000) drop-shadow(1px 0 0 #000) drop-shadow(-1px 0 0 #000); }
-.piece-black.px-nuclear { color:#111; filter: drop-shadow(0 0 10px #84cc16) drop-shadow(0 0 20px #4d7c0f) drop-shadow(0 1px 0 rgba(255,255,255,.9)) drop-shadow(0 -1px 0 rgba(255,255,255,.9)) drop-shadow(1px 0 0 rgba(255,255,255,.9)) drop-shadow(-1px 0 0 rgba(255,255,255,.9)); }
+/* Jeff Queen — nuclear lime */
+.piece-white.px-nuclear     { color: #bef264; }
+.piece-black.px-nuclear     { color: #365314; }
 
-/* Australia Bishops — toxic poison green */
-.piece-white.px-poison { color:#fff; filter: drop-shadow(0 0 9px #22c55e) drop-shadow(0 0 18px #15803d) drop-shadow(0 1px 0 #000) drop-shadow(0 -1px 0 #000) drop-shadow(1px 0 0 #000) drop-shadow(-1px 0 0 #000); }
-.piece-black.px-poison { color:#111; filter: drop-shadow(0 0 9px #22c55e) drop-shadow(0 0 18px #15803d) drop-shadow(0 1px 0 rgba(255,255,255,.9)) drop-shadow(0 -1px 0 rgba(255,255,255,.9)) drop-shadow(1px 0 0 rgba(255,255,255,.9)) drop-shadow(-1px 0 0 rgba(255,255,255,.9)); }
+/* Australia Bishops — toxic green */
+.piece-white.px-poison      { color: #6ee7b7; }
+.piece-black.px-poison      { color: #064e3b; }
 
-/* India Knights — shielded blue */
-.piece-white.px-shielded { color:#fff; filter: drop-shadow(0 0 9px #60a5fa) drop-shadow(0 0 18px #1d4ed8) drop-shadow(0 1px 0 #000) drop-shadow(0 -1px 0 #000) drop-shadow(1px 0 0 #000) drop-shadow(-1px 0 0 #000); }
-.piece-black.px-shielded { color:#111; filter: drop-shadow(0 0 9px #60a5fa) drop-shadow(0 0 18px #1d4ed8) drop-shadow(0 1px 0 rgba(255,255,255,.9)) drop-shadow(0 -1px 0 rgba(255,255,255,.9)) drop-shadow(1px 0 0 rgba(255,255,255,.9)) drop-shadow(-1px 0 0 rgba(255,255,255,.9)); }
+/* India Knights — shield blue */
+.piece-white.px-shielded    { color: #93c5fd; }
+.piece-black.px-shielded    { color: #1e3a5f; }
 
-/* Ndongo Queens — dual royal magenta */
-.piece-white.px-ndongo-queen { color:#f9a8d4; filter: drop-shadow(0 0 10px #ec4899) drop-shadow(0 0 20px #be185d) drop-shadow(0 1px 0 #000) drop-shadow(0 -1px 0 #000) drop-shadow(1px 0 0 #000) drop-shadow(-1px 0 0 #000); }
-.piece-black.px-ndongo-queen { color:#831843; filter: drop-shadow(0 0 10px #ec4899) drop-shadow(0 0 20px #be185d) drop-shadow(0 1px 0 rgba(255,255,255,.9)) drop-shadow(0 -1px 0 rgba(255,255,255,.9)) drop-shadow(1px 0 0 rgba(255,255,255,.9)) drop-shadow(-1px 0 0 rgba(255,255,255,.9)); }
+/* Ndongo Queens — magenta */
+.piece-white.px-ndongo-queen { color: #f9a8d4; }
+.piece-black.px-ndongo-queen { color: #831843; }
 
-/* Mexico Wall Pawns — stone brown glow */
-.piece-white.px-wall { color:#fff; filter: drop-shadow(0 0 7px #a16207) drop-shadow(0 0 14px #78350f) drop-shadow(0 1px 0 #000) drop-shadow(0 -1px 0 #000) drop-shadow(1px 0 0 #000) drop-shadow(-1px 0 0 #000); }
-.piece-black.px-wall { color:#111; filter: drop-shadow(0 0 7px #a16207) drop-shadow(0 0 14px #78350f) drop-shadow(0 1px 0 rgba(255,255,255,.9)) drop-shadow(0 -1px 0 rgba(255,255,255,.9)) drop-shadow(1px 0 0 rgba(255,255,255,.9)) drop-shadow(-1px 0 0 rgba(255,255,255,.9)); }
+/* Mexico Wall Pawns — stone */
+.piece-white.px-wall        { color: #fde68a; }
+.piece-black.px-wall        { color: #451a03; }
