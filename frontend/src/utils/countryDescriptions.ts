@@ -28,6 +28,7 @@ export const COUNTRY_DESCRIPTIONS: Record<string, CountryDescription> = {
     name: 'France',
     emoji: '🇫🇷',
     rules: [
+      'The King is Napoléon — moves like a normal king AND like a knight (can jump over pieces in either mode)',
       'En passant never expires — after an opponent pawn advances 2 squares, you can capture it "in passing" on any future turn, not just immediately after',
       "France's queen is automatically removed from the board after France completes their 15th move",
     ],
