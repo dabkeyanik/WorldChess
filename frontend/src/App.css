@@ -92,7 +92,7 @@ body {
 /* Cartoon preview button — thin hollow gold outline */
 .ptb-cartoon span:first-child {
   color: transparent;
-  -webkit-text-stroke: 1.5px #ffd700;
+  -webkit-text-stroke: 1.5px #ff2233;
   filter: none;
 }
 
