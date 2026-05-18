@@ -34,17 +34,28 @@ const App: React.FC = () => {
 
   // Sync body background + grid pattern to the selected theme
   useEffect(() => {
-    const bg: Record<PieceTheme, [string, string]> = {
-      pixel:   ['#0d0f1a', 'linear-gradient(rgba(58,64,128,0.07) 1px,transparent 1px),linear-gradient(90deg,rgba(58,64,128,0.07) 1px,transparent 1px)'],
-      cartoon: ['#fff8f0', 'none'],
-      retro:   ['#020802', 'repeating-linear-gradient(0deg,transparent,transparent 3px,rgba(0,230,118,0.04) 3px,rgba(0,230,118,0.04) 4px)'],
-      classic: ['#ede9e4', 'none'],
-      '3d':    ['#120c05', 'none'],
+    const bg: Record<PieceTheme, [string, string, string]> = {
+      // [backgroundColor, backgroundImage, backgroundSize]
+      pixel:   ['#0d0f1a',
+                'linear-gradient(rgba(58,64,128,0.07) 1px,transparent 1px),linear-gradient(90deg,rgba(58,64,128,0.07) 1px,transparent 1px)',
+                '16px 16px'],
+      cartoon: ['#fff0f8',
+                'radial-gradient(circle, rgba(255,34,51,0.07) 1px, transparent 1px)',
+                '28px 28px'],
+      retro:   ['#000800',
+                'repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,200,80,0.06) 2px,rgba(0,200,80,0.06) 4px)',
+                'auto'],
+      classic: ['#f5efe6',
+                'none',
+                'auto'],
+      '3d':    ['#0e0903',
+                'repeating-linear-gradient(100deg,rgba(180,120,20,0.04) 0px,rgba(180,120,20,0.04) 1px,transparent 1px,transparent 14px)',
+                'auto'],
     };
-    const [color, image] = bg[pieceTheme] ?? bg.pixel;
+    const [color, image, size] = bg[pieceTheme] ?? bg.pixel;
     document.body.style.backgroundColor = color;
     document.body.style.backgroundImage = image;
-    document.body.style.backgroundSize  = '16px 16px';
+    document.body.style.backgroundSize  = size;
   }, [pieceTheme]);
 
   useEffect(() => {
