@@ -42,6 +42,86 @@ body {
   line-height: 1.4;
 }
 
+/* ── Piece theme selector ────────────────────────────────────────────────── */
+
+.piece-theme-bar {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin: 10px 0 2px;
+}
+
+.piece-theme-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 56px;
+  padding: 6px 4px;
+  background: #12142a;
+  border: 2px solid #3a4080;
+  box-shadow: 2px 2px 0 #0a0c18;
+  cursor: pointer;
+  transition: transform 0.06s, box-shadow 0.06s;
+}
+
+.piece-theme-btn:hover {
+  border-color: #5b6fff;
+  transform: translate(-1px,-1px);
+  box-shadow: 3px 3px 0 #0a0c18;
+}
+
+.piece-theme-btn.active {
+  background: #1a2a60;
+  border-color: #5b6fff;
+  box-shadow: 0 0 0 #0a0c18;
+  transform: translate(2px,2px);
+}
+
+.piece-theme-btn span:first-child {
+  font-size: 22px;
+  line-height: 1;
+  color: #e8eaff;
+  filter:
+    drop-shadow(0 2px 0 rgba(0,0,0,0.95))
+    drop-shadow(0 -2px 0 rgba(0,0,0,0.95))
+    drop-shadow(2px 0 0 rgba(0,0,0,0.95))
+    drop-shadow(-2px 0 0 rgba(0,0,0,0.95));
+}
+
+/* Cartoon preview button — warm cream + depth */
+.ptb-cartoon span:first-child {
+  color: #fff8e7;
+  filter:
+    drop-shadow(0 2px 0 #1a0500)
+    drop-shadow(0 -2px 0 #1a0500)
+    drop-shadow(2px 0 0 #1a0500)
+    drop-shadow(-2px 0 0 #1a0500)
+    drop-shadow(2px 2px 0 #c2410c);
+}
+
+/* Retro preview button — terminal green letter */
+.ptb-retro span:first-child {
+  font-family: 'VT323', monospace;
+  font-size: 26px;
+  color: #00e676;
+  filter:
+    drop-shadow(0 2px 0 #001a00)
+    drop-shadow(0 -2px 0 #001a00)
+    drop-shadow(2px 0 0 #001a00)
+    drop-shadow(-2px 0 0 #001a00);
+}
+
+.ptb-label {
+  font-family: 'VT323', monospace;
+  font-size: 12px;
+  letter-spacing: 1px;
+  color: #4d5278;
+  text-transform: uppercase;
+}
+
+.piece-theme-btn.active .ptb-label { color: #a8b4ff; }
+
 .app-header p {
   font-family: 'VT323', monospace;
   font-size: 18px;

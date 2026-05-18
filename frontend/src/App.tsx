@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import './App.css';
 import { GameSession } from './types/game';
 import { gameAPI } from './utils/api';
+import { getPieceSymbol, PieceTheme } from './utils/chess';
 import GameBoard from './components/GameBoard';
 import LobbyScreen from './components/LobbyScreen';
 
@@ -23,6 +24,13 @@ const App: React.FC = () => {
   const [isSpectator, setIsSpectator] = useState(false);
   const [error, setError] = useState<string>('');
   const [notification, setNotification] = useState<string>('');
+  const [pieceTheme, setPieceTheme] = useState<PieceTheme>(
+    () => (localStorage.getItem('wc_piece_theme') as PieceTheme) || 'pixel'
+  );
+  const handlePieceTheme = (t: PieceTheme) => {
+    setPieceTheme(t);
+    localStorage.setItem('wc_piece_theme', t);
+  };
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -212,7 +220,19 @@ const App: React.FC = () => {
     <div className="App">
       <header className="app-header">
         <h1>World Chess</h1>
-        <p>A chess variant with country-specific rules</p>
+        <div className="piece-theme-bar">
+          {(['pixel', 'cartoon', 'retro'] as PieceTheme[]).map(t => (
+            <button
+              key={t}
+              className={`piece-theme-btn${pieceTheme === t ? ' active' : ''} ptb-${t}`}
+              onClick={() => handlePieceTheme(t)}
+              title={t.charAt(0).toUpperCase() + t.slice(1)}
+            >
+              <span>{getPieceSymbol('king', 'white', t)}</span>
+              <span className="ptb-label">{t}</span>
+            </button>
+          ))}
+        </div>
       </header>
 
       {notification && <div className="notification-message">{notification}</div>}
@@ -239,6 +259,7 @@ const App: React.FC = () => {
           playerId={playerId}
           isSpectator={isSpectator}
           botColor={(session.bot_color as 'white' | 'black' | null) ?? null}
+          pieceTheme={pieceTheme}
           onRematch={handleRematch}
           onDeclineRematch={handleDeclineRematch}
           onSessionUpdate={setSession}
