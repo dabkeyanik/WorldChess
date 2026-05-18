@@ -43,6 +43,39 @@ class TestUSA:
         assert eng.board.get_piece(pos("a1")) is None
         assert eng.board.get_piece(pos("h1")) is None
 
+    def test_tanks_replace_knights(self):
+        """USA starts with tanks (rook-type) at b1 and g1 instead of knights."""
+        eng = engine(Country.USA, Country.UK)
+        b1 = eng.board.get_piece(pos("b1"))
+        g1 = eng.board.get_piece(pos("g1"))
+        assert b1 is not None and b1.type == PieceType.ROOK, "b1 should be a tank"
+        assert g1 is not None and g1.type == PieceType.ROOK, "g1 should be a tank"
+
+    def test_tank_moves_like_rook_up_to_5_squares(self):
+        """Tank slides up to 5 squares but not 6."""
+        eng = engine(Country.USA, Country.UK)
+        clear(eng.board, "b2")  # clear pawn blocking b1 tank
+        tank = eng.board.get_piece(pos("b1"))
+        moves = eng.white_rules.get_legal_moves(tank, eng.board)
+        dests = {m.to_pos.to_notation() for m in moves}
+        assert "b5" in dests, "Tank should reach b5 (4 squares)"
+        assert "b6" in dests, "Tank should reach b6 (5 squares)"
+        assert "b7" not in dests, "Tank must not reach b7 (6 squares)"
+
+    def test_tank_needs_two_attackers(self):
+        """A single attacker cannot capture a USA tank."""
+        eng = engine(Country.USA, Country.UK)
+        clear(eng.board, "b2")
+        apply(eng, "b1", "b4")   # move tank to b4
+        apply(eng, "a7", "a6")   # black filler
+
+        # Place a single black rook at b8 — one attacker, not enough
+        clear(eng.board, "b8")
+        place(eng.board, PieceType.ROOK, Color.BLACK, "b8")
+        apply(eng, "a2", "a3")   # white filler so it's black's turn
+        result = eng.make_move(make("b8", "b4"))
+        assert not result, "Single attacker should not capture the tank"
+
     def test_pawn_attack_in_place(self):
         """USA pawn captures diagonally without moving."""
         eng = engine(Country.USA, Country.UK)
