@@ -180,3 +180,392 @@ code {
   font-family: 'VT323', monospace;
   font-size: 1em;
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   GLOBAL THEME OVERRIDES
+   All selectors use .App[data-theme="X"] so they cascade into every component.
+   The pixel theme is the default — no overrides needed.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── CARTOON ─────────────────────────────────────────────────────────────── */
+
+.App[data-theme="cartoon"] { color: #1a1a1a; }
+
+.App[data-theme="cartoon"] .app-header {
+  background: #fff0e0;
+  border-bottom: 3px solid #000;
+  box-shadow: 0 3px 0 #000;
+}
+.App[data-theme="cartoon"] .app-header h1 {
+  color: #ff2233;
+  text-shadow: 3px 3px 0 rgba(0,0,0,0.12);
+}
+.App[data-theme="cartoon"] .piece-theme-btn {
+  background: #fff;
+  border-color: #000;
+  box-shadow: 2px 2px 0 #000;
+  color: #1a1a1a;
+}
+.App[data-theme="cartoon"] .piece-theme-btn.active { background: #ffe0e0; border-color: #ff2233; box-shadow: 0 0 0 #000; }
+.App[data-theme="cartoon"] .ptb-label { color: #888; }
+.App[data-theme="cartoon"] .piece-theme-btn.active .ptb-label { color: #ff2233; }
+
+/* Panels */
+.App[data-theme="cartoon"] .game-info,
+.App[data-theme="cartoon"] .info-panel,
+.App[data-theme="cartoon"] .lobby-section,
+.App[data-theme="cartoon"] .game-end-content {
+  background: #fff;
+  border: 3px solid #000;
+  box-shadow: 4px 4px 0 #000;
+  color: #1a1a1a;
+}
+.App[data-theme="cartoon"] .captured-bar {
+  background: #fff0e0;
+  border: 2px solid #000;
+  box-shadow: 2px 2px 0 #000;
+}
+
+/* Text */
+.App[data-theme="cartoon"] .game-status h2,
+.App[data-theme="cartoon"] .info-panel h3,
+.App[data-theme="cartoon"] .move-history-panel h3 { color: #ff2233; }
+.App[data-theme="cartoon"] .game-status p,
+.App[data-theme="cartoon"] .rules-card li,
+.App[data-theme="cartoon"] .how-to-play li { color: #333; }
+.App[data-theme="cartoon"] .rules-card strong,
+.App[data-theme="cartoon"] .move-num { color: #555; }
+.App[data-theme="cartoon"] .move-btn { color: #333; }
+.App[data-theme="cartoon"] .move-btn.active { background: #ffe0e0; color: #cc0000; }
+.App[data-theme="cartoon"] .move-btn:hover { background: #fff0e0; }
+.App[data-theme="cartoon"] .rules-card { background: #fff8f0; border-color: #ff2233; box-shadow: 2px 2px 0 #000; }
+.App[data-theme="cartoon"] .country-card { background: #fff8f0; border-color: #3355ff; box-shadow: 2px 2px 0 #000; }
+.App[data-theme="cartoon"] .country-card strong { color: #3355ff; }
+.App[data-theme="cartoon"] .country-card li { color: #333; }
+
+/* Status */
+.App[data-theme="cartoon"] .your-turn { background: #e0ffe0; color: #008800; border: 2px solid #008800; box-shadow: 2px 2px 0 #000; }
+.App[data-theme="cartoon"] .waiting   { background: #fffde0; color: #886600; border: 2px solid #886600; box-shadow: 2px 2px 0 #000; }
+.App[data-theme="cartoon"] .error     { background: #ffe0e0; color: #cc0000; border: 2px solid #cc0000; box-shadow: 2px 2px 0 #000; }
+.App[data-theme="cartoon"] .spectating-label { background: #f0f0f0; color: #666; border: 2px solid #ccc; }
+
+/* Clock */
+.App[data-theme="cartoon"] .clock { color: #aaa; font-family: inherit; font-size: 18px; }
+.App[data-theme="cartoon"] .clock.clock-active { color: #1a1a1a; text-shadow: none; }
+.App[data-theme="cartoon"] .clock.clock-low { color: #ff2233; }
+
+/* Buttons */
+.App[data-theme="cartoon"] .btn-primary  { background: #fff; color: #ff2233; border: 2px solid #ff2233; box-shadow: 3px 3px 0 #000; }
+.App[data-theme="cartoon"] .btn-secondary{ background: #fff; color: #3355ff; border: 2px solid #3355ff; box-shadow: 3px 3px 0 #000; }
+.App[data-theme="cartoon"] .btn-resign   { background: #fff; color: #cc0000; border: 2px solid #cc0000; box-shadow: 2px 2px 0 #000; }
+.App[data-theme="cartoon"] .btn-offer-draw { background: #fff; color: #3355ff; border: 2px solid #3355ff; box-shadow: 2px 2px 0 #000; }
+.App[data-theme="cartoon"] .play-again-btn { background: #fff; color: #ff2233; border: 2px solid #ff2233; box-shadow: 3px 3px 0 #000; }
+.App[data-theme="cartoon"] .rematch-btn { background: #fff; color: #008800; border-color: #008800; box-shadow: 3px 3px 0 #000; }
+.App[data-theme="cartoon"] .decline-btn { background: #fff; color: #cc0000; border-color: #cc0000; }
+.App[data-theme="cartoon"] .live-btn    { background: #ff2233; color: #fff; }
+.App[data-theme="cartoon"] .game-end-content h2 { color: #ff2233; text-shadow: none; font-size: 16px; }
+.App[data-theme="cartoon"] .winner-announcement { color: #ff2233; text-shadow: none; }
+.App[data-theme="cartoon"] .you-won { color: #008800; text-shadow: none; }
+.App[data-theme="cartoon"] .you-lost { color: #cc0000; text-shadow: none; }
+.App[data-theme="cartoon"] .lobby-section h2 { color: #ff2233; text-shadow: none; }
+.App[data-theme="cartoon"] .or-divider { color: #999; }
+.App[data-theme="cartoon"] .join-section input,
+.App[data-theme="cartoon"] .cs-btn,
+.App[data-theme="cartoon"] .difficulty-select {
+  background: #fff; border-color: #000; color: #1a1a1a;
+  box-shadow: 2px 2px 0 #000;
+}
+.App[data-theme="cartoon"] .cs-dropdown { background: #fff; border-color: #000; box-shadow: 3px 3px 0 #000; }
+.App[data-theme="cartoon"] .cs-option { color: #333; }
+.App[data-theme="cartoon"] .cs-option:hover { background: #fff0e0; color: #000; }
+.App[data-theme="cartoon"] .cs-option.cs-selected { background: #ffe0e0; color: #cc0000; }
+.App[data-theme="cartoon"] .session-info { background: #fff8f0; border-color: #ccc; box-shadow: none; }
+.App[data-theme="cartoon"] .session-info p { color: #555; }
+.App[data-theme="cartoon"] .session-info code { background: #ffe0e0; color: #cc0000; }
+.App[data-theme="cartoon"] .how-to-play { background: #fff8f0; border-color: #ccc; box-shadow: 2px 2px 0 #000; }
+.App[data-theme="cartoon"] .how-to-play-title { color: #888; }
+.App[data-theme="cartoon"] .how-to-play-tip { background: #fffde0; border-color: #886600; box-shadow: 2px 2px 0 #000; color: #886600; }
+.App[data-theme="cartoon"] .error-message { background: #ffe0e0; border-color: #cc0000; box-shadow: 2px 2px 0 #000; font-family: inherit; }
+.App[data-theme="cartoon"] .notification-message { background: #e0ffe0; border-color: #008800; box-shadow: 2px 2px 0 #000; font-family: inherit; }
+.App[data-theme="cartoon"] .gulag-instructions,
+.App[data-theme="cartoon"] .gulag-hint { color: #555; }
+.App[data-theme="cartoon"] .resign-confirm-modal h2 { color: #cc0000; text-shadow: none; }
+.App[data-theme="cartoon"] .resign-confirm-text { color: #555; }
+.App[data-theme="cartoon"] .viewing-banner { background: #fffde0; color: #886600; border-color: #886600; box-shadow: 2px 2px 0 #000; }
+
+/* ── RETRO (terminal green) ──────────────────────────────────────────────── */
+
+.App[data-theme="retro"] { color: #00e676; font-family: 'VT323', monospace; }
+
+.App[data-theme="retro"] .app-header { background: #010801; border-bottom: 2px solid #00e676; box-shadow: 0 2px 0 #004d20; }
+.App[data-theme="retro"] .app-header h1 { color: #00e676; text-shadow: 0 0 8px #00e676; }
+.App[data-theme="retro"] .piece-theme-btn { background: #010801; border-color: #006633; box-shadow: 2px 2px 0 #004d20; }
+.App[data-theme="retro"] .piece-theme-btn.active { background: #002810; border-color: #00e676; box-shadow: 0 0 0; }
+.App[data-theme="retro"] .ptb-label { color: #006633; font-family: 'VT323', monospace; }
+.App[data-theme="retro"] .piece-theme-btn.active .ptb-label { color: #00e676; }
+
+.App[data-theme="retro"] .game-info,
+.App[data-theme="retro"] .info-panel,
+.App[data-theme="retro"] .lobby-section,
+.App[data-theme="retro"] .game-end-content {
+  background: #010801;
+  border: 2px solid #00e676;
+  box-shadow: 3px 3px 0 #004d20;
+  color: #00e676;
+}
+.App[data-theme="retro"] .captured-bar { background: #010801; border: 2px solid #006633; box-shadow: 2px 2px 0 #004d20; }
+
+.App[data-theme="retro"] .game-status h2,
+.App[data-theme="retro"] .info-panel h3,
+.App[data-theme="retro"] .move-history-panel h3 { color: #00e676; }
+.App[data-theme="retro"] .game-status p { color: #006633; }
+.App[data-theme="retro"] .move-num { color: #004d20; }
+.App[data-theme="retro"] .move-btn { color: #006633; font-family: 'VT323', monospace; }
+.App[data-theme="retro"] .move-btn.active { background: #002810; color: #00e676; }
+.App[data-theme="retro"] .move-btn:hover { background: #001a0a; color: #00e676; }
+.App[data-theme="retro"] .rules-card { background: #010801; border-color: #006633; box-shadow: 2px 2px 0 #004d20; }
+.App[data-theme="retro"] .rules-card strong { color: #00e676; font-family: 'VT323', monospace; }
+.App[data-theme="retro"] .rules-card li { color: #006633; }
+.App[data-theme="retro"] .country-card { background: #010801; border-color: #006633; }
+.App[data-theme="retro"] .country-card strong { color: #00e676; font-family: 'VT323', monospace; }
+.App[data-theme="retro"] .country-card li { color: #006633; }
+
+.App[data-theme="retro"] .your-turn { background: #001a0a; color: #00e676; border-color: #00e676; box-shadow: 2px 2px 0 #004d20; }
+.App[data-theme="retro"] .waiting   { background: #010801; color: #009944; border-color: #009944; box-shadow: 2px 2px 0 #004d20; }
+.App[data-theme="retro"] .error     { background: #010801; color: #00e676; border-color: #006633; box-shadow: 2px 2px 0 #004d20; }
+.App[data-theme="retro"] .spectating-label { background: #010801; color: #006633; border-color: #004d20; }
+
+.App[data-theme="retro"] .clock { color: #004d20; font-family: 'Press Start 2P', monospace; font-size: 14px; }
+.App[data-theme="retro"] .clock.clock-active { color: #00e676; text-shadow: 0 0 6px #00e676; }
+.App[data-theme="retro"] .clock.clock-low { color: #00ff66; }
+
+.App[data-theme="retro"] .btn-primary   { background: #010801; color: #00e676; border: 2px solid #00e676; box-shadow: 3px 3px 0 #004d20; font-family: 'VT323', monospace; }
+.App[data-theme="retro"] .btn-secondary { background: #010801; color: #006633; border: 2px solid #006633; box-shadow: 3px 3px 0 #004d20; font-family: 'VT323', monospace; }
+.App[data-theme="retro"] .btn-resign    { background: #010801; color: #00e676; border-color: #00e676; box-shadow: 2px 2px 0 #004d20; font-family: 'VT323', monospace; }
+.App[data-theme="retro"] .btn-offer-draw{ background: #010801; color: #006633; border-color: #006633; font-family: 'VT323', monospace; }
+.App[data-theme="retro"] .play-again-btn{ background: #010801; color: #00e676; border: 2px solid #00e676; box-shadow: 3px 3px 0 #004d20; font-family: 'VT323', monospace; }
+.App[data-theme="retro"] .rematch-btn  { background: #010801; color: #00e676; border-color: #00e676; }
+.App[data-theme="retro"] .live-btn     { background: #00e676; color: #010801; font-family: 'VT323', monospace; }
+.App[data-theme="retro"] .game-end-content h2 { color: #00e676; text-shadow: 0 0 8px #00e676; }
+.App[data-theme="retro"] .winner-announcement { color: #00e676; text-shadow: 0 0 8px #00e676; }
+.App[data-theme="retro"] .you-won { color: #00ff88; text-shadow: 0 0 6px #00ff88; }
+.App[data-theme="retro"] .you-lost { color: #006633; text-shadow: none; }
+.App[data-theme="retro"] .lobby-section h2 { color: #00e676; text-shadow: 0 0 6px #00e676; }
+.App[data-theme="retro"] .or-divider,
+.App[data-theme="retro"] .waiting-text { color: #006633; }
+.App[data-theme="retro"] .join-section input,
+.App[data-theme="retro"] .cs-btn,
+.App[data-theme="retro"] .difficulty-select { background: #010801; border-color: #006633; color: #00e676; font-family: 'VT323', monospace; }
+.App[data-theme="retro"] .cs-dropdown { background: #010801; border-color: #006633; box-shadow: 3px 3px 0 #004d20; }
+.App[data-theme="retro"] .cs-option { color: #006633; font-family: 'VT323', monospace; }
+.App[data-theme="retro"] .cs-option:hover,.App[data-theme="retro"] .cs-option.cs-selected { background: #001a0a; color: #00e676; }
+.App[data-theme="retro"] .session-info { background: #010801; border-color: #006633; }
+.App[data-theme="retro"] .session-info p { color: #006633; }
+.App[data-theme="retro"] .session-info code { background: #001a0a; color: #00e676; }
+.App[data-theme="retro"] .how-to-play { background: #010801; border-color: #006633; box-shadow: 2px 2px 0 #004d20; }
+.App[data-theme="retro"] .how-to-play-title { color: #004d20; }
+.App[data-theme="retro"] .how-to-play li { color: #006633; }
+.App[data-theme="retro"] .how-to-play li strong { color: #00e676; }
+.App[data-theme="retro"] .how-to-play-tip { background: #001a0a; border-color: #006633; box-shadow: 2px 2px 0 #004d20; color: #009944; }
+.App[data-theme="retro"] .error-message { background: #010801; border-color: #006633; color: #00e676; font-family: 'VT323', monospace; }
+.App[data-theme="retro"] .notification-message { background: #010801; border-color: #00e676; color: #00e676; font-family: 'VT323', monospace; }
+.App[data-theme="retro"] .viewing-banner { background: #001a0a; color: #00e676; border-color: #006633; }
+.App[data-theme="retro"] .resign-confirm-modal h2 { color: #00e676; text-shadow: 0 0 6px #00e676; }
+.App[data-theme="retro"] .resign-confirm-text { color: #006633; }
+.App[data-theme="retro"] .pick-label,
+.App[data-theme="retro"] .opponent-ready,
+.App[data-theme="retro"] .ready-label { color: #00e676; }
+.App[data-theme="retro"] .pick-waiting,
+.App[data-theme="retro"] .color-badge { color: #006633; background: #010801; border-color: #004d20; }
+.App[data-theme="retro"] .random-chosen { background: #001a0a; border-color: #006633; color: #009944; }
+.App[data-theme="retro"] .random-toggle-btn { background: #010801; color: #006633; border-color: #004d20; }
+.App[data-theme="retro"] .opponent-status { background: #010801; border-color: #006633; }
+
+/* ── CLASSIC ─────────────────────────────────────────────────────────────── */
+
+.App[data-theme="classic"] { color: #2a2520; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+
+.App[data-theme="classic"] .app-header { background: #fff; border-bottom: 1px solid #ccc; box-shadow: 0 1px 4px rgba(0,0,0,0.1); }
+.App[data-theme="classic"] .app-header h1 { font-family: Georgia, serif; color: #2a2520; text-shadow: none; font-size: 22px; }
+.App[data-theme="classic"] .piece-theme-btn { background: #fff; border: 1px solid #ccc; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+.App[data-theme="classic"] .piece-theme-btn:hover { border-color: #8b6914; }
+.App[data-theme="classic"] .piece-theme-btn.active { background: #fdf5e0; border-color: #8b6914; box-shadow: none; transform: none; }
+.App[data-theme="classic"] .ptb-label { color: #888; font-family: inherit; letter-spacing: 0; }
+
+.App[data-theme="classic"] .game-info,
+.App[data-theme="classic"] .info-panel,
+.App[data-theme="classic"] .lobby-section,
+.App[data-theme="classic"] .game-end-content {
+  background: #fff;
+  border: 1px solid #d0ccc8;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+  color: #2a2520;
+}
+.App[data-theme="classic"] .captured-bar { background: #f5f0eb; border: 1px solid #d0ccc8; box-shadow: none; }
+.App[data-theme="classic"] .board { border-color: #8b6914; box-shadow: 0 4px 16px rgba(0,0,0,0.25); }
+
+.App[data-theme="classic"] .game-status h2,
+.App[data-theme="classic"] .info-panel h3,
+.App[data-theme="classic"] .move-history-panel h3 { color: #8b6914; font-family: Georgia, serif; font-size: 13px; letter-spacing: 1px; }
+.App[data-theme="classic"] .game-status p { color: #555; font-family: inherit; }
+.App[data-theme="classic"] .move-num { color: #aaa; font-family: inherit; }
+.App[data-theme="classic"] .move-btn { color: #444; font-family: monospace; font-size: 13px; letter-spacing: 0; }
+.App[data-theme="classic"] .move-btn.active { background: #fdf5e0; color: #8b6914; }
+.App[data-theme="classic"] .move-btn:hover { background: #f5f0eb; }
+.App[data-theme="classic"] .move-history-panel { border-top-color: #e0dcd8; }
+.App[data-theme="classic"] .rules-card { background: #fdf8f0; border-left-color: #8b6914; box-shadow: none; }
+.App[data-theme="classic"] .rules-card strong { color: #2a2520; font-family: Georgia, serif; font-size: 12px; }
+.App[data-theme="classic"] .rules-card li { color: #555; }
+.App[data-theme="classic"] .country-card { background: #fdf8f0; border-left-color: #8b6914; }
+.App[data-theme="classic"] .country-card strong { color: #2a2520; font-family: Georgia, serif; }
+.App[data-theme="classic"] .country-card li { color: #555; }
+
+.App[data-theme="classic"] .your-turn { background: #f0faf0; color: #1a6b1a; border: 1px solid #88cc88; box-shadow: none; font-family: inherit; }
+.App[data-theme="classic"] .waiting   { background: #faf8f0; color: #8b6914; border: 1px solid #d4aa55; box-shadow: none; font-family: inherit; }
+.App[data-theme="classic"] .error     { background: #fff0f0; color: #c00; border: 1px solid #e88; box-shadow: none; font-family: inherit; }
+.App[data-theme="classic"] .spectating-label { background: #f5f0eb; color: #888; border: 1px solid #ccc; font-family: inherit; }
+
+.App[data-theme="classic"] .clock { color: #bbb; font-family: 'Courier New', monospace; font-size: 16px; letter-spacing: 1px; }
+.App[data-theme="classic"] .clock.clock-active { color: #2a2520; text-shadow: none; }
+.App[data-theme="classic"] .clock.clock-low { color: #c00; animation: pulse 1s ease-in-out infinite; }
+
+.App[data-theme="classic"] .btn { font-family: inherit; letter-spacing: 0; font-size: 14px; }
+.App[data-theme="classic"] .btn-primary  { background: #8b6914; color: #fff; border: 1px solid #6b5010; box-shadow: 0 1px 3px rgba(0,0,0,0.2); }
+.App[data-theme="classic"] .btn-primary:hover:not(:disabled) { background: #6b5010; transform: none; box-shadow: 0 1px 3px rgba(0,0,0,0.2); }
+.App[data-theme="classic"] .btn-secondary { background: #f5f0eb; color: #555; border: 1px solid #ccc; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+.App[data-theme="classic"] .btn-secondary:hover:not(:disabled) { background: #ebe5de; transform: none; }
+.App[data-theme="classic"] .btn-resign    { background: #fff0f0; color: #c00; border: 1px solid #e88; box-shadow: 0 1px 3px rgba(0,0,0,0.1); font-family: inherit; }
+.App[data-theme="classic"] .btn-offer-draw{ background: #f5f0eb; color: #555; border: 1px solid #ccc; font-family: inherit; }
+.App[data-theme="classic"] .play-again-btn{ background: #8b6914; color: #fff; border: 1px solid #6b5010; box-shadow: 0 1px 3px rgba(0,0,0,0.2); font-family: inherit; font-size: 14px; }
+.App[data-theme="classic"] .play-again-btn:hover { transform: none; background: #6b5010; }
+.App[data-theme="classic"] .rematch-btn  { background: #1a6b1a; border-color: #155015; }
+.App[data-theme="classic"] .decline-btn  { background: #b00; border-color: #800; }
+.App[data-theme="classic"] .live-btn     { background: #8b6914; color: #fff; font-family: inherit; }
+.App[data-theme="classic"] .game-end-content h2 { font-family: Georgia, serif; color: #2a2520; text-shadow: none; font-size: 22px; }
+.App[data-theme="classic"] .winner-announcement { color: #8b6914; text-shadow: none; font-family: Georgia, serif; font-size: 28px; }
+.App[data-theme="classic"] .you-won { color: #1a6b1a; text-shadow: none; font-size: 16px; }
+.App[data-theme="classic"] .you-lost { color: #b00; text-shadow: none; font-size: 16px; }
+.App[data-theme="classic"] .lobby-section h2 { font-family: Georgia, serif; color: #2a2520; text-shadow: none; font-size: 20px; }
+.App[data-theme="classic"] .or-divider { font-family: inherit; color: #bbb; letter-spacing: 0; }
+.App[data-theme="classic"] .join-section input { font-family: inherit; background: #fff; border: 1px solid #ccc; color: #2a2520; box-shadow: inset 0 1px 3px rgba(0,0,0,0.08); }
+.App[data-theme="classic"] .cs-btn { font-family: inherit; background: #fff; border: 1px solid #ccc; color: #2a2520; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+.App[data-theme="classic"] .cs-name { font-family: inherit; font-size: 14px; letter-spacing: 0; }
+.App[data-theme="classic"] .cs-dropdown { background: #fff; border: 1px solid #ccc; box-shadow: 0 4px 12px rgba(0,0,0,0.12); }
+.App[data-theme="classic"] .cs-option { color: #555; font-family: inherit; font-size: 14px; }
+.App[data-theme="classic"] .cs-option:hover { background: #fdf8f0; color: #2a2520; }
+.App[data-theme="classic"] .cs-option.cs-selected { background: #fdf5e0; color: #8b6914; }
+.App[data-theme="classic"] .session-info { background: #f9f6f2; border: 1px solid #d0ccc8; box-shadow: none; }
+.App[data-theme="classic"] .session-info p { color: #888; font-family: inherit; }
+.App[data-theme="classic"] .session-info code { background: #fdf5e0; color: #8b6914; font-family: monospace; }
+.App[data-theme="classic"] .how-to-play { background: #fdf8f0; border: 1px solid #d0ccc8; box-shadow: none; }
+.App[data-theme="classic"] .how-to-play-title { font-family: inherit; color: #aaa; }
+.App[data-theme="classic"] .how-to-play li { font-family: inherit; color: #555; }
+.App[data-theme="classic"] .how-to-play-tip { background: #fdf8f0; border: 1px solid #d4aa55; box-shadow: none; color: #8b6914; font-family: inherit; font-size: 13px; }
+.App[data-theme="classic"] .error-message { background: #fff0f0; color: #c00; border: 1px solid #e88; box-shadow: none; font-family: inherit; }
+.App[data-theme="classic"] .notification-message { background: #f0faf0; color: #1a6b1a; border: 1px solid #88cc88; box-shadow: none; font-family: inherit; }
+.App[data-theme="classic"] .viewing-banner { background: #faf8f0; color: #8b6914; border: 1px solid #d4aa55; box-shadow: none; font-family: inherit; }
+.App[data-theme="classic"] .resign-confirm-modal h2 { color: #b00; font-family: Georgia, serif; text-shadow: none; font-size: 18px; }
+.App[data-theme="classic"] .resign-confirm-text { color: #555; font-family: inherit; font-size: 15px; }
+.App[data-theme="classic"] .pick-label { font-family: inherit; letter-spacing: 0; color: #2a2520; }
+.App[data-theme="classic"] .color-badge { font-family: inherit; background: #f5f0eb; color: #888; border-color: #ccc; }
+.App[data-theme="classic"] .opponent-ready { font-family: inherit; color: #1a6b1a; }
+.App[data-theme="classic"] .pick-waiting { font-family: inherit; color: #aaa; }
+.App[data-theme="classic"] .random-chosen { background: #faf8f0; border-color: #d4aa55; color: #8b6914; }
+.App[data-theme="classic"] .opponent-status { background: #f9f6f2; border-color: #d0ccc8; }
+.App[data-theme="classic"] .ready-label { font-family: inherit; color: #1a6b1a; }
+.App[data-theme="classic"] .random-toggle-btn { background: #f5f0eb; color: #8b6914; border-color: #d4aa55; font-family: inherit; font-size: 13px; }
+.App[data-theme="classic"] .country-pick-section { border-top-color: #d0ccc8; }
+.App[data-theme="classic"] .difficulty-select { font-family: inherit; background: #fff; border: 1px solid #ccc; color: #2a2520; }
+
+/* ── 3D (dark wood / gold) ───────────────────────────────────────────────── */
+
+.App[data-theme="3d"] { color: #e8d098; }
+
+.App[data-theme="3d"] .app-header { background: #0e0903; border-bottom: 2px solid #c8900a; box-shadow: 0 3px 0 #0a0600; }
+.App[data-theme="3d"] .app-header h1 { color: #c8900a; text-shadow: 2px 2px 0 #0a0600; }
+.App[data-theme="3d"] .piece-theme-btn { background: #1a1005; border-color: #5a3a08; box-shadow: 2px 2px 0 #0a0600; }
+.App[data-theme="3d"] .piece-theme-btn.active { background: #2a1a08; border-color: #c8900a; box-shadow: 0 0 0; }
+.App[data-theme="3d"] .ptb-label { color: #5a3a08; }
+.App[data-theme="3d"] .piece-theme-btn.active .ptb-label { color: #c8900a; }
+
+.App[data-theme="3d"] .game-info,
+.App[data-theme="3d"] .info-panel,
+.App[data-theme="3d"] .lobby-section,
+.App[data-theme="3d"] .game-end-content {
+  background: #1a1005;
+  border: 2px solid #c8900a;
+  box-shadow: 4px 4px 0 #0a0600;
+  color: #e8d098;
+}
+.App[data-theme="3d"] .captured-bar { background: #0e0903; border: 2px solid #5a3a08; box-shadow: 2px 2px 0 #0a0600; }
+.App[data-theme="3d"] .board { border-color: #c8900a; box-shadow: 6px 6px 0 #0a0600, 0 0 20px rgba(200,144,10,0.2); }
+
+.App[data-theme="3d"] .game-status h2,
+.App[data-theme="3d"] .info-panel h3,
+.App[data-theme="3d"] .move-history-panel h3 { color: #c8900a; }
+.App[data-theme="3d"] .game-status p { color: #806030; }
+.App[data-theme="3d"] .move-num { color: #3a2808; }
+.App[data-theme="3d"] .move-btn { color: #806030; }
+.App[data-theme="3d"] .move-btn.active { background: #2a1a08; color: #c8900a; }
+.App[data-theme="3d"] .move-btn:hover { background: #1e1408; color: #e8d098; }
+.App[data-theme="3d"] .move-history-panel { border-top-color: #3a2808; }
+.App[data-theme="3d"] .rules-card { background: #0e0903; border-color: #5a3a08; box-shadow: 2px 2px 0 #0a0600; }
+.App[data-theme="3d"] .rules-card strong { color: #c8900a; }
+.App[data-theme="3d"] .rules-card li { color: #806030; }
+.App[data-theme="3d"] .country-card { background: #0e0903; border-color: #5a3a08; }
+.App[data-theme="3d"] .country-card strong { color: #c8900a; }
+.App[data-theme="3d"] .country-card li { color: #806030; }
+
+.App[data-theme="3d"] .your-turn { background: #0e1a05; color: #a8c848; border-color: #607820; box-shadow: 2px 2px 0 #0a0600; }
+.App[data-theme="3d"] .waiting   { background: #1a1005; color: #c8900a; border-color: #8a5808; box-shadow: 2px 2px 0 #0a0600; }
+.App[data-theme="3d"] .error     { background: #1a0505; color: #e87040; border-color: #8a3018; box-shadow: 2px 2px 0 #0a0600; }
+.App[data-theme="3d"] .spectating-label { background: #0e0903; color: #5a3a08; border-color: #3a2808; }
+
+.App[data-theme="3d"] .clock { color: #3a2808; }
+.App[data-theme="3d"] .clock.clock-active { color: #e8d098; text-shadow: 0 0 8px rgba(200,144,10,0.4); }
+.App[data-theme="3d"] .clock.clock-low { color: #e87040; }
+
+.App[data-theme="3d"] .btn-primary   { background: #1a1005; color: #c8900a; border: 2px solid #c8900a; box-shadow: 3px 3px 0 #0a0600; }
+.App[data-theme="3d"] .btn-secondary { background: #1a1005; color: #806030; border: 2px solid #5a3a08; box-shadow: 3px 3px 0 #0a0600; }
+.App[data-theme="3d"] .btn-resign    { background: #1a0505; color: #e87040; border-color: #8a3018; box-shadow: 2px 2px 0 #0a0600; }
+.App[data-theme="3d"] .btn-offer-draw{ background: #1a1005; color: #806030; border-color: #5a3a08; }
+.App[data-theme="3d"] .play-again-btn{ background: #1a1005; color: #c8900a; border: 2px solid #c8900a; box-shadow: 3px 3px 0 #0a0600; }
+.App[data-theme="3d"] .rematch-btn  { background: #0e1a05; color: #a8c848; border-color: #607820; }
+.App[data-theme="3d"] .decline-btn  { background: #1a0505; color: #e87040; border-color: #8a3018; }
+.App[data-theme="3d"] .live-btn     { background: #c8900a; color: #0e0903; }
+.App[data-theme="3d"] .game-end-content h2 { color: #c8900a; text-shadow: 2px 2px 0 #0a0600; }
+.App[data-theme="3d"] .winner-announcement { color: #c8900a; text-shadow: 2px 2px 0 #0a0600; }
+.App[data-theme="3d"] .you-won { color: #a8c848; text-shadow: none; }
+.App[data-theme="3d"] .you-lost { color: #e87040; text-shadow: none; }
+.App[data-theme="3d"] .lobby-section h2 { color: #c8900a; text-shadow: 2px 2px 0 #0a0600; }
+.App[data-theme="3d"] .or-divider { color: #3a2808; }
+.App[data-theme="3d"] .join-section input { background: #0e0903; border-color: #5a3a08; color: #e8d098; }
+.App[data-theme="3d"] .cs-btn { background: #0e0903; border-color: #5a3a08; box-shadow: 2px 2px 0 #0a0600; color: #e8d098; }
+.App[data-theme="3d"] .cs-name { color: #e8d098; }
+.App[data-theme="3d"] .cs-dropdown { background: #1a1005; border-color: #5a3a08; box-shadow: 3px 3px 0 #0a0600; }
+.App[data-theme="3d"] .cs-option { color: #806030; }
+.App[data-theme="3d"] .cs-option:hover { background: #2a1a08; color: #e8d098; }
+.App[data-theme="3d"] .cs-option.cs-selected { background: #251508; color: #c8900a; }
+.App[data-theme="3d"] .session-info { background: #0e0903; border-color: #5a3a08; }
+.App[data-theme="3d"] .session-info p { color: #5a3a08; }
+.App[data-theme="3d"] .session-info code { background: #1a1005; color: #c8900a; }
+.App[data-theme="3d"] .how-to-play { background: #0e0903; border-color: #5a3a08; box-shadow: 2px 2px 0 #0a0600; }
+.App[data-theme="3d"] .how-to-play-title { color: #3a2808; }
+.App[data-theme="3d"] .how-to-play li { color: #806030; }
+.App[data-theme="3d"] .how-to-play li strong { color: #c8900a; }
+.App[data-theme="3d"] .how-to-play-tip { background: #0e0903; border-color: #8a5808; box-shadow: 2px 2px 0 #0a0600; color: #c8900a; }
+.App[data-theme="3d"] .error-message { background: #1a0505; border-color: #8a3018; color: #e87040; }
+.App[data-theme="3d"] .notification-message { background: #0e1a05; border-color: #607820; color: #a8c848; }
+.App[data-theme="3d"] .viewing-banner { background: #1a1005; color: #c8900a; border-color: #8a5808; }
+.App[data-theme="3d"] .resign-confirm-modal h2 { color: #e87040; text-shadow: none; }
+.App[data-theme="3d"] .resign-confirm-text { color: #806030; }
+.App[data-theme="3d"] .pick-label { color: #e8d098; }
+.App[data-theme="3d"] .color-badge { background: #0e0903; color: #5a3a08; border-color: #3a2808; }
+.App[data-theme="3d"] .opponent-ready { color: #a8c848; }
+.App[data-theme="3d"] .pick-waiting { color: #3a2808; }
+.App[data-theme="3d"] .random-chosen { background: #1a1005; border-color: #8a5808; color: #c8900a; }
+.App[data-theme="3d"] .opponent-status { background: #0e0903; border-color: #5a3a08; }
+.App[data-theme="3d"] .ready-label { color: #a8c848; }
+.App[data-theme="3d"] .random-toggle-btn { background: #0e0903; color: #5a3a08; border-color: #3a2808; }
+.App[data-theme="3d"] .country-pick-section { border-top-color: #3a2808; }
+.App[data-theme="3d"] .difficulty-select { background: #0e0903; border-color: #5a3a08; color: #e8d098; }
