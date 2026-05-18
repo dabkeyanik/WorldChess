@@ -122,6 +122,13 @@ export const COUNTRY_DESCRIPTIONS: Record<string, CountryDescription> = {
       'Mexican pawns on the 4th rank form a wall — opponent pieces cannot jump over any file where one of your pawns stands on rank 4',
     ],
   },
+  NORMAL: {
+    name: 'Normal',
+    emoji: '♟',
+    rules: [
+      'Standard chess pieces and movement — no special rules',
+    ],
+  },
   COLOMBIA: {
     name: 'Colombia',
     emoji: '🇨🇴',
