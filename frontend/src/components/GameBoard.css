@@ -835,31 +835,32 @@
 /* ── CARTOON theme ───────────────────────────────────────────────────────── */
 /*
  * CARTOON — hollow outline pieces.
- * color: transparent makes the fill invisible; drop-shadow still renders
- * around the piece's alpha mask, giving a clean outlined silhouette.
- * White pieces: gold outline inside a black border.
- * Black pieces: cyan outline inside a black border.
- * Special piece badges (💥 🛡 ☠ etc.) still identify abilities.
+ *
+ * color: transparent + -webkit-text-stroke draws the glyph as an outline with
+ * no fill. filter: drop-shadow then sees the stroked pixels and adds the thick
+ * black outer border. Result: see-through interior, coloured inner ring, black
+ * outer border — classic cartoon hollow look.
+ *
+ * White pieces: gold inner stroke, black outer shadow.
+ * Black pieces: cyan inner stroke, black outer shadow.
  */
 
 [data-piece-theme="cartoon"] .piece-white,
 [data-piece-theme="cartoon"] .piece-white[class*="px-"] {
   color: transparent;
+  -webkit-text-stroke: 3px #ffd700;
   filter:
-    drop-shadow( 0  4px 0 #ffd700) drop-shadow( 0 -4px 0 #ffd700)
-    drop-shadow( 4px  0  0 #ffd700) drop-shadow(-4px  0  0 #ffd700)
-    drop-shadow( 0  6px 0 #000) drop-shadow( 0 -6px 0 #000)
-    drop-shadow( 6px  0  0 #000) drop-shadow(-6px  0  0 #000);
+    drop-shadow( 0  5px 0 #000) drop-shadow( 0 -5px 0 #000)
+    drop-shadow( 5px  0  0 #000) drop-shadow(-5px  0  0 #000);
 }
 
 [data-piece-theme="cartoon"] .piece-black,
 [data-piece-theme="cartoon"] .piece-black[class*="px-"] {
   color: transparent;
+  -webkit-text-stroke: 3px #00c8ff;
   filter:
-    drop-shadow( 0  4px 0 #00c8ff) drop-shadow( 0 -4px 0 #00c8ff)
-    drop-shadow( 4px  0  0 #00c8ff) drop-shadow(-4px  0  0 #00c8ff)
-    drop-shadow( 0  6px 0 #000) drop-shadow( 0 -6px 0 #000)
-    drop-shadow( 6px  0  0 #000) drop-shadow(-6px  0  0 #000);
+    drop-shadow( 0  5px 0 #000) drop-shadow( 0 -5px 0 #000)
+    drop-shadow( 5px  0  0 #000) drop-shadow(-5px  0  0 #000);
 }
 
 /* ── RETRO / BIT-ART theme ───────────────────────────────────────────────── */
