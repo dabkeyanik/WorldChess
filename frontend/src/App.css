@@ -89,27 +89,28 @@ body {
     drop-shadow(-2px 0 0 rgba(0,0,0,0.95));
 }
 
-/* Cartoon preview button — warm cream + depth */
+/* Cartoon preview button — gold + double-border cell shading */
 .ptb-cartoon span:first-child {
-  color: #fff8e7;
+  color: #ffd700;
   filter:
-    drop-shadow(0 2px 0 #1a0500)
-    drop-shadow(0 -2px 0 #1a0500)
-    drop-shadow(2px 0 0 #1a0500)
-    drop-shadow(-2px 0 0 #1a0500)
-    drop-shadow(2px 2px 0 #c2410c);
+    drop-shadow(0 3px 0 #000) drop-shadow(0 -3px 0 #000)
+    drop-shadow(3px 0 0 #000) drop-shadow(-3px 0 0 #000)
+    drop-shadow(0 2px 0 #fff) drop-shadow(0 -2px 0 #fff)
+    drop-shadow(2px 0 0 #fff) drop-shadow(-2px 0 0 #fff)
+    drop-shadow(3px 4px 0 #7a5800);
 }
 
-/* Retro preview button — terminal green letter */
+/* Retro preview button — Press Start 2P NES amber */
 .ptb-retro span:first-child {
-  font-family: 'VT323', monospace;
-  font-size: 26px;
-  color: #00e676;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 14px;
+  color: #f8a000;
   filter:
-    drop-shadow(0 2px 0 #001a00)
-    drop-shadow(0 -2px 0 #001a00)
-    drop-shadow(2px 0 0 #001a00)
-    drop-shadow(-2px 0 0 #001a00);
+    drop-shadow(-1px -1px 0 #fce8a0)
+    drop-shadow(0 2px 0 #382800)
+    drop-shadow(0 -2px 0 #382800)
+    drop-shadow(2px 0 0 #382800)
+    drop-shadow(-2px 0 0 #382800);
 }
 
 .ptb-label {
