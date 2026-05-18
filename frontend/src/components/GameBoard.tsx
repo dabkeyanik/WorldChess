@@ -570,7 +570,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
               🔍 Review Game
             </button>
             <button
-              onClick={() => { window.location.href = window.location.origin; }}
+              onClick={onGoHome}
               className="play-again-btn"
               style={{ marginTop: '8px' }}
             >
