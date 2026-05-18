@@ -45,7 +45,7 @@ const App: React.FC = () => {
       retro:   ['#000800',
                 'repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,200,80,0.06) 2px,rgba(0,200,80,0.06) 4px)',
                 'auto'],
-      classic: ['#f5efe6',
+      classic: ['#f2f2f2',
                 'none',
                 'auto'],
       '3d':    ['#0e0903',
