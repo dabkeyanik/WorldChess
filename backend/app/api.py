@@ -133,8 +133,15 @@ def join_session(session_id: str, body: JoinRequest):
     return {"session_id": session_id, "player_color": "spectator"}
 
 
+_DIFFICULTY_DEPTH = {"easy": 1, "medium": 3, "hard": 4}
+
+
+class JoinBotRequest(BaseModel):
+    difficulty: str = "medium"
+
+
 @router.post("/session/{session_id}/join-bot")
-def join_bot(session_id: str):
+def join_bot(session_id: str, body: JoinBotRequest = JoinBotRequest()):
     session = session_manager.get_session(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -146,6 +153,7 @@ def join_bot(session_id: str):
     else:
         session.white_player_id = BOT_PLAYER_ID
         session.bot_color = "white"
+    session.bot_depth = _DIFFICULTY_DEPTH.get(body.difficulty, 3)
     session.touch()
     session_manager.save()
     notify_session(session_id)
@@ -503,7 +511,7 @@ async def bot_move(session_id: str, body: BotMoveRequest):
     session.engine.turn_start = time.time()
 
     try:
-        result = await _bot.pick_move(session.engine, bot_color)
+        result = await _bot.pick_move(session.engine, bot_color, depth=getattr(session, 'bot_depth', 3))
     except RuntimeError as e:
         raise HTTPException(status_code=503, detail=str(e))
 

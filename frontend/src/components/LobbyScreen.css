@@ -53,6 +53,28 @@
 
 .btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
+.bot-game-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+}
+
+.bot-game-row .btn { flex: 1; }
+
+.difficulty-select {
+  background: #252840;
+  color: #8b90b8;
+  border: 1px solid #353860;
+  border-radius: 6px;
+  padding: 10px 8px;
+  font-size: 14px;
+  cursor: pointer;
+  outline: none;
+}
+
+.difficulty-select:focus { border-color: #4a51a0; }
+
 .or-divider {
   text-align: center;
   margin: 16px 0;
