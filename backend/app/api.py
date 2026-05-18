@@ -133,7 +133,7 @@ def join_session(session_id: str, body: JoinRequest):
     return {"session_id": session_id, "player_color": "spectator"}
 
 
-_DIFFICULTY_DEPTH = {"easy": 1, "medium": 3, "hard": 4}
+_DIFFICULTY_DEPTH = {"easy": 2, "medium": 3, "hard": 4}
 
 
 class JoinBotRequest(BaseModel):
