@@ -30,6 +30,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   // null = live, number = index into gameState.move_history being reviewed
   const [viewingIndex, setViewingIndex] = useState<number | null>(null);
   const [bossBannerMsg, setBossBannerMsg] = useState<string | null>(null);
+  const [resignConfirming, setResignConfirming] = useState(false);
   const [whiteClock, setWhiteClock] = useState<number>(session.game_state?.white_time ?? 900);
   const [blackClock, setBlackClock] = useState<number>(session.game_state?.black_time ?? 900);
   const [botThinking, setBotThinking] = useState(false);
@@ -336,8 +337,14 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     }
   };
 
-  const handleResign = async () => {
-    if (!playerColor || !window.confirm('Are you sure you want to resign?')) return;
+  const handleResign = () => {
+    if (!playerColor) return;
+    setResignConfirming(true);
+  };
+
+  const confirmResign = async () => {
+    setResignConfirming(false);
+    if (!playerColor) return;
     try {
       const newGameState = await gameAPI.resign(session.session_id, playerColor);
       setGameState(newGameState);
@@ -462,6 +469,22 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
 
   return (
     <div className="game-container">
+      {resignConfirming && (
+        <div className="game-end-modal">
+          <div className="game-end-content resign-confirm-modal">
+            <h2>RESIGN?</h2>
+            <p className="resign-confirm-text">Are you sure you want to give up?</p>
+            <div className="resign-confirm-btns">
+              <button className="play-again-btn decline-btn" onClick={confirmResign}>
+                🏳 Yes, resign
+              </button>
+              <button className="play-again-btn" onClick={() => setResignConfirming(false)}>
+                ✖ Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {promotionPending && (
         <div className="game-end-modal">
           <div className="game-end-content">

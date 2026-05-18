@@ -643,6 +643,35 @@
   color: #00e44c; margin-bottom: 8px;
 }
 
+/* ── Resign confirmation modal ───────────────────────────────────────────── */
+
+.resign-confirm-modal {
+  max-width: 320px;
+  padding: 28px 32px;
+}
+
+.resign-confirm-modal h2 {
+  font-family: 'Press Start 2P', monospace;
+  font-size: 16px;
+  color: #ff3366;
+  text-shadow: 3px 3px 0 #7a0028;
+  margin-bottom: 12px;
+}
+
+.resign-confirm-text {
+  font-family: 'VT323', monospace;
+  font-size: 18px;
+  letter-spacing: 1px;
+  color: #8890c8;
+  margin-bottom: 20px;
+}
+
+.resign-confirm-btns {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+}
+
 /* ── Boss captured banner ────────────────────────────────────────────────── */
 
 .boss-captured-banner {
