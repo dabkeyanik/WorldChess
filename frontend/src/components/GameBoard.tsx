@@ -676,8 +676,8 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
               <span key={i} className={`cap-piece piece-${p.color}`}>{getPieceSymbol(p.type, p.color)}</span>
             ))}
           </div>
-          <div className={`clock${topActive ? ' clock-active' : ''}${topClock < 60 ? ' clock-low' : ''}`}>
-            {formatTime(topClock)}
+          <div className={`clock${topActive ? ' clock-active' : ''}${topClock < 60 && botColor !== (isFlipped ? 'white' : 'black') ? ' clock-low' : ''}`}>
+            {botColor === (isFlipped ? 'white' : 'black') ? '∞' : formatTime(topClock)}
           </div>
         </div>
         <div className={`board ${isFlipped ? 'flipped' : ''}`}>{squares}</div>
@@ -687,8 +687,8 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
               <span key={i} className={`cap-piece piece-${p.color}`}>{getPieceSymbol(p.type, p.color)}</span>
             ))}
           </div>
-          <div className={`clock${bottomActive ? ' clock-active' : ''}${bottomClock < 60 ? ' clock-low' : ''}`}>
-            {formatTime(bottomClock)}
+          <div className={`clock${bottomActive ? ' clock-active' : ''}${bottomClock < 60 && botColor !== (isFlipped ? 'black' : 'white') ? ' clock-low' : ''}`}>
+            {botColor === (isFlipped ? 'black' : 'white') ? '∞' : formatTime(bottomClock)}
           </div>
         </div>
       </div>

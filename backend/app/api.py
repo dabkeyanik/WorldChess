@@ -3,6 +3,7 @@ API routes for the World Chess backend
 """
 
 import random as _random
+import time
 
 import asyncio, json
 from fastapi import APIRouter, HTTPException, Request
@@ -493,6 +494,13 @@ async def bot_move(session_id: str, body: BotMoveRequest):
                  if p.type == PieceType.PAWN]
         if pawns:
             rules.set_cartel_boss(_random.choice(pawns))
+
+    # Bot has no time limit — reset its clock so it can never time out
+    if bot_color == Color.WHITE:
+        session.engine.white_time = 9999.0
+    else:
+        session.engine.black_time = 9999.0
+    session.engine.turn_start = time.time()
 
     try:
         result = await _bot.pick_move(session.engine, bot_color)
