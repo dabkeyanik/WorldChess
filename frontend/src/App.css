@@ -104,15 +104,14 @@ body {
     drop-shadow(1px 0 0 #000) drop-shadow(-1px 0 0 #000);
 }
 
-/* 3D preview button — ivory with directional shadow */
+/* 3D preview button — maple wood with crisp directional shadow */
 .ptb-3d span:first-child {
-  color: #f2e8d0;
+  color: #b87830;
   filter:
-    drop-shadow(-1px -2px 0 #fff)
-    drop-shadow(1px 3px 0 #6a4820)
-    drop-shadow(2px 4px 0 #201008)
-    drop-shadow(0 1px 0 #201008) drop-shadow(0 -1px 0 #201008)
-    drop-shadow(1px 0 0 #201008) drop-shadow(-1px 0 0 #201008);
+    drop-shadow(-2px -2px 0 #e8b060)
+    drop-shadow(2px 3px 0 #3a1a06)
+    drop-shadow(0 1px 0 #3a1a06) drop-shadow(0 -1px 0 #3a1a06)
+    drop-shadow(1px 0 0 #3a1a06) drop-shadow(-1px 0 0 #3a1a06);
 }
 
 /* Retro preview button — Press Start 2P NES amber */
