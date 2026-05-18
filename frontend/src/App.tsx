@@ -32,6 +32,21 @@ const App: React.FC = () => {
     localStorage.setItem('wc_piece_theme', t);
   };
 
+  // Sync body background + grid pattern to the selected theme
+  useEffect(() => {
+    const bg: Record<PieceTheme, [string, string]> = {
+      pixel:   ['#0d0f1a', 'linear-gradient(rgba(58,64,128,0.07) 1px,transparent 1px),linear-gradient(90deg,rgba(58,64,128,0.07) 1px,transparent 1px)'],
+      cartoon: ['#fff8f0', 'none'],
+      retro:   ['#020802', 'repeating-linear-gradient(0deg,transparent,transparent 3px,rgba(0,230,118,0.04) 3px,rgba(0,230,118,0.04) 4px)'],
+      classic: ['#ede9e4', 'none'],
+      '3d':    ['#120c05', 'none'],
+    };
+    const [color, image] = bg[pieceTheme] ?? bg.pixel;
+    document.body.style.backgroundColor = color;
+    document.body.style.backgroundImage = image;
+    document.body.style.backgroundSize  = '16px 16px';
+  }, [pieceTheme]);
+
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const urlSession = params.get('session');
@@ -217,7 +232,7 @@ const App: React.FC = () => {
   };
 
   return (
-    <div className="App">
+    <div className="App" data-theme={pieceTheme}>
       <header className="app-header">
         <h1>World Chess</h1>
         <div className="piece-theme-bar">
