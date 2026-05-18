@@ -26,24 +26,23 @@ export function coordinatesToNotation(file: number, rank: number): string {
   return `${indexToFile(file)}${indexToRank(rank)}`;
 }
 
-export function getPieceSymbol(type: string, color: string): string {
-  const symbols: Record<string, Record<string, string>> = {
-    white: {
-      pawn: '♙',
-      rook: '♖',
-      knight: '♘',
-      bishop: '♗',
-      queen: '♕',
-      king: '♔',
-    },
-    black: {
-      pawn: '♟',
-      rook: '♜',
-      knight: '♞',
-      bishop: '♝',
-      queen: '♛',
-      king: '♚',
-    },
-  };
-  return symbols[color]?.[type] || '?';
+export type PieceTheme = 'pixel' | 'cartoon' | 'retro';
+
+const SYMBOLS: Record<PieceTheme, Record<string, Record<string, string>>> = {
+  pixel: {
+    white: { pawn: '♙', rook: '♖', knight: '♘', bishop: '♗', queen: '♕', king: '♔' },
+    black: { pawn: '♟', rook: '♜', knight: '♞', bishop: '♝', queen: '♛', king: '♚' },
+  },
+  cartoon: {
+    white: { pawn: '♙', rook: '♖', knight: '♘', bishop: '♗', queen: '♕', king: '♔' },
+    black: { pawn: '♟', rook: '♜', knight: '♞', bishop: '♝', queen: '♛', king: '♚' },
+  },
+  retro: {
+    white: { pawn: 'P', rook: 'R', knight: 'N', bishop: 'B', queen: 'Q', king: 'K' },
+    black: { pawn: 'p', rook: 'r', knight: 'n', bishop: 'b', queen: 'q', king: 'k' },
+  },
+};
+
+export function getPieceSymbol(type: string, color: string, theme: PieceTheme = 'pixel'): string {
+  return SYMBOLS[theme]?.[color]?.[type] ?? SYMBOLS.pixel[color]?.[type] ?? '?';
 }

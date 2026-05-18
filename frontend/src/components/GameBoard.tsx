@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { GameSession, GameState, GamePiece, HistoryEntry } from '../types/game';
 import { gameAPI } from '../utils/api';
-import { notationToCoordinates, coordinatesToNotation, getPieceSymbol } from '../utils/chess';
+import { notationToCoordinates, coordinatesToNotation, getPieceSymbol, PieceTheme } from '../utils/chess';
 import { COUNTRY_DESCRIPTIONS } from '../utils/countryDescriptions';
 import './GameBoard.css';
 
@@ -13,13 +13,14 @@ interface GameBoardProps {
   playerId: string;
   isSpectator: boolean;
   botColor: 'white' | 'black' | null;
+  pieceTheme: PieceTheme;
   onRematch: () => void;
   onDeclineRematch: () => void;
   onSessionUpdate: (updated: GameSession) => void;
   onGoHome: () => void;
 }
 
-const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, isSpectator, botColor, onRematch, onDeclineRematch, onSessionUpdate, onGoHome }) => {
+const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, isSpectator, botColor, pieceTheme, onRematch, onDeclineRematch, onSessionUpdate, onGoHome }) => {
   const [gameState, setGameState] = useState<GameState | null>(session.game_state);
   const [selectedSquare, setSelectedSquare] = useState<string | null>(null);
   const [legalMoves, setLegalMoves] = useState<string[]>([]);
@@ -140,9 +141,10 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
 
   const BACK_RANK = ['rook', 'knight', 'bishop', 'queen', 'king', 'bishop', 'knight', 'rook'];
   const FILES = 'abcdefgh';
-  const PIECE_SYMBOLS: Record<string, string> = playerColor === 'white'
-    ? { king: '♔', queen: '♕', rook: '♖', bishop: '♗', knight: '♘', pawn: '♙' }
-    : { king: '♚', queen: '♛', rook: '♜', bishop: '♝', knight: '♞', pawn: '♟' };
+  const _symColor = playerColor ?? 'white';
+  const PIECE_SYMBOLS: Record<string, string> = Object.fromEntries(
+    ['king','queen','rook','bishop','knight','pawn'].map(t => [t, getPieceSymbol(t, _symColor, pieceTheme)])
+  );
 
   const getStartingPiece = (file: number, rank: number): string | null => {
     if (playerColor === 'white') {
@@ -477,7 +479,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
               className={`piece piece-${piece.color} ${getPieceSpecialClass(piece)}`}
               data-piece={`${piece.color}-${piece.type}`}
             >
-              {getPieceSymbol(piece.type, piece.color)}
+              {getPieceSymbol(piece.type, piece.color, pieceTheme)}
             </span>
           )}
           {overlay && <span className="piece-badge">{overlay}</span>}
@@ -545,7 +547,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
                     title={`${p.type} at ${p.position}`}
                   >
                     <span className={`cartel-boss-pawn-symbol piece-${p.color}`}>
-                      {getPieceSymbol(p.type, p.color)}
+                      {getPieceSymbol(p.type, p.color, pieceTheme)}
                     </span>
                     <span className="cartel-boss-pawn-label">{p.position}</span>
                   </button>
@@ -746,11 +748,11 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
         )}
       </div>
 
-      <div className="board-col">
+      <div className="board-col" data-piece-theme={pieceTheme}>
         <div className="captured-bar">
           <div className="cap-pieces">
             {topBar.map((p, i) => (
-              <span key={i} className={`cap-piece piece-${p.color}`}>{getPieceSymbol(p.type, p.color)}</span>
+              <span key={i} className={`cap-piece piece-${p.color}`}>{getPieceSymbol(p.type, p.color, pieceTheme)}</span>
             ))}
           </div>
           <div className={`clock${topActive ? ' clock-active' : ''}${topClock < 60 && botColor !== (isFlipped ? 'white' : 'black') ? ' clock-low' : ''}`}>
@@ -761,7 +763,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
         <div className="captured-bar">
           <div className="cap-pieces">
             {bottomBar.map((p, i) => (
-              <span key={i} className={`cap-piece piece-${p.color}`}>{getPieceSymbol(p.type, p.color)}</span>
+              <span key={i} className={`cap-piece piece-${p.color}`}>{getPieceSymbol(p.type, p.color, pieceTheme)}</span>
             ))}
           </div>
           <div className={`clock${bottomActive ? ' clock-active' : ''}${bottomClock < 60 && botColor !== (isFlipped ? 'black' : 'white') ? ' clock-low' : ''}`}>
