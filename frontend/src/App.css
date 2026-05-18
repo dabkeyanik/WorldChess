@@ -510,139 +510,142 @@ code {
   letter-spacing: 0 !important;
 }
 
-.App[data-theme="classic"] { color: #2a2520; }
+.App[data-theme="classic"] { color: #111; }
 
 .App[data-theme="classic"] .app-header {
   background: #fff;
-  border-bottom: 1px solid #d4b896;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+  border-bottom: 1px solid #e0e0e0;
+  box-shadow: 0 1px 6px rgba(0,0,0,0.08);
 }
 .App[data-theme="classic"] .app-header h1 {
   font-family: Georgia, 'Times New Roman', serif !important;
   font-size: 26px !important;
   font-weight: 700 !important;
-  color: #2a2520;
+  color: #111;
   text-shadow: none !important;
-  letter-spacing: 0 !important;
+  letter-spacing: -0.5px !important;
 }
-.App[data-theme="classic"] .app-header p { color: #8a7060; font-size: 14px !important; }
+.App[data-theme="classic"] .app-header p { color: #888; font-size: 14px !important; font-style: italic; }
 
 /* Selector buttons */
 .App[data-theme="classic"] .piece-theme-btn {
   background: #fff;
-  border: 1px solid #d4b896;
+  border: 1px solid #ddd;
   border-radius: 6px;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.08);
-  transition: box-shadow 0.15s;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.07);
 }
-.App[data-theme="classic"] .piece-theme-btn:hover { border-color: #8b6914; box-shadow: 0 2px 6px rgba(0,0,0,0.12); transform: none; }
-.App[data-theme="classic"] .piece-theme-btn.active { background: #fdf5e0; border-color: #8b6914; box-shadow: inset 0 1px 3px rgba(0,0,0,0.1); transform: none; }
+.App[data-theme="classic"] .piece-theme-btn:hover { border-color: #111; box-shadow: 0 2px 6px rgba(0,0,0,0.12); transform: none; }
+.App[data-theme="classic"] .piece-theme-btn.active { background: #111; border-color: #111; box-shadow: none; transform: none; }
+.App[data-theme="classic"] .piece-theme-btn.active span:first-child { filter: invert(1) !important; }
 .App[data-theme="classic"] .ptb-label { color: #aaa; font-size: 11px !important; text-transform: capitalize !important; }
-.App[data-theme="classic"] .piece-theme-btn.active .ptb-label { color: #8b6914; }
+.App[data-theme="classic"] .piece-theme-btn.active .ptb-label { color: #fff; }
 
-/* Clean panels */
+/* Panels */
 .App[data-theme="classic"] .game-info,
 .App[data-theme="classic"] .info-panel,
 .App[data-theme="classic"] .lobby-section,
 .App[data-theme="classic"] .game-end-content {
   background: #fff;
-  border: 1px solid #d4b896;
+  border: 1px solid #e0e0e0;
   border-radius: 8px;
-  box-shadow: 0 2px 12px rgba(0,0,0,0.08);
-  color: #2a2520;
+  box-shadow: 0 2px 16px rgba(0,0,0,0.07);
+  color: #111;
 }
-.App[data-theme="classic"] .captured-bar { background: #f9f5f0; border: 1px solid #d4b896; border-radius: 6px; box-shadow: none; }
-.App[data-theme="classic"] .board { border: 3px solid #8b6914 !important; border-radius: 4px !important; box-shadow: 0 4px 20px rgba(0,0,0,0.2) !important; }
+.App[data-theme="classic"] .captured-bar { background: #f8f8f8; border: 1px solid #e0e0e0; border-radius: 6px; box-shadow: none; }
+.App[data-theme="classic"] .board { border: 3px solid #111 !important; border-radius: 4px !important; box-shadow: 0 4px 20px rgba(0,0,0,0.15) !important; }
 
-/* Typography — serif headings */
+/* Typography */
 .App[data-theme="classic"] .game-status h2,
 .App[data-theme="classic"] .info-panel h3,
 .App[data-theme="classic"] .move-history-panel h3 {
   font-family: Georgia, serif !important;
-  color: #8b6914;
-  text-transform: none !important;
-  letter-spacing: 0 !important;
-  font-size: 14px !important;
+  color: #111;
+  text-transform: uppercase !important;
+  letter-spacing: 0.5px !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
 }
-.App[data-theme="classic"] .game-status p { color: #5a5048; }
+.App[data-theme="classic"] .game-status p { color: #555; }
 .App[data-theme="classic"] .move-num { color: #ccc; }
-.App[data-theme="classic"] .move-btn { color: #5a5048; font-size: 13px !important; }
-.App[data-theme="classic"] .move-btn.active { background: #fdf5e0; color: #8b6914; border-radius: 3px; }
-.App[data-theme="classic"] .move-btn:hover { background: #f9f5f0; border-radius: 3px; }
+.App[data-theme="classic"] .move-btn { color: #555; font-size: 13px !important; }
+.App[data-theme="classic"] .move-btn.active { background: #111; color: #fff; border-radius: 3px; }
+.App[data-theme="classic"] .move-btn:hover { background: #f0f0f0; border-radius: 3px; }
 .App[data-theme="classic"] .move-history-panel { border-top: 1px solid #eee; }
-.App[data-theme="classic"] .rules-card { background: #fdf8f2; border-left: 3px solid #8b6914; border-radius: 0 6px 6px 0; box-shadow: none; }
-.App[data-theme="classic"] .rules-card strong { font-family: Georgia, serif !important; color: #2a2520; font-size: 13px !important; }
-.App[data-theme="classic"] .rules-card li { color: #5a5048; }
-.App[data-theme="classic"] .country-card { background: #fdf8f2; border-left: 3px solid #8b6914; }
-.App[data-theme="classic"] .country-card strong { font-family: Georgia, serif !important; color: #2a2520; }
-.App[data-theme="classic"] .country-card li { color: #5a5048; }
+.App[data-theme="classic"] .rules-card { background: #f8f8f8; border-left: 3px solid #111; border-radius: 0 6px 6px 0; box-shadow: none; }
+.App[data-theme="classic"] .rules-card strong { font-family: Georgia, serif !important; color: #111; font-size: 13px !important; }
+.App[data-theme="classic"] .rules-card li { color: #555; }
+.App[data-theme="classic"] .country-card { background: #f8f8f8; border-left: 3px solid #111; }
+.App[data-theme="classic"] .country-card strong { font-family: Georgia, serif !important; color: #111; }
+.App[data-theme="classic"] .country-card li { color: #555; }
 
-/* Status */
-.App[data-theme="classic"] .your-turn { background: #f0faf0; color: #1a6b1a; border: 1px solid #88cc88; border-radius: 6px !important; box-shadow: none; }
-.App[data-theme="classic"] .waiting   { background: #faf8f0; color: #8b6914; border: 1px solid #d4b896; border-radius: 6px !important; box-shadow: none; }
-.App[data-theme="classic"] .error     { background: #fff0f0; color: #b00; border: 1px solid #e88; border-radius: 6px !important; box-shadow: none; }
-.App[data-theme="classic"] .spectating-label { background: #f9f5f0; color: #8a7060; border: 1px solid #d4b896; border-radius: 6px !important; }
+/* Status — black & white */
+.App[data-theme="classic"] .your-turn { background: #111; color: #fff; border: 1px solid #111; border-radius: 6px !important; box-shadow: none; font-weight: 600 !important; }
+.App[data-theme="classic"] .waiting   { background: #f8f8f8; color: #555; border: 1px solid #ddd; border-radius: 6px !important; box-shadow: none; }
+.App[data-theme="classic"] .error     { background: #f8f8f8; color: #333; border: 1px solid #aaa; border-radius: 6px !important; box-shadow: none; }
+.App[data-theme="classic"] .spectating-label { background: #f8f8f8; color: #888; border: 1px solid #e0e0e0; border-radius: 6px !important; }
 
 /* Clock */
 .App[data-theme="classic"] .clock { color: #ccc; font-family: 'Courier New', monospace !important; font-size: 16px !important; letter-spacing: 1px !important; }
-.App[data-theme="classic"] .clock.clock-active { color: #2a2520; text-shadow: none !important; }
-.App[data-theme="classic"] .clock.clock-low { color: #b00; }
+.App[data-theme="classic"] .clock.clock-active { color: #111; text-shadow: none !important; font-weight: 700 !important; }
+.App[data-theme="classic"] .clock.clock-low { color: #555; animation: pulse 1s ease-in-out infinite; }
 
-/* Traditional buttons */
+/* Buttons */
 .App[data-theme="classic"] .btn { border-radius: 6px !important; font-size: 14px !important; font-weight: 500 !important; }
-.App[data-theme="classic"] .btn-primary  { background: #8b6914; color: #fff; border: 1px solid #6b5010; box-shadow: 0 1px 3px rgba(0,0,0,0.15); }
-.App[data-theme="classic"] .btn-primary:hover:not(:disabled) { background: #6b5010; transform: none; box-shadow: 0 2px 6px rgba(0,0,0,0.2); }
-.App[data-theme="classic"] .btn-secondary { background: #f5f0eb; color: #5a5048; border: 1px solid #d4b896; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
-.App[data-theme="classic"] .btn-secondary:hover:not(:disabled) { background: #ebe5de; transform: none; }
-.App[data-theme="classic"] .btn-resign    { background: #fff0f0; color: #b00; border: 1px solid #e88; border-radius: 6px !important; box-shadow: none; }
-.App[data-theme="classic"] .btn-offer-draw { background: #f9f5f0; color: #8a7060; border: 1px solid #d4b896; }
-.App[data-theme="classic"] .play-again-btn { background: #8b6914; color: #fff; border: 1px solid #6b5010; border-radius: 6px !important; box-shadow: 0 1px 3px rgba(0,0,0,0.15); font-size: 14px !important; }
-.App[data-theme="classic"] .play-again-btn:hover { background: #6b5010; transform: none; }
-.App[data-theme="classic"] .rematch-btn  { background: #1a6b1a; border-color: #155015; }
-.App[data-theme="classic"] .decline-btn  { background: #b00; border-color: #800; }
-.App[data-theme="classic"] .live-btn     { background: #8b6914; color: #fff; border-radius: 4px; }
+.App[data-theme="classic"] .btn-primary  { background: #111; color: #fff; border: 1px solid #111; box-shadow: 0 1px 3px rgba(0,0,0,0.15); }
+.App[data-theme="classic"] .btn-primary:hover:not(:disabled) { background: #333; transform: none; box-shadow: 0 2px 6px rgba(0,0,0,0.18); }
+.App[data-theme="classic"] .btn-secondary { background: #fff; color: #555; border: 1px solid #ddd; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
+.App[data-theme="classic"] .btn-secondary:hover:not(:disabled) { background: #f5f5f5; border-color: #bbb; transform: none; }
+.App[data-theme="classic"] .btn-resign    { background: #fff; color: #333; border: 1px solid #bbb; border-radius: 6px !important; box-shadow: none; }
+.App[data-theme="classic"] .btn-offer-draw { background: #fff; color: #555; border: 1px solid #ddd; }
+.App[data-theme="classic"] .play-again-btn { background: #111; color: #fff; border: 1px solid #111; border-radius: 6px !important; box-shadow: 0 1px 3px rgba(0,0,0,0.15); font-size: 14px !important; }
+.App[data-theme="classic"] .play-again-btn:hover { background: #333; transform: none; }
+.App[data-theme="classic"] .rematch-btn  { background: #fff; color: #111; border-color: #111; }
+.App[data-theme="classic"] .rematch-btn:hover { background: #f0f0f0; }
+.App[data-theme="classic"] .decline-btn  { background: #fff; color: #555; border-color: #bbb; }
+.App[data-theme="classic"] .live-btn     { background: #111; color: #fff; border-radius: 4px; }
 
 /* Game end */
-.App[data-theme="classic"] .game-end-content h2 { font-family: Georgia, serif !important; color: #2a2520; text-shadow: none !important; font-size: 24px !important; font-weight: 700 !important; }
-.App[data-theme="classic"] .winner-announcement { font-family: Georgia, serif !important; color: #8b6914; text-shadow: none !important; font-size: 28px !important; letter-spacing: 0 !important; }
-.App[data-theme="classic"] .you-won { color: #1a6b1a; text-shadow: none !important; font-size: 17px !important; }
-.App[data-theme="classic"] .you-lost { color: #b00; text-shadow: none !important; font-size: 17px !important; }
-.App[data-theme="classic"] .resign-confirm-modal h2 { font-family: Georgia, serif !important; color: #b00; text-shadow: none !important; font-size: 20px !important; }
-.App[data-theme="classic"] .resign-confirm-text { color: #5a5048; font-size: 15px !important; }
+.App[data-theme="classic"] .game-end-content h2 { font-family: Georgia, serif !important; color: #111; text-shadow: none !important; font-size: 24px !important; font-weight: 700 !important; }
+.App[data-theme="classic"] .winner-announcement { font-family: Georgia, serif !important; color: #111; text-shadow: none !important; font-size: 28px !important; font-weight: 700 !important; letter-spacing: 0 !important; }
+.App[data-theme="classic"] .you-won { color: #111; text-shadow: none !important; font-size: 17px !important; font-weight: 700 !important; }
+.App[data-theme="classic"] .you-lost { color: #888; text-shadow: none !important; font-size: 17px !important; }
+.App[data-theme="classic"] .resign-confirm-modal h2 { font-family: Georgia, serif !important; color: #111; text-shadow: none !important; font-size: 20px !important; }
+.App[data-theme="classic"] .resign-confirm-text { color: #555; font-size: 15px !important; }
 
 /* Lobby */
-.App[data-theme="classic"] .lobby-section h2 { font-family: Georgia, serif !important; color: #2a2520; text-shadow: none !important; font-size: 22px !important; font-weight: 700 !important; }
+.App[data-theme="classic"] .lobby-section h2 { font-family: Georgia, serif !important; color: #111; text-shadow: none !important; font-size: 22px !important; font-weight: 700 !important; letter-spacing: -0.3px !important; }
 .App[data-theme="classic"] .or-divider { color: #ccc; font-size: 13px !important; }
-.App[data-theme="classic"] .join-section input { background: #fff; border: 1px solid #d4b896; border-radius: 6px !important; color: #2a2520; box-shadow: inset 0 1px 3px rgba(0,0,0,0.06); font-size: 14px !important; }
-.App[data-theme="classic"] .join-section input:focus { border-color: #8b6914; box-shadow: 0 0 0 3px rgba(139,105,20,0.1); }
-.App[data-theme="classic"] .cs-btn { background: #fff; border: 1px solid #d4b896; border-radius: 6px !important; color: #2a2520; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
+.App[data-theme="classic"] .join-section input { background: #fff; border: 1px solid #ddd; border-radius: 6px !important; color: #111; box-shadow: inset 0 1px 3px rgba(0,0,0,0.05); font-size: 14px !important; }
+.App[data-theme="classic"] .join-section input:focus { border-color: #111; box-shadow: 0 0 0 3px rgba(0,0,0,0.08); }
+.App[data-theme="classic"] .cs-btn { background: #fff; border: 1px solid #ddd; border-radius: 6px !important; color: #111; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
 .App[data-theme="classic"] .cs-name { font-size: 14px !important; }
-.App[data-theme="classic"] .cs-btn:hover:not(:disabled) { border-color: #8b6914; transform: none; box-shadow: 0 1px 4px rgba(0,0,0,0.1); }
-.App[data-theme="classic"] .cs-dropdown { background: #fff; border: 1px solid #d4b896; border-radius: 6px !important; box-shadow: 0 4px 16px rgba(0,0,0,0.12); }
-.App[data-theme="classic"] .cs-option { color: #5a5048; font-size: 14px !important; }
-.App[data-theme="classic"] .cs-option:hover { background: #fdf8f2; color: #2a2520; }
-.App[data-theme="classic"] .cs-option.cs-selected { background: #fdf5e0; color: #8b6914; }
-.App[data-theme="classic"] .session-info { background: #f9f5f0; border: 1px solid #d4b896; border-radius: 6px !important; box-shadow: none; }
-.App[data-theme="classic"] .session-info p { color: #8a7060; }
-.App[data-theme="classic"] .session-info code { background: #fdf5e0; color: #8b6914; font-family: 'Courier New', monospace !important; }
-.App[data-theme="classic"] .pick-label { color: #2a2520; font-weight: 600 !important; font-size: 13px !important; }
-.App[data-theme="classic"] .color-badge { background: #f9f5f0; color: #8a7060; border: 1px solid #d4b896; border-radius: 999px !important; font-size: 11px !important; }
-.App[data-theme="classic"] .opponent-ready { color: #1a6b1a; }
+.App[data-theme="classic"] .cs-btn:hover:not(:disabled) { border-color: #111; transform: none; box-shadow: 0 1px 4px rgba(0,0,0,0.1); }
+.App[data-theme="classic"] .cs-dropdown { background: #fff; border: 1px solid #e0e0e0; border-radius: 6px !important; box-shadow: 0 4px 20px rgba(0,0,0,0.1); }
+.App[data-theme="classic"] .cs-option { color: #555; font-size: 14px !important; }
+.App[data-theme="classic"] .cs-option:hover { background: #f5f5f5; color: #111; }
+.App[data-theme="classic"] .cs-option.cs-selected { background: #111; color: #fff; }
+.App[data-theme="classic"] .session-info { background: #f8f8f8; border: 1px solid #e0e0e0; border-radius: 6px !important; box-shadow: none; }
+.App[data-theme="classic"] .session-info p { color: #888; }
+.App[data-theme="classic"] .session-info code { background: #f0f0f0; color: #111; font-family: 'Courier New', monospace !important; border-radius: 4px; }
+.App[data-theme="classic"] .pick-label { color: #111; font-weight: 600 !important; font-size: 13px !important; }
+.App[data-theme="classic"] .color-badge { background: #f0f0f0; color: #888; border: 1px solid #ddd; border-radius: 999px !important; font-size: 11px !important; }
+.App[data-theme="classic"] .opponent-ready { color: #111; font-weight: 600 !important; }
 .App[data-theme="classic"] .pick-waiting { color: #bbb; }
-.App[data-theme="classic"] .random-chosen { background: #faf8f0; border: 1px solid #d4b896; border-radius: 6px !important; color: #8b6914; box-shadow: none; }
-.App[data-theme="classic"] .random-toggle-btn { background: #f9f5f0; color: #8b6914; border: 1px solid #d4b896; border-radius: 6px !important; font-size: 13px !important; }
-.App[data-theme="classic"] .opponent-status { background: #f9f5f0; border: 1px solid #d4b896; border-radius: 6px !important; }
-.App[data-theme="classic"] .ready-label { color: #1a6b1a; }
-.App[data-theme="classic"] .how-to-play { background: #fdf8f2; border: 1px solid #d4b896; border-radius: 8px !important; box-shadow: none; }
-.App[data-theme="classic"] .how-to-play-title { font-family: Georgia, serif !important; color: #8b6914; font-size: 11px !important; text-transform: uppercase; letter-spacing: 0.5px !important; }
-.App[data-theme="classic"] .how-to-play li { color: #5a5048; font-size: 13px !important; }
-.App[data-theme="classic"] .how-to-play li strong { color: #2a2520; }
-.App[data-theme="classic"] .how-to-play-tip { background: #faf8f0; border: 1px solid #d4b896; border-radius: 6px !important; box-shadow: none; color: #8b6914; font-size: 13px !important; }
-.App[data-theme="classic"] .error-message { background: #fff0f0; color: #b00; border: 1px solid #e88; border-radius: 6px !important; box-shadow: none; }
-.App[data-theme="classic"] .notification-message { background: #f0faf0; color: #1a6b1a; border: 1px solid #88cc88; border-radius: 6px !important; box-shadow: none; }
-.App[data-theme="classic"] .viewing-banner { background: #faf8f0; color: #8b6914; border: 1px solid #d4b896; border-radius: 6px !important; box-shadow: none; }
-.App[data-theme="classic"] .country-pick-section { border-top: 1px solid #e8e0d8; }
-.App[data-theme="classic"] .difficulty-select { background: #fff; border: 1px solid #d4b896; border-radius: 6px !important; color: #2a2520; font-size: 14px !important; }
+.App[data-theme="classic"] .random-chosen { background: #f8f8f8; border: 1px solid #ddd; border-radius: 6px !important; color: #555; box-shadow: none; }
+.App[data-theme="classic"] .random-toggle-btn { background: #fff; color: #555; border: 1px solid #ddd; border-radius: 6px !important; font-size: 13px !important; }
+.App[data-theme="classic"] .random-toggle-btn:hover { border-color: #111; color: #111; }
+.App[data-theme="classic"] .opponent-status { background: #f8f8f8; border: 1px solid #e0e0e0; border-radius: 6px !important; }
+.App[data-theme="classic"] .ready-label { color: #111; font-weight: 600 !important; }
+.App[data-theme="classic"] .how-to-play { background: #f8f8f8; border: 1px solid #e0e0e0; border-radius: 8px !important; box-shadow: none; }
+.App[data-theme="classic"] .how-to-play-title { font-family: Georgia, serif !important; color: #aaa; font-size: 10px !important; text-transform: uppercase; letter-spacing: 1px !important; }
+.App[data-theme="classic"] .how-to-play li { color: #555; font-size: 13px !important; }
+.App[data-theme="classic"] .how-to-play li strong { color: #111; }
+.App[data-theme="classic"] .how-to-play-tip { background: #fff; border: 1px solid #ddd; border-radius: 6px !important; box-shadow: none; color: #555; font-size: 13px !important; }
+.App[data-theme="classic"] .error-message { background: #f8f8f8; color: #333; border: 1px solid #bbb; border-radius: 6px !important; box-shadow: none; }
+.App[data-theme="classic"] .notification-message { background: #f8f8f8; color: #111; border: 1px solid #bbb; border-radius: 6px !important; box-shadow: none; }
+.App[data-theme="classic"] .viewing-banner { background: #f8f8f8; color: #555; border: 1px solid #ddd; border-radius: 6px !important; box-shadow: none; }
+.App[data-theme="classic"] .country-pick-section { border-top: 1px solid #eee; }
+.App[data-theme="classic"] .difficulty-select { background: #fff; border: 1px solid #ddd; border-radius: 6px !important; color: #111; font-size: 14px !important; }
 
 /* ─────────────────────────────────────────────────────────────────────────
    3D — polished dark wood, burnished gold, luxury chess club
