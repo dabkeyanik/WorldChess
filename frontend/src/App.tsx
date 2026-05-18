@@ -13,10 +13,10 @@ const App: React.FC = () => {
   const [screen, setScreen] = useState<AppScreen>('lobby');
   const [session, setSession] = useState<GameSession | null>(null);
   const [playerId] = useState<string>(() => {
-    const stored = sessionStorage.getItem('worldchess_player_id');
+    const stored = localStorage.getItem('worldchess_player_id');
     if (stored) return stored;
     const id = `player_${Math.random().toString(36).substr(2, 9)}`;
-    sessionStorage.setItem('worldchess_player_id', id);
+    localStorage.setItem('worldchess_player_id', id);
     return id;
   });
   const [playerColor, setPlayerColor] = useState<'white' | 'black' | null>(null);
@@ -25,12 +25,29 @@ const App: React.FC = () => {
   const [notification, setNotification] = useState<string>('');
 
   useEffect(() => {
-    // Check if there's a session ID in URL
     const params = new URLSearchParams(window.location.search);
-    const sessionId = params.get('session');
-    if (sessionId) {
-      handleJoinSession(sessionId);
+    const urlSession = params.get('session');
+    if (urlSession) {
+      handleJoinSession(urlSession);
+      return;
     }
+    // Try to silently rejoin the last known session (persists across tab closes)
+    const lastSession = localStorage.getItem('worldchess_last_session');
+    if (!lastSession) return;
+    gameAPI.getSession(lastSession, playerId).then(sess => {
+      const color =
+        sess.white_player_id === playerId ? 'white' :
+        sess.black_player_id === playerId ? 'black' : null;
+      if (!color || sess.status === 'finished') {
+        localStorage.removeItem('worldchess_last_session');
+        return;
+      }
+      setSession(sess);
+      setPlayerColor(color);
+      setIsSpectator(false);
+      setScreen(sess.status === 'playing' ? 'game' : 'lobby');
+      window.history.replaceState(null, '', `?session=${lastSession}`);
+    }).catch(() => localStorage.removeItem('worldchess_last_session'));
   }, []);
 
   // Switch to game screen when session becomes active (handles player 2 and spectators)
@@ -72,6 +89,15 @@ const App: React.FC = () => {
     return () => es.close();
   }, [session?.session_id]);
 
+  const handleGoHome = () => {
+    localStorage.removeItem('worldchess_last_session');
+    setSession(null);
+    setPlayerColor(null);
+    setIsSpectator(false);
+    setScreen('lobby');
+    window.history.replaceState(null, '', '/');
+  };
+
   const handleCreateBotGame = async (difficulty: 'easy' | 'medium' | 'hard' = 'medium') => {
     setError('');
     try {
@@ -83,6 +109,7 @@ const App: React.FC = () => {
       setPlayerColor('white');
       setIsSpectator(false);
       setScreen('lobby');
+      localStorage.setItem('worldchess_last_session', sessionId);
       window.history.replaceState(null, '', `?session=${sessionId}`);
     } catch (err) {
       setError('Failed to create bot game');
@@ -99,6 +126,7 @@ const App: React.FC = () => {
       setSession(newSession);
       setPlayerColor(joinResult.player_color as 'white' | 'black');
       setIsSpectator(false);
+      localStorage.setItem('worldchess_last_session', sessionId);
       window.history.replaceState(null, '', `?session=${sessionId}`);
 
       const link = `${window.location.origin}?session=${sessionId}`;
@@ -125,6 +153,7 @@ const App: React.FC = () => {
       } else {
         setPlayerColor(joinResult.player_color as 'white' | 'black');
         setIsSpectator(false);
+        localStorage.setItem('worldchess_last_session', sessionId);
       }
       setScreen('lobby');
       window.history.replaceState(null, '', `?session=${sessionId}`);
@@ -213,6 +242,7 @@ const App: React.FC = () => {
           onRematch={handleRematch}
           onDeclineRematch={handleDeclineRematch}
           onSessionUpdate={setSession}
+          onGoHome={handleGoHome}
         />
       )}
     </div>
