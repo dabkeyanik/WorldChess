@@ -311,6 +311,11 @@
 
 /* ── Country card ────────────────────────────────────────────────────────── */
 
+.country-card-wrap {
+  min-height: 155px;
+  overflow-y: auto;
+}
+
 .country-card {
   margin-top: 8px;
   padding: 8px 10px;
