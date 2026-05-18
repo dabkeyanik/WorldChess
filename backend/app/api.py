@@ -477,6 +477,27 @@ def draw_action(session_id: str, body: DrawRequest):
     if body.action == "offer":
         session.draw_offered_by = body.player_color
         session.touch()
+
+        # Bot auto-responds if it's a bot game
+        bot_color_str = getattr(session, 'bot_color', None)
+        if bot_color_str and session.engine:
+            bot_clr = Color.WHITE if bot_color_str == 'white' else Color.BLACK
+            opp_clr = Color.BLACK if bot_clr == Color.WHITE else Color.WHITE
+            _VAL = {"queen": 900, "rook": 500, "bishop": 330, "knight": 320, "pawn": 100}
+            score = (
+                sum(_VAL.get(p.type.value, 0) for p in session.engine.board.get_all_pieces(bot_clr))
+                - sum(_VAL.get(p.type.value, 0) for p in session.engine.board.get_all_pieces(opp_clr))
+            )
+            if score < -200:
+                # Bot is losing — accept the draw
+                session.engine.game_over = True
+                session.engine.winner = None
+                session.status = "finished"
+                session.draw_offered_by = None
+            else:
+                # Bot is winning or equal — decline
+                session.draw_offered_by = None
+
         session_manager.save()
         notify_session(session_id)
         return session.to_dict()
