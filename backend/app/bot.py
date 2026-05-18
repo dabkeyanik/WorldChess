@@ -1,194 +1,256 @@
 """
-Claude-powered bot for World Chess variant.
-Generates legal moves server-side, asks Claude to pick one, validates before applying.
+Bot for World Chess variant.
+
+Decision layers (in order):
+  1. Deterministic: take the winning move if one exists (no search needed)
+  2. Minimax: alpha-beta search at depth 3, ranked by material score
+  3. Fallback: random legal move
 """
 
-import os
-import json
+import copy
 import random
+import time as _time
 from typing import List, Optional, Tuple
 
-import anthropic
-
-from .models.types import Color, PieceType
+from .models.types import Color, PieceType, Position, Move
 from .models.engine import GameEngine
 
-_client: Optional[anthropic.AsyncAnthropic] = None
+SEARCH_DEPTH = 3
+
+PIECE_VALUES: dict[str, int] = {
+    "queen":  900,
+    "rook":   500,
+    "bishop": 330,
+    "knight": 320,
+    "pawn":   100,
+    "king":   10000,
+}
 
 
-def _get_client() -> anthropic.AsyncAnthropic:
-    global _client
-    if _client is None:
-        api_key = os.environ.get("ANTHROPIC_API_KEY")
-        if not api_key:
-            raise RuntimeError("ANTHROPIC_API_KEY environment variable is not set")
-        _client = anthropic.AsyncAnthropic(api_key=api_key)
-    return _client
+# ---------------------------------------------------------------------------
+# Deterministic win detection
+# ---------------------------------------------------------------------------
+
+def _blast_hits_royal(target_pos: Position, royal_pos: Position, radius: int) -> bool:
+    return (
+        abs(target_pos.file - royal_pos.file) <= radius and
+        abs(target_pos.rank - royal_pos.rank) <= radius
+    )
 
 
-# Static rules description — sent as a cached system prompt block.
-# Put all static content here so the cache hit covers the expensive part.
-RULES_PROMPT = """\
-You are playing a custom chess variant called World Chess, where each player's pieces \
-follow different rules based on their assigned country.
+def _find_winning_move(
+    engine: GameEngine, bot_color: Color
+) -> Optional[Tuple[str, str, Optional[PieceType]]]:
+    """Return a move that captures (or destroys via explosion) the opponent's royal piece."""
+    opponent_rules = engine.black_rules if bot_color == Color.WHITE else engine.white_rules
+    royal = opponent_rules.find_royal_piece(engine.board)
+    if not royal:
+        return None
 
-Standard chess rules apply unless overridden below.
-IMPORTANT: The game ends when a player's royal piece is CAPTURED — there is no check or \
-checkmate, the royal piece must actually be taken.
+    bot_country = (engine.white_country if bot_color == Color.WHITE
+                   else engine.black_country).value
 
-COUNTRY RULES
-
-USA: No rooks. Pawns attack in place — when a pawn would capture diagonally, the enemy \
-piece is removed but the pawn stays on its original square.
-
-UK: No queen. King moves like a queen (any distance, any direction) but retains castling \
-rights. Pawns can also capture directly forward (in addition to standard diagonal captures).
-
-FRANCE: Pawns can always perform en passant against any adjacent enemy pawn (not only after \
-a double pawn push). The queen is automatically removed from the board on France's move 15.
-
-GERMANY: One bishop removed at setup (the one whose color differs from the king's square). \
-Knights explode on capture: the knight is sacrificed and all enemy pieces in the 3×3 area \
-around the target square are destroyed.
-
-VATICAN CITY: Knights replaced by bishops. The pawns in front of those new bishops are \
-removed. The King (the Pope) moves 1 or 2 squares in any of the 8 directions but cannot \
-jump over pieces, and retains castling rights.
-
-SAUDI ARABIA: Rooks replaced by knights. Bishops explode on capture: the bishop is \
-sacrificed and all enemy pieces in the 3×3 area around the target square are destroyed.
-
-INDIA: Bishops replaced by pawns. The same knight cannot move two turns in a row. Knights \
-require 2 enemy attackers on their square to be captured.
-
-JEFF: Rooks replaced by bishops. Queen moves like a rook (straight lines only). Queen \
-explodes on capture: queen sacrificed, ALL pieces (both colors) in the 5×5 area destroyed.
-
-JAPAN: Rooks and knights both replaced by bishops. All bishops explode on capture (3×3 \
-blast, opponent pieces only). Pawns promote one rank early and can only become bishops.
-
-NDONGO: King replaced by a second queen. Knights replaced by pawns (their rank-2 squares \
-are also cleared). When one queen is captured, the surviving queen converts to a king. \
-Royal piece must be captured to end the game.
-
-RUSSIA: King (the Tsar) moves like a queen but retains castling rights. Pawns can retreat \
-any number of squares backward along their file. When a Russian piece is captured it enters \
-the "gulag"; if Russia later captures an enemy piece of the same type, the gulag piece \
-revives at its original square.
-
-AUSTRALIA: Pawns start on the 5th rank and move backward (toward rank 1 for white, rank 8 \
-for black). Pawns promote at their own back rank. Any piece that captures an Australian \
-bishop is poisoned and dies within 1-2 turns unless it returns to its starting rank.
-
-MEXICO: Sliding pieces (rook, bishop, queen) can pass through their own pawns as if they \
-were transparent. Mexican pawns on the 4th rank act as a wall — enemy pieces cannot cross \
-any file where a Mexican pawn stands on that rank. Pawns cannot promote.
-
-COLOMBIA: One pawn is secretly designated as the Cartel Boss. The Boss may move sideways \
-one square once per game. If the Boss promotes, Colombia gains a queen and one captured pawn \
-is revived. If the Boss is captured before promoting, all pawn promotion is disabled.
-
----
-You will be given the board, the countries each player is using, and the full list of legal \
-moves for your color. You MUST choose exactly one move from that list — never invent a move.
-Respond with ONLY valid JSON and nothing else:
-  Normal move:    {"from": "e2", "to": "e4"}
-  With promotion: {"from": "e7", "to": "e8", "promotion": "queen"}
-"""
-
-
-def _board_to_text(engine: GameEngine) -> str:
-    symbols = {
-        ("pawn", "white"): "wP", ("rook", "white"): "wR",
-        ("knight", "white"): "wN", ("bishop", "white"): "wB",
-        ("queen", "white"): "wQ", ("king", "white"): "wK",
-        ("pawn", "black"): "bP", ("rook", "black"): "bR",
-        ("knight", "black"): "bN", ("bishop", "black"): "bB",
-        ("queen", "black"): "bQ", ("king", "black"): "bK",
-    }
-    grid = [["." for _ in range(8)] for _ in range(8)]
-    for row in engine.board.board:
-        for piece in row:
-            if piece:
-                grid[piece.position.rank][piece.position.file] = symbols.get(
-                    (piece.type.value, piece.color.value), "??"
-                )
-    lines = ["   a  b  c  d  e  f  g  h"]
-    for rank in range(7, -1, -1):
-        lines.append(f"{rank + 1}  {'  '.join(grid[rank])}")
-    return "\n".join(lines)
-
-
-def _legal_move_strings(engine: GameEngine, color: Color) -> List[str]:
-    moves = []
-    for piece in engine.board.get_all_pieces(color):
+    for piece in engine.board.get_all_pieces(bot_color):
         for move in engine.get_effective_legal_moves(piece):
-            s = f"{move.from_pos.to_notation()}-{move.to_pos.to_notation()}"
-            if move.promotion_to:
-                s += f"={move.promotion_to.value}"
-            moves.append(s)
+            if move.to_pos == royal.position:
+                return (move.from_pos.to_notation(),
+                        move.to_pos.to_notation(),
+                        move.promotion_to)
+
+            if not move.is_capture:
+                continue
+
+            is_3x3 = (
+                (bot_country == "GERMANY" and piece.type == PieceType.KNIGHT) or
+                (bot_country in ("SAUDI_ARABIA", "JAPAN") and piece.type == PieceType.BISHOP)
+            )
+            if is_3x3 and _blast_hits_royal(move.to_pos, royal.position, radius=1):
+                return (move.from_pos.to_notation(),
+                        move.to_pos.to_notation(),
+                        move.promotion_to)
+
+            if bot_country == "JEFF" and piece.type == PieceType.QUEEN:
+                if _blast_hits_royal(move.to_pos, royal.position, radius=2):
+                    return (move.from_pos.to_notation(),
+                            move.to_pos.to_notation(),
+                            move.promotion_to)
+
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Minimax / alpha-beta
+# ---------------------------------------------------------------------------
+
+def _copy_engine_for_search(engine: GameEngine) -> GameEngine:
+    """Deepcopy the engine without move history — significantly faster."""
+    hist, log, snap = engine.move_history, engine.move_log, engine._initial_snapshot
+    engine.move_history = engine.move_log = engine._initial_snapshot = []
+    sim = copy.deepcopy(engine)
+    engine.move_history, engine.move_log, engine._initial_snapshot = hist, log, snap
+    sim.white_time = sim.black_time = 9999.0
+    sim.turn_start = _time.time()
+    return sim
+
+
+def _apply_move_sim(engine: GameEngine, move: Move) -> None:
+    """Apply a move for search — no logging, no SAN, no clock deduction."""
+    piece = engine.board.get_piece(move.from_pos)
+    if not piece:
+        return
+
+    rules = engine.white_rules if piece.color == Color.WHITE else engine.black_rules
+    opp_rules = engine.black_rules if piece.color == Color.WHITE else engine.white_rules
+
+    result = rules.apply_move(move, engine.board)
+
+    # Update en passant target
+    engine.board.en_passant_target = None
+    moved = engine.board.get_piece(move.to_pos)
+    if (moved and moved.type == PieceType.PAWN and
+            move.to_pos.file == move.from_pos.file and
+            abs(move.to_pos.rank - move.from_pos.rank) == 2):
+        ep_rank = (move.from_pos.rank + move.to_pos.rank) // 2
+        engine.board.en_passant_target = Position(move.to_pos.file, ep_rank)
+
+    opp_rules.on_opponent_move(move, engine.board, result)
+
+    opp_color = Color.BLACK if piece.color == Color.WHITE else Color.WHITE
+    if opp_rules.find_royal_piece(engine.board) is None:
+        engine.game_over = True
+        engine.winner = piece.color
+    elif rules.find_royal_piece(engine.board) is None:
+        engine.game_over = True
+        engine.winner = opp_color
+    else:
+        engine.current_player = opp_color
+
+
+def _evaluate(engine: GameEngine, bot_color: Color) -> int:
+    """Material count from the bot's perspective."""
+    opp_color = Color.BLACK if bot_color == Color.WHITE else Color.WHITE
+    score = 0
+    for piece in engine.board.get_all_pieces(bot_color):
+        score += PIECE_VALUES.get(piece.type.value, 0)
+    for piece in engine.board.get_all_pieces(opp_color):
+        score -= PIECE_VALUES.get(piece.type.value, 0)
+    return score
+
+
+def _moves_for_search(engine: GameEngine) -> List[Move]:
+    """All legal moves for the current player, captures sorted first for better pruning."""
+    moves: List[Move] = []
+    for piece in engine.board.get_all_pieces(engine.current_player):
+        moves.extend(engine.get_effective_legal_moves(piece))
+
+    def _priority(m: Move) -> int:
+        target = engine.board.get_piece(m.to_pos)
+        return PIECE_VALUES.get(target.type.value, 0) if target else 0
+
+    moves.sort(key=_priority, reverse=True)
     return moves
 
+
+def _alpha_beta(
+    engine: GameEngine,
+    depth: int,
+    alpha: int,
+    beta: int,
+    maximizing: bool,
+    bot_color: Color,
+) -> int:
+    if engine.game_over:
+        return 100000 if engine.winner == bot_color else -100000
+
+    if depth == 0:
+        return _evaluate(engine, bot_color)
+
+    moves = _moves_for_search(engine)
+    if not moves:
+        return _evaluate(engine, bot_color)
+
+    if maximizing:
+        value = -999999
+        for move in moves:
+            sim = _copy_engine_for_search(engine)
+            _apply_move_sim(sim, move)
+            value = max(value, _alpha_beta(sim, depth - 1, alpha, beta, False, bot_color))
+            alpha = max(alpha, value)
+            if alpha >= beta:
+                break
+        return value
+    else:
+        value = 999999
+        for move in moves:
+            sim = _copy_engine_for_search(engine)
+            _apply_move_sim(sim, move)
+            value = min(value, _alpha_beta(sim, depth - 1, alpha, beta, True, bot_color))
+            beta = min(beta, value)
+            if alpha >= beta:
+                break
+        return value
+
+
+def _minimax_best_move(
+    engine: GameEngine, bot_color: Color
+) -> Optional[Tuple[str, str, Optional[PieceType]]]:
+    """Run alpha-beta at SEARCH_DEPTH and return the best move found."""
+    best_score = -999999
+    best_move: Optional[Move] = None
+
+    for piece in engine.board.get_all_pieces(bot_color):
+        for move in engine.get_effective_legal_moves(piece):
+            sim = _copy_engine_for_search(engine)
+            _apply_move_sim(sim, move)
+            score = _alpha_beta(
+                sim, SEARCH_DEPTH - 1, -999999, 999999, False, bot_color
+            )
+            if score > best_score:
+                best_score = score
+                best_move = move
+
+    if best_move is None:
+        return None
+    return (
+        best_move.from_pos.to_notation(),
+        best_move.to_pos.to_notation(),
+        best_move.promotion_to,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Random fallback
+# ---------------------------------------------------------------------------
+
+def _random_move(
+    engine: GameEngine, bot_color: Color
+) -> Optional[Tuple[str, str, Optional[PieceType]]]:
+    moves: List[Move] = []
+    for piece in engine.board.get_all_pieces(bot_color):
+        moves.extend(engine.get_effective_legal_moves(piece))
+    if not moves:
+        return None
+    m = random.choice(moves)
+    return m.from_pos.to_notation(), m.to_pos.to_notation(), m.promotion_to
+
+
+# ---------------------------------------------------------------------------
+# Public entry point
+# ---------------------------------------------------------------------------
 
 async def pick_move(
     engine: GameEngine, bot_color: Color
 ) -> Optional[Tuple[str, str, Optional[PieceType]]]:
-    """Ask Claude to pick a move. Returns (from_sq, to_sq, promotion) or None if no moves.
-    Falls back to a random legal move if Claude returns an invalid or unparseable response."""
-    legal = _legal_move_strings(engine, bot_color)
-    if not legal:
-        return None
+    """Pick the best move for the bot. Returns (from_sq, to_sq, promotion) or None."""
+    # Layer 1 — instant win, never miss it
+    winning = _find_winning_move(engine, bot_color)
+    if winning:
+        return winning
 
-    user_content = (
-        f"White is playing as {engine.white_country.value}. "
-        f"Black is playing as {engine.black_country.value}.\n"
-        f"It is {bot_color.value}'s turn.\n\n"
-        f"Board (wP=white pawn, bK=black king, dot=empty):\n"
-        f"{_board_to_text(engine)}\n\n"
-        f"Legal moves for {bot_color.value}:\n"
-        + "\n".join(legal)
-    )
+    # Layer 2 — minimax depth 3
+    best = _minimax_best_move(engine, bot_color)
+    if best:
+        return best
 
-    client = _get_client()
-    response = await client.messages.create(
-        model="claude-opus-4-7",
-        max_tokens=128,
-        system=[
-            {
-                "type": "text",
-                "text": RULES_PROMPT,
-                "cache_control": {"type": "ephemeral"},
-            }
-        ],
-        messages=[{"role": "user", "content": user_content}],
-    )
-
-    text = response.content[0].text.strip()
-    from_sq = to_sq = promo_str = None
-    try:
-        start, end = text.find("{"), text.rfind("}") + 1
-        data = json.loads(text[start:end])
-        from_sq = data.get("from", "").strip()
-        to_sq = data.get("to", "").strip()
-        promo_str = data.get("promotion", "").strip().lower() or None
-    except Exception:
-        pass
-
-    # Validate the move is in the legal list; fall back to random if not
-    chosen = f"{from_sq}-{to_sq}" if from_sq and to_sq else None
-    if not chosen or not any(m.startswith(chosen) for m in legal):
-        chosen = random.choice(legal)
-        parts = chosen.split("-")
-        from_sq = parts[0]
-        rest = parts[1]
-        to_sq, _, promo_str = rest.partition("=")
-        promo_str = promo_str or None
-
-    promotion: Optional[PieceType] = None
-    if promo_str:
-        try:
-            promotion = PieceType(promo_str)
-        except ValueError:
-            promotion = PieceType.QUEEN
-
-    return from_sq, to_sq, promotion
+    # Layer 3 — random fallback (should almost never reach here)
+    return _random_move(engine, bot_color)
