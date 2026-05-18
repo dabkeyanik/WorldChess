@@ -55,12 +55,15 @@ def _find_winning_move(
     bot_country = (engine.white_country if bot_color == Color.WHITE
                    else engine.black_country).value
 
+    candidates: List[Tuple[str, str, Optional[PieceType]]] = []
+
     for piece in engine.board.get_all_pieces(bot_color):
         for move in engine.get_effective_legal_moves(piece):
             if move.to_pos == royal.position:
-                return (move.from_pos.to_notation(),
-                        move.to_pos.to_notation(),
-                        move.promotion_to)
+                candidates.append((move.from_pos.to_notation(),
+                                   move.to_pos.to_notation(),
+                                   move.promotion_to))
+                continue
 
             if not move.is_capture:
                 continue
@@ -70,15 +73,26 @@ def _find_winning_move(
                 (bot_country in ("SAUDI_ARABIA", "JAPAN") and piece.type == PieceType.BISHOP)
             )
             if is_3x3 and _blast_hits_royal(move.to_pos, royal.position, radius=1):
-                return (move.from_pos.to_notation(),
-                        move.to_pos.to_notation(),
-                        move.promotion_to)
+                candidates.append((move.from_pos.to_notation(),
+                                   move.to_pos.to_notation(),
+                                   move.promotion_to))
+                continue
 
             if bot_country == "JEFF" and piece.type == PieceType.QUEEN:
                 if _blast_hits_royal(move.to_pos, royal.position, radius=2):
-                    return (move.from_pos.to_notation(),
-                            move.to_pos.to_notation(),
-                            move.promotion_to)
+                    candidates.append((move.from_pos.to_notation(),
+                                       move.to_pos.to_notation(),
+                                       move.promotion_to))
+
+    # Verify each candidate actually ends the game — catches Ndongo where capturing
+    # the first queen doesn't win (the second queen converts to a king instead).
+    for frm, to, promo in candidates:
+        sim = _copy_engine_for_search(engine)
+        _apply_move_sim(sim, Move(Position.from_notation(frm),
+                                  Position.from_notation(to),
+                                  promotion_to=promo))
+        if sim.game_over and sim.winner == bot_color:
+            return (frm, to, promo)
 
     return None
 

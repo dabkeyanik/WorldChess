@@ -329,8 +329,9 @@ class IndiaRules(CountryRules):
 
     def __init__(self, country: Country, color: Optional[Color] = None):
         super().__init__(country, color)
-        # Python object id of the knight that moved on India's last turn; None if it was a non-knight.
-        self._last_moved_knight_id: Optional[int] = None
+        # (file, rank) of the knight that moved last turn; None if last move was not a knight.
+        # Stored as a coordinate tuple so it survives deepcopy (id() does not).
+        self._last_moved_knight_pos: Optional[tuple] = None
 
     def setup_pieces(self, board: ChessBoard) -> None:
         if self.color == Color.WHITE:
@@ -343,7 +344,9 @@ class IndiaRules(CountryRules):
                 board.place_piece(Piece(PieceType.PAWN, Color.BLACK, Position(file, 7)))
 
     def get_legal_moves(self, piece: Piece, board: ChessBoard) -> List[Move]:
-        if piece.type == PieceType.KNIGHT and id(piece) == self._last_moved_knight_id:
+        if (piece.type == PieceType.KNIGHT
+                and self._last_moved_knight_pos is not None
+                and (piece.position.file, piece.position.rank) == self._last_moved_knight_pos):
             return []   # this knight just moved — it must sit out one turn
         return board.get_legal_moves(piece)
 
@@ -361,11 +364,11 @@ class IndiaRules(CountryRules):
     def apply_move(self, move: Move, board: ChessBoard) -> Dict:
         piece = board.get_piece(move.from_pos)
         result = super().apply_move(move, board)
-        # Track which knight (if any) just moved so it's locked next turn
+        # Track where the moving knight landed so it's locked next turn
         if piece and piece.type == PieceType.KNIGHT:
-            self._last_moved_knight_id = id(piece)
+            self._last_moved_knight_pos = (move.to_pos.file, move.to_pos.rank)
         else:
-            self._last_moved_knight_id = None
+            self._last_moved_knight_pos = None
         return result
 
 
