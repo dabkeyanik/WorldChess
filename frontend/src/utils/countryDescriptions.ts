@@ -11,8 +11,8 @@ export const COUNTRY_DESCRIPTIONS: Record<string, CountryDescription> = {
     name: 'USA',
     emoji: '🇺🇸',
     rules: [
-      'Starts with no rooks',
-      'Knights replaced with Tanks 🛡 — move like a rook but at most 5 squares in any direction',
+      'No rooks; knights replaced with Tanks 🛡 at b1/g1',
+      'Tanks slide up to 5 squares in any direction (like a short-range rook)',
       'Tanks require 2 attacking pieces simultaneously to be captured — a lone attacker cannot take one',
       'Pawns capture in place — when a pawn takes a piece diagonally, it stays on its current square instead of moving forward',
     ],
@@ -30,7 +30,7 @@ export const COUNTRY_DESCRIPTIONS: Record<string, CountryDescription> = {
     name: 'France',
     emoji: '🇫🇷',
     rules: [
-      'The King is Napoléon — moves like a normal king AND like a knight (can jump over pieces in either mode)',
+      'The King is Napoléon — moves like a normal king (1 square any direction) AND can jump like a knight (L-shape, leaps over pieces)',
       'En passant never expires — after an opponent pawn advances 2 squares, you can capture it "in passing" on any future turn, not just immediately after',
       "France's queen is automatically removed from the board after France completes their 15th move",
     ],
