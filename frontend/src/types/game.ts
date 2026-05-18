@@ -32,6 +32,8 @@ export interface GameState {
   black_cartel_boss_dead: boolean;
   white_cartel_boss_selected: boolean;
   black_cartel_boss_selected: boolean;
+  white_cartel_boss_target: string | null;
+  black_cartel_boss_target: string | null;
   poisoned_squares: string[];
   move_history: HistoryEntry[];
   white_time: number;

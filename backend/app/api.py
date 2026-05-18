@@ -84,11 +84,15 @@ async def stream_session(session_id: str, player_id: Optional[str] = None):
                 if gs:
                     if player_id == session.white_player_id:
                         gs["black_cartel_boss"] = None
+                        gs["black_cartel_boss_target"] = None
                     elif player_id == session.black_player_id:
                         gs["white_cartel_boss"] = None
+                        gs["white_cartel_boss_target"] = None
                     else:
                         gs["white_cartel_boss"] = None
                         gs["black_cartel_boss"] = None
+                        gs["white_cartel_boss_target"] = None
+                        gs["black_cartel_boss_target"] = None
                 yield f"data: {json.dumps(data)}\n\n"
         finally:
             if not session_manager.get_session(session_id):
@@ -103,16 +107,20 @@ def get_session(session_id: str, player_id: Optional[str] = None):
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
     data = session.to_dict()
-    # Redact the opponent's cartel boss to preserve secrecy
+    # Redact the opponent's cartel boss and target to preserve secrecy
     gs = data.get("game_state")
     if gs:
         if player_id == session.white_player_id:
             gs["black_cartel_boss"] = None
+            gs["black_cartel_boss_target"] = None
         elif player_id == session.black_player_id:
             gs["white_cartel_boss"] = None
+            gs["white_cartel_boss_target"] = None
         else:
             gs["white_cartel_boss"] = None
             gs["black_cartel_boss"] = None
+            gs["white_cartel_boss_target"] = None
+            gs["black_cartel_boss_target"] = None
     return data
 
 
@@ -235,8 +243,9 @@ def set_cartel_boss(session_id: str, body: CartelBossRequest):
             raise HTTPException(status_code=400, detail="This country does not have a cartel boss")
         pos = Position.from_notation(body.position)
         piece = session.engine.board.get_piece(pos)
-        if not piece or piece.color != color or piece.type.value != "pawn":
-            raise HTTPException(status_code=400, detail="No valid pawn at that position")
+        if (not piece or piece.color != color
+                or piece.type in (PieceType.QUEEN, PieceType.KING)):
+            raise HTTPException(status_code=400, detail="Must be a non-royal piece of your color")
         rules.set_cartel_boss(piece)
         session.touch()
         session_manager.save()
@@ -513,10 +522,10 @@ async def bot_move(session_id: str, body: BotMoveRequest):
     # Auto-select a random cartel boss for Colombia if the bot hasn't chosen one yet
     rules = session.engine.white_rules if bot_color == Color.WHITE else session.engine.black_rules
     if hasattr(rules, "cartel_boss") and not rules.cartel_boss_selected:
-        pawns = [p for p in session.engine.board.get_all_pieces(bot_color)
-                 if p.type == PieceType.PAWN]
-        if pawns:
-            rules.set_cartel_boss(_random.choice(pawns))
+        eligible = [p for p in session.engine.board.get_all_pieces(bot_color)
+                    if p.type not in (PieceType.QUEEN, PieceType.KING)]
+        if eligible:
+            rules.set_cartel_boss(_random.choice(eligible))
 
     # Bot has no time limit — reset its clock so it can never time out
     if bot_color == Color.WHITE:

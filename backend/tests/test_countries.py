@@ -605,88 +605,62 @@ class TestAustralia:
 # ── COLOMBIA ─────────────────────────────────────────────────────────────────
 
 class TestColombia:
-    def test_cartel_boss_sideways_move(self):
-        """Cartel Boss has a sideways move available (once per game)."""
+    def test_target_square_assigned_on_start(self):
+        """Colombia gets a random target square on the enemy's back rank at game start."""
         eng = engine(Country.COLOMBIA, Country.UK)
-        boss = eng.board.get_piece(pos("e2"))
-        eng.white_rules.set_cartel_boss(boss)
+        target = eng.white_rules.target_square
+        assert target is not None, "Target square must be assigned"
+        assert target.rank == 7, "White Colombia's target must be on rank 7 (enemy back rank)"
+        assert 0 <= target.file <= 7
 
-        # Advance boss so d4/f4 are empty
-        apply(eng, "e2", "e4")
-        apply(eng, "a7", "a6")
-
-        boss_piece = eng.board.get_piece(pos("e4"))
-        moves = eng.white_rules.get_legal_moves(boss_piece, eng.board)
-        sideways = [m for m in moves if m.to_pos.rank == boss_piece.position.rank]
-        assert len(sideways) > 0, "Boss should have at least one sideways move"
-
-    def test_cartel_boss_sideways_only_once(self):
-        """Boss can only move sideways once per game."""
+    def test_any_non_royal_piece_can_be_boss(self):
+        """Colombia can designate a knight, bishop, rook, or pawn as the boss."""
         eng = engine(Country.COLOMBIA, Country.UK)
-        boss = eng.board.get_piece(pos("e2"))
-        eng.white_rules.set_cartel_boss(boss)
+        knight = eng.board.get_piece(pos("b1"))
+        assert knight is not None and knight.type == PieceType.KNIGHT
+        eng.white_rules.set_cartel_boss(knight)
+        assert eng.white_rules.cartel_boss is knight
+        assert eng.white_rules.cartel_boss_selected
 
-        apply(eng, "e2", "e4")
-        apply(eng, "a7", "a6")
-        apply(eng, "e4", "d4")   # boss slides sideways — uses the one-time ability
-        apply(eng, "b7", "b6")
-
-        boss_piece = eng.board.get_piece(pos("d4"))
-        moves = eng.white_rules.get_legal_moves(boss_piece, eng.board)
-        sideways = [m for m in moves if m.to_pos.rank == boss_piece.position.rank]
-        assert len(sideways) == 0, "Boss should have no more sideways moves"
-
-    def test_boss_promotion_revives_pawn(self):
-        """Boss reaching the back rank promotes to queen and revives a captured pawn."""
+    def test_boss_reaches_target_becomes_queen(self):
+        """When the boss reaches the target square it converts to a queen."""
         eng = engine(Country.COLOMBIA, Country.UK)
-        # Set e2 pawn as boss
-        boss = eng.board.get_piece(pos("e2"))
-        eng.white_rules.set_cartel_boss(boss)
-        # Simulate a captured white pawn by clearing a2
-        clear(eng.board, "a2")
-        # Teleport boss to d7 (UK has no queen so d8 is empty)
-        clear(eng.board, "e2")
-        clear(eng.board, "d7")   # UK black d-pawn is here — clear it
-        boss.position = pos("d7")
-        boss.has_moved = True
-        eng.board.place_piece(boss)
+        # Force a known target and use a rook as boss
+        eng.white_rules.target_square = pos("d8")
+        # Clear the path: remove d-file pieces
+        clear(eng.board, "d1")   # remove queen
+        clear(eng.board, "d2")   # remove pawn blocking rook
+        rook = eng.board.get_piece(pos("a1"))
+        eng.white_rules.set_cartel_boss(rook)
+
+        # Move rook to d1 then d8 via several moves; simpler: teleport to d7
+        clear(eng.board, "d7")
+        clear(eng.board, "d8")
+        rook.position = pos("d7")
+        rook.has_moved = True
+        eng.board.place_piece(rook)
+        clear(eng.board, "a1")
 
         ok = eng.make_move(make("d7", "d8"))
-        assert ok, "Boss promotion move should succeed"
-        assert eng.board.get_piece(pos("d8")).type == PieceType.QUEEN, \
-            "Boss should promote to queen"
-        assert eng.board.get_piece(pos("a2")) is not None, "A pawn should be revived"
-        assert eng.board.get_piece(pos("a2")).type == PieceType.PAWN
+        assert ok, "Boss move to target square should succeed"
+        piece_at_target = eng.board.get_piece(pos("d8"))
+        assert piece_at_target is not None, "A piece should be at the target"
+        assert piece_at_target.type == PieceType.QUEEN, "Boss must become a queen on reaching target"
 
-    def test_boss_capture_disables_promotion(self):
-        """After the Boss is captured, Colombia pawns can reach the back rank but won't promote."""
+    def test_boss_captured_marks_dead(self):
+        """When the boss is captured, cartel_boss_dead is set."""
         eng = engine(Country.COLOMBIA, Country.UK)
         boss = eng.board.get_piece(pos("e2"))
         eng.white_rules.set_cartel_boss(boss)
 
-        # Advance boss into capture range
         apply(eng, "e2", "e4")
         apply(eng, "a7", "a6")
         apply(eng, "e4", "e5")
-        # Place a black knight that can capture e5 (d7→e5 is df=1,dr=-2 — valid knight move)
         clear(eng.board, "d7")
         place(eng.board, PieceType.KNIGHT, Color.BLACK, "d7")
         apply(eng, "d7", "e5")   # black knight captures the boss
 
         assert eng.white_rules.cartel_boss_dead, "Boss should be marked dead after capture"
-
-        # Now place a white pawn at g7 and try to advance it to g8
-        clear(eng.board, "g8")   # remove any black piece at g8
-        clear(eng.board, "g7")   # clear existing piece
-        wp = Piece(PieceType.PAWN, Color.WHITE, pos("g7"))
-        wp.has_moved = True
-        eng.board.place_piece(wp)
-
-        ok = eng.make_move(make("g7", "g8"))
-        assert ok
-        at_g8 = eng.board.get_piece(pos("g8"))
-        assert at_g8 is not None and at_g8.type == PieceType.PAWN, \
-            "Pawn must NOT promote when the Cartel Boss is dead"
 
 
 # ── MEXICO ───────────────────────────────────────────────────────────────────

@@ -118,6 +118,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   const myCartelBossDead = playerColor === 'white' ? gameState?.white_cartel_boss_dead : gameState?.black_cartel_boss_dead;
   const myCartelBossSelected = playerColor === 'white' ? (gameState?.white_cartel_boss_selected ?? true) : (gameState?.black_cartel_boss_selected ?? true);
   const opponentCartelBossDead = playerColor === 'white' ? gameState?.black_cartel_boss_dead : gameState?.white_cartel_boss_dead;
+  const myCartelBossTarget = playerColor === 'white' ? gameState?.white_cartel_boss_target : gameState?.black_cartel_boss_target;
 
   const needsCartelBossSelection = isColombiaPlayer && !myCartelBossSelected;
 
@@ -421,6 +422,8 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       const isLight = (file + rank) % 2 === 0;
       // Gulag piece is off-board — no square on the board should be highlighted as frozen
       const isGulag = false;
+      // Target square — only visible to the owning Colombia player
+      const isTarget = isColombiaPlayer && notation === myCartelBossTarget;
       const isPoisoned = piece !== undefined && (gameState.poisoned_squares ?? []).includes(notation);
       // Only show the cartel boss highlight to the owning player
       const isCartelBoss = piece !== undefined && notation === myCartelBoss;
@@ -435,7 +438,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
           key={notation}
           className={`square ${isLight ? 'light' : 'dark'} ${isSelected ? 'selected' : ''} ${
             isLegal ? 'legal-move' : ''
-          } ${isGulag ? 'gulag-piece' : ''} ${isPoisoned ? 'poisoned-piece' : ''} ${isCartelBoss ? 'cartel-boss' : ''}`}
+          } ${isGulag ? 'gulag-piece' : ''} ${isPoisoned ? 'poisoned-piece' : ''} ${isCartelBoss ? 'cartel-boss' : ''} ${isTarget ? 'target-square' : ''}`}
           onClick={() => handleSquareClick(notation)}
         >
           {showRank && <span className="coord-rank">{rank + 1}</span>}
@@ -479,30 +482,31 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
         <div className="game-end-modal">
           <div className="game-end-content gulag-picker-modal">
             <h2>Choose Your Cartel Boss</h2>
-            <p className="gulag-instructions">
-              Pick one pawn to secretly designate as the Cartel Boss. They gain a one-time sideways move
-              and promote to a queen with a bonus pawn revival. If captured before promoting, all your
-              promotions are permanently disabled.
-            </p>
+            {myCartelBossTarget && (
+              <p className="gulag-instructions">
+                Your secret target square is <strong>{myCartelBossTarget}</strong> — get any piece
+                there to convert it into a queen. Pick which piece will be the Boss.
+              </p>
+            )}
             <div className="cartel-boss-picker">
               {gameState.pieces
-                .filter(p => p.color === playerColor && p.type === 'pawn')
+                .filter(p => p.color === playerColor && p.type !== 'queen' && p.type !== 'king')
                 .sort((a, b) => a.position.localeCompare(b.position))
                 .map(p => (
                   <button
                     key={p.position}
                     className="cartel-boss-pawn-btn"
                     onClick={() => handleCartelBossSelect(p.position)}
-                    title={`${p.position}`}
+                    title={`${p.type} at ${p.position}`}
                   >
                     <span className={`cartel-boss-pawn-symbol piece-${p.color}`}>
-                      {PIECE_SYMBOLS['pawn']}
+                      {getPieceSymbol(p.type, p.color)}
                     </span>
                     <span className="cartel-boss-pawn-label">{p.position}</span>
                   </button>
                 ))}
             </div>
-            <p className="gulag-hint">The boss's identity is visible to both players.</p>
+            <p className="gulag-hint">Your opponent cannot see which piece you pick or the target square.</p>
           </div>
         </div>
       )}
@@ -637,14 +641,19 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
               Gulag: <strong>{myGulagType ? `${myGulagType} → ${myGulag}` : 'empty'}</strong>
             </p>
           )}
-          {isColombiaPlayer && myCartelBoss && !myCartelBossDead && (
+          {isColombiaPlayer && myCartelBossTarget && (
             <p style={{ marginTop: '8px' }}>
-              Cartel Boss: <strong>{myCartelBoss}</strong>
+              Target: <strong>{myCartelBossTarget}</strong>
+            </p>
+          )}
+          {isColombiaPlayer && myCartelBoss && !myCartelBossDead && (
+            <p style={{ marginTop: '4px' }}>
+              Boss: <strong>{myCartelBoss}</strong>
             </p>
           )}
           {isColombiaPlayer && myCartelBossDead && (
             <p className="error" style={{ marginTop: '8px' }}>
-              ☠ Cartel Boss captured — no promotions!
+              ☠ Cartel Boss captured
             </p>
           )}
         </div>
