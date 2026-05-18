@@ -33,12 +33,13 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   const [blackClock, setBlackClock] = useState<number>(session.game_state?.black_time ?? 900);
   const [botThinking, setBotThinking] = useState(false);
   const botThinkingRef = useRef(false);
+  const [showEndModal, setShowEndModal] = useState(true);
 
   // Sync game state when parent session updates (App.tsx owns the poll)
   useEffect(() => {
     if (session.game_state) {
       setGameState(session.game_state);
-      if (session.game_state.game_over) setGameEnded(true);
+      if (session.game_state.game_over) { setGameEnded(true); setShowEndModal(true); }
     }
   }, [session.game_state?.move_count, session.game_state?.game_over]);
 
@@ -509,7 +510,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
         </div>
       )}
 
-      {(gameEnded || gameState?.game_over) && gameState && (
+      {showEndModal && (gameEnded || gameState?.game_over) && gameState && (
         <div className="game-end-modal">
           <div className="game-end-content">
             <h2>🎮 GAME OVER 🎮</h2>
@@ -552,6 +553,16 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
               </div>
             )}
             <button
+              className="play-again-btn review-btn"
+              style={{ marginTop: '8px' }}
+              onClick={() => {
+                setShowEndModal(false);
+                setViewingIndex((gameState.move_history?.length ?? 1) - 1);
+              }}
+            >
+              🔍 Review Game
+            </button>
+            <button
               onClick={() => { window.location.href = window.location.origin; }}
               className="play-again-btn"
               style={{ marginTop: '8px' }}
@@ -578,9 +589,15 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
                   ? 'Start position'
                   : `After move ${viewingIndex}`}
               </span>
-              <button className="live-btn" onClick={() => setViewingIndex(null)}>
-                ▶ Live
-              </button>
+              {gameState.game_over ? (
+                <button className="live-btn" onClick={() => setShowEndModal(true)}>
+                  ✕ Results
+                </button>
+              ) : (
+                <button className="live-btn" onClick={() => setViewingIndex(null)}>
+                  ▶ Live
+                </button>
+              )}
             </div>
           ) : isSpectator ? null
             : botThinking ? (

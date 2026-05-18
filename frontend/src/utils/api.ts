@@ -111,8 +111,8 @@ class GameAPI {
     return response.data;
   }
 
-  async joinBot(sessionId: string): Promise<{ bot_color: string }> {
-    const response = await this.api.post(`/session/${sessionId}/join-bot`);
+  async joinBot(sessionId: string, difficulty: 'easy' | 'medium' | 'hard' = 'medium'): Promise<{ bot_color: string }> {
+    const response = await this.api.post(`/session/${sessionId}/join-bot`, { difficulty });
     return response.data;
   }
 

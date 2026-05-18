@@ -15,7 +15,7 @@ from typing import List, Optional, Tuple
 from .models.types import Color, PieceType, Position, Move
 from .models.engine import GameEngine
 
-SEARCH_DEPTH = 3
+DEFAULT_DEPTH = 3
 
 PIECE_VALUES: dict[str, int] = {
     "queen":  900,
@@ -192,9 +192,9 @@ def _alpha_beta(
 
 
 def _minimax_best_move(
-    engine: GameEngine, bot_color: Color
+    engine: GameEngine, bot_color: Color, depth: int = DEFAULT_DEPTH
 ) -> Optional[Tuple[str, str, Optional[PieceType]]]:
-    """Run alpha-beta at SEARCH_DEPTH and return the best move found."""
+    """Run alpha-beta at the given depth and return the best move found."""
     best_score = -999999
     best_move: Optional[Move] = None
 
@@ -203,7 +203,7 @@ def _minimax_best_move(
             sim = _copy_engine_for_search(engine)
             _apply_move_sim(sim, move)
             score = _alpha_beta(
-                sim, SEARCH_DEPTH - 1, -999999, 999999, False, bot_color
+                sim, depth - 1, -999999, 999999, False, bot_color
             )
             if score > best_score:
                 best_score = score
@@ -239,7 +239,7 @@ def _random_move(
 # ---------------------------------------------------------------------------
 
 async def pick_move(
-    engine: GameEngine, bot_color: Color
+    engine: GameEngine, bot_color: Color, depth: int = DEFAULT_DEPTH
 ) -> Optional[Tuple[str, str, Optional[PieceType]]]:
     """Pick the best move for the bot. Returns (from_sq, to_sq, promotion) or None."""
     # Layer 1 — instant win, never miss it
@@ -247,8 +247,8 @@ async def pick_move(
     if winning:
         return winning
 
-    # Layer 2 — minimax depth 3
-    best = _minimax_best_move(engine, bot_color)
+    # Layer 2 — minimax at requested depth
+    best = _minimax_best_move(engine, bot_color, depth=depth)
     if best:
         return best
 

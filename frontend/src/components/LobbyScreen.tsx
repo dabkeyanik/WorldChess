@@ -12,7 +12,7 @@ interface LobbyScreenProps {
   playerColor: 'white' | 'black' | null;
   isSpectator: boolean;
   onCreateSession: () => void;
-  onCreateBotGame: () => void;
+  onCreateBotGame: (difficulty: 'easy' | 'medium' | 'hard') => void;
   onJoinSession: (sessionId: string) => void;
   onReady: (country: string) => void;
   onUnready: () => void;
@@ -96,6 +96,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
   onReady,
   onUnready,
 }) => {
+  const [difficulty, setDifficulty] = useState<'easy' | 'medium' | 'hard'>('medium');
   const [countries, setCountries] = useState<string[]>([]);
   const [sessionIdInput, setSessionIdInput] = useState('');
   const [myChoice, setMyChoice] = useState('');
@@ -185,9 +186,20 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
           <button onClick={onCreateSession} className="btn btn-primary">
             Create New Game
           </button>
-          <button onClick={onCreateBotGame} className="btn btn-secondary">
-            🤖 Play vs Bot
-          </button>
+          <div className="bot-game-row">
+            <select
+              className="difficulty-select"
+              value={difficulty}
+              onChange={e => setDifficulty(e.target.value as 'easy' | 'medium' | 'hard')}
+            >
+              <option value="easy">Easy</option>
+              <option value="medium">Medium</option>
+              <option value="hard">Hard</option>
+            </select>
+            <button onClick={() => onCreateBotGame(difficulty)} className="btn btn-secondary">
+              🤖 Play vs Bot
+            </button>
+          </div>
           <div className="or-divider">OR</div>
           <div className="join-section">
             <input

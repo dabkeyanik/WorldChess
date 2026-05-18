@@ -72,12 +72,12 @@ const App: React.FC = () => {
     return () => es.close();
   }, [session?.session_id]);
 
-  const handleCreateBotGame = async () => {
+  const handleCreateBotGame = async (difficulty: 'easy' | 'medium' | 'hard' = 'medium') => {
     setError('');
     try {
       const sessionId = await gameAPI.createSession();
       await gameAPI.joinSession(sessionId, playerId);
-      await gameAPI.joinBot(sessionId);
+      await gameAPI.joinBot(sessionId, difficulty);
       const newSession = await gameAPI.getSession(sessionId, playerId);
       setSession(newSession);
       setPlayerColor('white');
