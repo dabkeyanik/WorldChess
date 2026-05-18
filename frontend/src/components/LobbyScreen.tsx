@@ -305,8 +305,12 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   </>
                 )}
 
-                {/* Country card sits at the bottom — variable height doesn't affect buttons above */}
-                {myChoice && !isRandom && <CountryCard country={myChoice} />}
+                {/* Fixed-height wrapper prevents lobby from shifting when card content changes */}
+                {!isRandom && (
+                  <div className="country-card-wrap">
+                    {myChoice && <CountryCard country={myChoice} />}
+                  </div>
+                )}
               </div>
 
               {/* Opponent status — no country info shown */}
