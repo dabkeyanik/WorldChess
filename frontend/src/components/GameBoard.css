@@ -834,83 +834,107 @@
 
 /* ── CARTOON theme ───────────────────────────────────────────────────────── */
 /*
- * Thick 3px outline + an offset drop-shadow for cartoon "pop" depth.
- * White pieces: warm cream with dark brown outline + orange depth shadow.
- * Black pieces: deep indigo with light outline + indigo depth shadow.
- * Special piece colours stay the same — they work against either outline.
+ * CARTOON — vivid saturated colours, double-border cell-shading, bold comic shadow.
+ *
+ * How the double-border works: the 2px white inner shadow renders inside the
+ * 4px black outer shadow, producing a classic cartoon cell-shading ring:
+ *   piece colour → 2px white → 2px black
+ * The 5px down-right coloured shadow gives comic-book page depth.
  */
 
 [data-piece-theme="cartoon"] .piece-white {
-  color: #fff8e7;
+  color: #ffd700;   /* vivid cartoon gold */
   filter:
-    drop-shadow( 0  3px 0 #1a0500)
-    drop-shadow( 0 -3px 0 #1a0500)
-    drop-shadow( 3px  0  0 #1a0500)
-    drop-shadow(-3px  0  0 #1a0500)
-    drop-shadow( 3px  3px 0 #c2410c);
+    drop-shadow( 0  4px 0 #000) drop-shadow( 0 -4px 0 #000)
+    drop-shadow( 4px  0  0 #000) drop-shadow(-4px  0  0 #000)
+    drop-shadow( 0  2px 0 #fff) drop-shadow( 0 -2px 0 #fff)
+    drop-shadow( 2px  0  0 #fff) drop-shadow(-2px  0  0 #fff)
+    drop-shadow( 4px  6px 0 #7a5800);  /* gold comic depth shadow */
 }
 
 [data-piece-theme="cartoon"] .piece-black {
-  color: #1e1b4b;
+  color: #00c8ff;   /* vivid cartoon cyan */
   filter:
-    drop-shadow( 0  3px 0 #e0e7ff)
-    drop-shadow( 0 -3px 0 #e0e7ff)
-    drop-shadow( 3px  0  0 #e0e7ff)
-    drop-shadow(-3px  0  0 #e0e7ff)
-    drop-shadow( 3px  3px 0 #4338ca);
+    drop-shadow( 0  4px 0 #000) drop-shadow( 0 -4px 0 #000)
+    drop-shadow( 4px  0  0 #000) drop-shadow(-4px  0  0 #000)
+    drop-shadow( 0  2px 0 #fff) drop-shadow( 0 -2px 0 #fff)
+    drop-shadow( 2px  0  0 #fff) drop-shadow(-2px  0  0 #fff)
+    drop-shadow( 4px  6px 0 #005a70);  /* cyan comic depth shadow */
 }
 
-/* Cartoon special pieces keep their distinctive colour;
-   the outline/depth shadow from the theme still applies */
-[data-piece-theme="cartoon"] .piece-white.px-napoleon    { color: #fbbf24; }
-[data-piece-theme="cartoon"] .piece-black.px-napoleon    { color: #92400e; }
-[data-piece-theme="cartoon"] .piece-white.px-tsar        { color: #fca5a5; }
-[data-piece-theme="cartoon"] .piece-black.px-tsar        { color: #7f1d1d; }
-[data-piece-theme="cartoon"] .piece-white.px-uk-king     { color: #e9d5ff; }
-[data-piece-theme="cartoon"] .piece-black.px-uk-king     { color: #3b0764; }
-[data-piece-theme="cartoon"] .piece-white.px-pope        { color: #fef08a; }
-[data-piece-theme="cartoon"] .piece-black.px-pope        { color: #713f12; }
-[data-piece-theme="cartoon"] .piece-white.px-tank        { color: #86efac; }
-[data-piece-theme="cartoon"] .piece-black.px-tank        { color: #14532d; }
-[data-piece-theme="cartoon"] .piece-white.px-explosion   { color: #fdba74; }
-[data-piece-theme="cartoon"] .piece-white.px-desert-blast{ color: #fcd34d; }
-[data-piece-theme="cartoon"] .piece-white.px-sakura-blast{ color: #fda4af; }
-[data-piece-theme="cartoon"] .piece-white.px-nuclear     { color: #bef264; }
-[data-piece-theme="cartoon"] .piece-white.px-poison      { color: #6ee7b7; }
-[data-piece-theme="cartoon"] .piece-white.px-shielded    { color: #93c5fd; }
-[data-piece-theme="cartoon"] .piece-white.px-ndongo-queen{ color: #f9a8d4; }
+/* Cartoon special pieces: use the same double-border filter, just override colour */
+[data-piece-theme="cartoon"] .piece-white.px-napoleon    { color: #ff9900; }  /* vivid orange-gold */
+[data-piece-theme="cartoon"] .piece-black.px-napoleon    { color: #7a3300; }
+[data-piece-theme="cartoon"] .piece-white.px-tsar        { color: #ff4444; }  /* vivid red */
+[data-piece-theme="cartoon"] .piece-black.px-tsar        { color: #660000; }
+[data-piece-theme="cartoon"] .piece-white.px-uk-king     { color: #cc44ff; }  /* vivid purple */
+[data-piece-theme="cartoon"] .piece-black.px-uk-king     { color: #440066; }
+[data-piece-theme="cartoon"] .piece-white.px-pope        { color: #ffee44; }  /* bright holy yellow */
+[data-piece-theme="cartoon"] .piece-white.px-tank        { color: #44dd44; }  /* vivid green */
+[data-piece-theme="cartoon"] .piece-white.px-explosion   { color: #ff6600; }  /* vivid orange */
+[data-piece-theme="cartoon"] .piece-white.px-desert-blast{ color: #ffcc00; }  /* vivid amber */
+[data-piece-theme="cartoon"] .piece-white.px-sakura-blast{ color: #ff4488; }  /* vivid pink */
+[data-piece-theme="cartoon"] .piece-white.px-nuclear     { color: #aaff00; }  /* vivid lime */
+[data-piece-theme="cartoon"] .piece-white.px-poison      { color: #00ff88; }  /* vivid teal */
+[data-piece-theme="cartoon"] .piece-white.px-shielded    { color: #4488ff; }  /* vivid blue */
+[data-piece-theme="cartoon"] .piece-white.px-ndongo-queen{ color: #ff44cc; }  /* vivid magenta */
 
-/* ── RETRO theme (terminal green, letter symbols) ────────────────────────── */
+/* ── RETRO / BIT-ART theme ───────────────────────────────────────────────── */
 /*
- * Green-phosphor CRT terminal aesthetic.
- * White pieces: bright terminal green.
- * Black pieces: dark terminal green.
- * All special piece colours are overridden — retro uses a 2-colour palette.
+ * Press Start 2P font at 22px gives crisp 8-bit block letters.
+ * NES warm amber for white pieces, cool NES purple for black.
+ * Asymmetric top-left highlight (-1px, -2px) mimics how classic sprites
+ * show a light source from the top-left — the defining trick of 8-bit art.
+ * All special piece colours are overridden; retro uses its own NES palette.
  */
 
 [data-piece-theme="retro"] .piece-white,
 [data-piece-theme="retro"] .piece-white[class*="px-"] {
-  color: #00e676;
-  font-family: 'VT323', monospace;
-  font-size: 38px;
+  color: #f8a000;               /* NES warm amber */
+  font-family: 'Press Start 2P', monospace;
+  font-size: 22px;
+  line-height: 1;
   filter:
-    drop-shadow( 0  2px 0 #001a00)
-    drop-shadow( 0 -2px 0 #001a00)
-    drop-shadow( 2px  0  0 #001a00)
-    drop-shadow(-2px  0  0 #001a00);
+    drop-shadow(-1px -2px 0 #fce8a0)   /* sprite top-left highlight */
+    drop-shadow( 0  2px 0 #382800)
+    drop-shadow( 0 -2px 0 #382800)
+    drop-shadow( 2px  0  0 #382800)
+    drop-shadow(-2px  0  0 #382800);
 }
 
 [data-piece-theme="retro"] .piece-black,
 [data-piece-theme="retro"] .piece-black[class*="px-"] {
-  color: #006633;
-  font-family: 'VT323', monospace;
-  font-size: 38px;
+  color: #7040c0;               /* NES cool purple */
+  font-family: 'Press Start 2P', monospace;
+  font-size: 22px;
+  line-height: 1;
   filter:
-    drop-shadow( 0  2px 0 #00e676)
-    drop-shadow( 0 -2px 0 #00e676)
-    drop-shadow( 2px  0  0 #00e676)
-    drop-shadow(-2px  0  0 #00e676);
+    drop-shadow(-1px -2px 0 #c0a0ff)   /* sprite top-left highlight */
+    drop-shadow( 0  2px 0 #180030)
+    drop-shadow( 0 -2px 0 #180030)
+    drop-shadow( 2px  0  0 #180030)
+    drop-shadow(-2px  0  0 #180030);
 }
 
-/* Keep king the same size as other pieces in retro (letters don't need size bump) */
-[data-piece-theme="retro"] [data-piece="black-king"] { font-size: 38px; }
+/* Override black-king size bump — Press Start 2P doesn't need it */
+[data-piece-theme="retro"] [data-piece="black-king"] { font-size: 22px; }
+
+/* Retro special pieces use NES palette accent colours */
+[data-piece-theme="retro"] .piece-white.px-napoleon    { color: #f8d000; }  /* NES yellow */
+[data-piece-theme="retro"] .piece-white.px-tsar        { color: #f83800; }  /* NES red */
+[data-piece-theme="retro"] .piece-white.px-uk-king     { color: #a800f8; }  /* NES magenta */
+[data-piece-theme="retro"] .piece-white.px-pope        { color: #f8e800; }  /* NES bright yellow */
+[data-piece-theme="retro"] .piece-white.px-tank        { color: #00c800; }  /* NES green */
+[data-piece-theme="retro"] .piece-white.px-explosion   { color: #f86000; }  /* NES orange */
+[data-piece-theme="retro"] .piece-white.px-desert-blast{ color: #f8c000; }  /* NES gold */
+[data-piece-theme="retro"] .piece-white.px-sakura-blast{ color: #f800a0; }  /* NES pink */
+[data-piece-theme="retro"] .piece-white.px-nuclear     { color: #80f800; }  /* NES lime */
+[data-piece-theme="retro"] .piece-white.px-poison      { color: #00f880; }  /* NES mint */
+[data-piece-theme="retro"] .piece-white.px-shielded    { color: #0080f8; }  /* NES blue */
+[data-piece-theme="retro"] .piece-white.px-ndongo-queen{ color: #f800f8; }  /* NES magenta */
+[data-piece-theme="retro"] .piece-black.px-napoleon    { color: #704000; }
+[data-piece-theme="retro"] .piece-black.px-tsar        { color: #700000; }
+[data-piece-theme="retro"] .piece-black.px-uk-king     { color: #380070; }
+[data-piece-theme="retro"] .piece-black.px-tank        { color: #004000; }
+[data-piece-theme="retro"] .piece-black.px-explosion   { color: #702000; }
+[data-piece-theme="retro"] .piece-black.px-ndongo-queen{ color: #700060; }
