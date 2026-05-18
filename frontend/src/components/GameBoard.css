@@ -848,19 +848,15 @@
 [data-piece-theme="cartoon"] .piece-white,
 [data-piece-theme="cartoon"] .piece-white[class*="px-"] {
   color: transparent;
-  -webkit-text-stroke: 3px #ffd700;
-  filter:
-    drop-shadow( 0  5px 0 #000) drop-shadow( 0 -5px 0 #000)
-    drop-shadow( 5px  0  0 #000) drop-shadow(-5px  0  0 #000);
+  -webkit-text-stroke: 1.5px #ffd700;
+  filter: none;
 }
 
 [data-piece-theme="cartoon"] .piece-black,
 [data-piece-theme="cartoon"] .piece-black[class*="px-"] {
   color: transparent;
-  -webkit-text-stroke: 3px #00c8ff;
-  filter:
-    drop-shadow( 0  5px 0 #000) drop-shadow( 0 -5px 0 #000)
-    drop-shadow( 5px  0  0 #000) drop-shadow(-5px  0  0 #000);
+  -webkit-text-stroke: 1.5px #00c8ff;
+  filter: none;
 }
 
 /* ── RETRO / BIT-ART theme ───────────────────────────────────────────────── */
