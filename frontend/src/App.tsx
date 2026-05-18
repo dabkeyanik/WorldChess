@@ -221,7 +221,7 @@ const App: React.FC = () => {
       <header className="app-header">
         <h1>World Chess</h1>
         <div className="piece-theme-bar">
-          {(['pixel', 'cartoon', 'retro'] as PieceTheme[]).map(t => (
+          {(['pixel', 'cartoon', 'retro', 'classic', '3d'] as PieceTheme[]).map(t => (
             <button
               key={t}
               className={`piece-theme-btn${pieceTheme === t ? ' active' : ''} ptb-${t}`}

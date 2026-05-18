@@ -26,7 +26,7 @@ export function coordinatesToNotation(file: number, rank: number): string {
   return `${indexToFile(file)}${indexToRank(rank)}`;
 }
 
-export type PieceTheme = 'pixel' | 'cartoon' | 'retro';
+export type PieceTheme = 'pixel' | 'cartoon' | 'retro' | 'classic' | '3d';
 
 const SYMBOLS: Record<PieceTheme, Record<string, Record<string, string>>> = {
   pixel: {
@@ -40,6 +40,14 @@ const SYMBOLS: Record<PieceTheme, Record<string, Record<string, string>>> = {
   retro: {
     white: { pawn: 'P', rook: 'R', knight: 'N', bishop: 'B', queen: 'Q', king: 'K' },
     black: { pawn: 'p', rook: 'r', knight: 'n', bishop: 'b', queen: 'q', king: 'k' },
+  },
+  classic: {
+    white: { pawn: '♙', rook: '♖', knight: '♘', bishop: '♗', queen: '♕', king: '♔' },
+    black: { pawn: '♟', rook: '♜', knight: '♞', bishop: '♝', queen: '♛', king: '♚' },
+  },
+  '3d': {
+    white: { pawn: '♙', rook: '♖', knight: '♘', bishop: '♗', queen: '♕', king: '♔' },
+    black: { pawn: '♟', rook: '♜', knight: '♞', bishop: '♝', queen: '♛', king: '♚' },
   },
 };
 
