@@ -126,10 +126,10 @@ export const COUNTRY_DESCRIPTIONS: Record<string, CountryDescription> = {
     name: 'Colombia',
     emoji: '🇨🇴',
     rules: [
-      'At the start, secretly pick one pawn as the Cartel Boss — your opponent cannot see which one',
-      'The Cartel Boss moves like a normal pawn but gets one free sideways move (1 square left or right) usable at any point',
-      'If the Boss reaches the enemy back rank: it promotes to a queen and one previously captured pawn returns to the board',
-      'If the Boss is captured before promoting: Colombia permanently loses the ability to promote any pawn',
+      'At game start, a random target square on the enemy\'s back rank is secretly assigned to you',
+      'You then pick any piece (except your queen and king) as the secret Cartel Boss',
+      'If the Boss reaches the target square it immediately becomes a queen',
+      'Both the target square and the Boss\'s identity are hidden from your opponent',
     ],
   },
 };

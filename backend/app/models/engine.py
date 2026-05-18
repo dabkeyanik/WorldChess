@@ -314,6 +314,8 @@ class GameEngine:
             "black_cartel_boss_dead": False,
             "white_cartel_boss_selected": True,
             "black_cartel_boss_selected": True,
+            "white_cartel_boss_target": None,
+            "black_cartel_boss_target": None,
             "move_history": history,
             "white_time": round(white_time, 1),
             "black_time": round(black_time, 1),
@@ -329,15 +331,19 @@ class GameEngine:
                 state[type_key] = rules.gulag_piece.type.value
 
         # Expose cartel boss info for Colombia players
-        for rules, boss_key, dead_key, sel_key in (
-            (self.white_rules, "white_cartel_boss", "white_cartel_boss_dead", "white_cartel_boss_selected"),
-            (self.black_rules, "black_cartel_boss", "black_cartel_boss_dead", "black_cartel_boss_selected"),
+        for rules, boss_key, dead_key, sel_key, target_key in (
+            (self.white_rules, "white_cartel_boss", "white_cartel_boss_dead",
+             "white_cartel_boss_selected", "white_cartel_boss_target"),
+            (self.black_rules, "black_cartel_boss", "black_cartel_boss_dead",
+             "black_cartel_boss_selected", "black_cartel_boss_target"),
         ):
             if hasattr(rules, "cartel_boss"):
                 if rules.cartel_boss:
                     state[boss_key] = rules.cartel_boss.position.to_notation()
                 state[dead_key] = rules.cartel_boss_dead
                 state[sel_key] = rules.cartel_boss_selected
+                if hasattr(rules, "target_square") and rules.target_square:
+                    state[target_key] = rules.target_square.to_notation()
 
         # Expose poisoned piece positions (Australia mechanic)
         poisoned: list = []

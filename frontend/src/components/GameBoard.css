@@ -144,6 +144,18 @@
   outline-offset: -3px;
 }
 
+.square.target-square::after {
+  content: '★';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 22px;
+  color: rgba(255, 215, 0, 0.7);
+  pointer-events: none;
+  z-index: 1;
+}
+
 .square.cartel-boss { background-color: rgba(243,156,18,0.45) !important; }
 .square.cartel-boss .piece {
   filter: drop-shadow(0 0 7px #f39c12) drop-shadow(0 0 3px #f1c40f);
