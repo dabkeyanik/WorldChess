@@ -84,17 +84,57 @@ class CountryRules:
 
 
 class USARules(CountryRules):
-    """USA: No Rooks, Pawns can attack without moving"""
+    """USA: No rooks; knights replaced by Tanks (rook-type, 5-square range, needs 2 attackers to capture);
+    pawns attack in place."""
+
+    _TANK_DIRS = [(0, 1), (0, -1), (1, 0), (-1, 0)]
 
     def setup_pieces(self, board: ChessBoard) -> None:
         if self.color == Color.WHITE:
-            board.remove_piece(Position(0, 0))
-            board.remove_piece(Position(7, 0))
+            board.remove_piece(Position(0, 0))   # a1 rook
+            board.remove_piece(Position(7, 0))   # h1 rook
+            for file in (1, 6):                  # b1, g1: knights → tanks
+                board.remove_piece(Position(file, 0))
+                board.place_piece(Piece(PieceType.ROOK, Color.WHITE, Position(file, 0)))
         elif self.color == Color.BLACK:
-            board.remove_piece(Position(0, 7))
-            board.remove_piece(Position(7, 7))
+            board.remove_piece(Position(0, 7))   # a8 rook
+            board.remove_piece(Position(7, 7))   # h8 rook
+            for file in (1, 6):                  # b8, g8: knights → tanks
+                board.remove_piece(Position(file, 7))
+                board.place_piece(Piece(PieceType.ROOK, Color.BLACK, Position(file, 7)))
+
+    def _get_tank_moves(self, piece: Piece, board: ChessBoard) -> List[Move]:
+        """Rook movement capped at 5 squares per direction."""
+        moves = []
+        for df, dr in self._TANK_DIRS:
+            for dist in range(1, 6):
+                target_pos = Position(piece.position.file + df * dist,
+                                      piece.position.rank + dr * dist)
+                if not board.is_valid_position(target_pos):
+                    break
+                target = board.get_piece(target_pos)
+                if target is None:
+                    moves.append(Move(piece.position, target_pos))
+                elif target.color != piece.color:
+                    moves.append(Move(piece.position, target_pos, is_capture=True))
+                    break
+                else:
+                    break
+        return moves
+
+    def allows_capture_at(self, target_pos: Position, board: ChessBoard) -> bool:
+        target = board.get_piece(target_pos)
+        if target and target.type == PieceType.ROOK and target.color == self.color:
+            opp = Color.BLACK if self.color == Color.WHITE else Color.WHITE
+            attackers = sum(1 for p in board.get_all_pieces(opp)
+                            if board._can_attack(p, target_pos))
+            return attackers >= 2
+        return True
 
     def get_legal_moves(self, piece: Piece, board: ChessBoard) -> List[Move]:
+        if piece.type == PieceType.ROOK:
+            return self._get_tank_moves(piece, board)
+
         moves = board.get_legal_moves(piece)
 
         if piece.type == PieceType.PAWN:

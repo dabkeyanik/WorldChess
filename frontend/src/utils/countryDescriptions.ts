@@ -12,6 +12,8 @@ export const COUNTRY_DESCRIPTIONS: Record<string, CountryDescription> = {
     emoji: '🇺🇸',
     rules: [
       'Starts with no rooks',
+      'Knights replaced with Tanks 🛡 — move like a rook but at most 5 squares in any direction',
+      'Tanks require 2 attacking pieces simultaneously to be captured — a lone attacker cannot take one',
       'Pawns capture in place — when a pawn takes a piece diagonally, it stays on its current square instead of moving forward',
     ],
   },

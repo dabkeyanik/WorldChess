@@ -165,6 +165,8 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
 
     if (country === 'COLOMBIA' && piece.type === 'pawn' && piece.position === bossPos && piece.color === playerColor) return '👑';
 
+    if (country === 'USA' && piece.type === 'rook') return '🛡';
+
     if (country === 'AUSTRALIA' && piece.type === 'bishop') return '☠';
 
     if (country === 'MEXICO' && piece.type === 'pawn') {
