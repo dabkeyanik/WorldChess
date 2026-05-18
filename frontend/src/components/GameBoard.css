@@ -848,14 +848,14 @@
 [data-piece-theme="cartoon"] .piece-white,
 [data-piece-theme="cartoon"] .piece-white[class*="px-"] {
   color: transparent;
-  -webkit-text-stroke: 1.5px #ffd700;
+  -webkit-text-stroke: 1.5px #ff2233;
   filter: none;
 }
 
 [data-piece-theme="cartoon"] .piece-black,
 [data-piece-theme="cartoon"] .piece-black[class*="px-"] {
   color: transparent;
-  -webkit-text-stroke: 1.5px #00c8ff;
+  -webkit-text-stroke: 1.5px #3355ff;
   filter: none;
 }
 
