@@ -859,6 +859,68 @@
   filter: none;
 }
 
+/* ── CLASSIC theme ───────────────────────────────────────────────────────── */
+/*
+ * Pure white / pure black with a clean 1px outline. No decoration.
+ * Special piece colours still apply via the px-* classes.
+ */
+
+[data-piece-theme="classic"] .piece-white {
+  color: #ffffff;
+  filter:
+    drop-shadow(0  1px 0 rgba(0,0,0,0.9))
+    drop-shadow(0 -1px 0 rgba(0,0,0,0.9))
+    drop-shadow( 1px 0  0 rgba(0,0,0,0.9))
+    drop-shadow(-1px 0  0 rgba(0,0,0,0.9));
+}
+
+[data-piece-theme="classic"] .piece-black {
+  color: #111111;
+  filter:
+    drop-shadow(0  1px 0 rgba(255,255,255,0.85))
+    drop-shadow(0 -1px 0 rgba(255,255,255,0.85))
+    drop-shadow( 1px 0  0 rgba(255,255,255,0.85))
+    drop-shadow(-1px 0  0 rgba(255,255,255,0.85));
+}
+
+/* ── 3D theme ────────────────────────────────────────────────────────────── */
+/*
+ * Warm ivory / dark ebony pieces with directional lighting from top-left.
+ * A bright highlight (-2px,-3px) simulates the light source catching the
+ * rounded surface; a graduated brown/black offset shadow (2px,4px → 3px,6px)
+ * simulates the piece casting an elevation shadow on the board.
+ */
+
+[data-piece-theme="3d"] .piece-white {
+  color: #f2e8d0;
+  filter:
+    drop-shadow(-2px -3px 0 #ffffff)
+    drop-shadow(-1px -1px 0 #ffe8c0)
+    drop-shadow( 1px  2px 0 #8a6030)
+    drop-shadow( 2px  4px 0 #4a3018)
+    drop-shadow( 3px  6px 0 #201008)
+    drop-shadow(0  1px 0 #201008)
+    drop-shadow(0 -1px 0 #201008)
+    drop-shadow( 1px 0  0 #201008)
+    drop-shadow(-1px 0  0 #201008);
+}
+
+[data-piece-theme="3d"] .piece-black {
+  color: #1c1610;
+  filter:
+    drop-shadow(-2px -3px 0 #786050)
+    drop-shadow(-1px -1px 0 #503828)
+    drop-shadow( 1px  2px 0 #000000)
+    drop-shadow( 2px  4px 0 #000000)
+    drop-shadow( 3px  6px 0 #000000)
+    drop-shadow(0  1px 0 rgba(180,140,100,0.45))
+    drop-shadow(0 -1px 0 rgba(180,140,100,0.45))
+    drop-shadow( 1px 0  0 rgba(180,140,100,0.45))
+    drop-shadow(-1px 0  0 rgba(180,140,100,0.45));
+}
+
+/* 3D special pieces keep their px-* colours; the elevation filter applies from above */
+
 /* ── RETRO / BIT-ART theme ───────────────────────────────────────────────── */
 /*
  * Press Start 2P font at 22px gives crisp 8-bit block letters.
