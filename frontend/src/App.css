@@ -114,10 +114,8 @@ body {
     drop-shadow(1px 0 0 #3a1a06) drop-shadow(-1px 0 0 #3a1a06);
 }
 
-/* Retro preview button — Press Start 2P NES amber */
+/* Retro preview button — NES amber chess symbol */
 .ptb-retro span:first-child {
-  font-family: 'Press Start 2P', monospace;
-  font-size: 14px;
   color: #f8a000;
   filter:
     drop-shadow(-1px -1px 0 #fce8a0)

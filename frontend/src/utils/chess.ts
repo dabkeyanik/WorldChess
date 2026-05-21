@@ -38,8 +38,8 @@ const SYMBOLS: Record<PieceTheme, Record<string, Record<string, string>>> = {
     black: { pawn: '♟', rook: '♜', knight: '♞', bishop: '♝', queen: '♛', king: '♚' },
   },
   retro: {
-    white: { pawn: 'P', rook: 'R', knight: 'N', bishop: 'B', queen: 'Q', king: 'K' },
-    black: { pawn: 'p', rook: 'r', knight: 'n', bishop: 'b', queen: 'q', king: 'k' },
+    white: { pawn: '♙', rook: '♖', knight: '♘', bishop: '♗', queen: '♕', king: '♔' },
+    black: { pawn: '♟', rook: '♜', knight: '♞', bishop: '♝', queen: '♛', king: '♚' },
   },
   classic: {
     white: { pawn: '♙', rook: '♖', knight: '♘', bishop: '♗', queen: '♕', king: '♔' },
