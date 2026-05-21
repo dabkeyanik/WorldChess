@@ -72,7 +72,11 @@ const App: React.FC = () => {
       const color =
         sess.white_player_id === playerId ? 'white' :
         sess.black_player_id === playerId ? 'black' : null;
-      if (!color || sess.status === 'finished') {
+      const bothJoined = !!(sess.white_player_id && sess.black_player_id);
+      // Don't auto-rejoin a waiting session where only one player has joined —
+      // that would drop the user into a lobby waiting for a stranger instead of
+      // showing the home screen with the bot/create options.
+      if (!color || sess.status === 'finished' || (sess.status === 'waiting' && !bothJoined)) {
         localStorage.removeItem('worldchess_last_session');
         return;
       }
