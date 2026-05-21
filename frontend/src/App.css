@@ -333,10 +333,13 @@ code {
 
 @keyframes blink { 50% { opacity: 0; } }
 
-/* Monospace everything */
+/* Monospace everything — but pieces need the system font to render chess glyphs */
 .App[data-theme="retro"],
 .App[data-theme="retro"] * {
   font-family: 'VT323', 'Courier New', Courier, monospace !important;
+}
+.App[data-theme="retro"] .piece {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
 }
 
 .App[data-theme="retro"] { color: #00e676; }
