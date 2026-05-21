@@ -947,33 +947,24 @@
 [data-piece-theme="retro"] .piece-white,
 [data-piece-theme="retro"] .piece-white[class*="px-"] {
   color: #f8a000;               /* NES warm amber */
-  font-family: 'Press Start 2P', monospace;
-  font-size: 22px;
-  line-height: 1;
   filter:
-    drop-shadow(-1px -2px 0 #fce8a0)   /* sprite top-left highlight */
-    drop-shadow( 0  2px 0 #382800)
-    drop-shadow( 0 -2px 0 #382800)
-    drop-shadow( 2px  0  0 #382800)
-    drop-shadow(-2px  0  0 #382800);
+    drop-shadow(-2px -2px 0 #fce8a0)   /* sprite top-left highlight */
+    drop-shadow( 0  3px 0 #382800)
+    drop-shadow( 0 -3px 0 #382800)
+    drop-shadow( 3px  0  0 #382800)
+    drop-shadow(-3px  0  0 #382800);
 }
 
 [data-piece-theme="retro"] .piece-black,
 [data-piece-theme="retro"] .piece-black[class*="px-"] {
   color: #7040c0;               /* NES cool purple */
-  font-family: 'Press Start 2P', monospace;
-  font-size: 22px;
-  line-height: 1;
   filter:
-    drop-shadow(-1px -2px 0 #c0a0ff)   /* sprite top-left highlight */
-    drop-shadow( 0  2px 0 #180030)
-    drop-shadow( 0 -2px 0 #180030)
-    drop-shadow( 2px  0  0 #180030)
-    drop-shadow(-2px  0  0 #180030);
+    drop-shadow(-2px -2px 0 #c0a0ff)   /* sprite top-left highlight */
+    drop-shadow( 0  3px 0 #180030)
+    drop-shadow( 0 -3px 0 #180030)
+    drop-shadow( 3px  0  0 #180030)
+    drop-shadow(-3px  0  0 #180030);
 }
-
-/* Override black-king size bump — Press Start 2P doesn't need it */
-[data-piece-theme="retro"] [data-piece="black-king"] { font-size: 22px; }
 
 /* Retro special pieces use NES palette accent colours */
 [data-piece-theme="retro"] .piece-white.px-napoleon    { color: #f8d000; }  /* NES yellow */
