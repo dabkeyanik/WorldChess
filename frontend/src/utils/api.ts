@@ -27,6 +27,30 @@ class GameAPI {
     return response.data.session_id;
   }
 
+  async createPublicSession(): Promise<string> {
+    const response = await this.api.post('/session', { public: true });
+    return response.data.session_id;
+  }
+
+  async getLobby(): Promise<{ session_id: string; created_at: number }[]> {
+    const response = await this.api.get('/lobby');
+    return response.data.sessions;
+  }
+
+  async quickMatch(playerId: string): Promise<{ matched: boolean; session_id?: string; player_color?: string }> {
+    const response = await this.api.post('/quickmatch', { player_id: playerId });
+    return response.data;
+  }
+
+  async quickMatchStatus(playerId: string): Promise<{ in_queue: boolean; matched: boolean; session_id?: string; player_color?: string }> {
+    const response = await this.api.get('/quickmatch/status', { params: { player_id: playerId } });
+    return response.data;
+  }
+
+  async cancelQueue(playerId: string): Promise<void> {
+    await this.api.delete('/quickmatch', { params: { player_id: playerId } });
+  }
+
   async getSession(sessionId: string, playerId?: string): Promise<GameSession> {
     const params = playerId ? { player_id: playerId } : {};
     const response = await this.api.get(`/session/${sessionId}`, { params });

@@ -22,6 +22,7 @@ const App: React.FC = () => {
   });
   const [playerColor, setPlayerColor] = useState<'white' | 'black' | null>(null);
   const [isSpectator, setIsSpectator] = useState(false);
+  const [isQueueing, setIsQueueing] = useState(false);
   const [error, setError] = useState<string>('');
   const [notification, setNotification] = useState<string>('');
   const [pieceTheme, setPieceTheme] = useState<PieceTheme>(
@@ -134,6 +135,65 @@ const App: React.FC = () => {
     setIsSpectator(false);
     setScreen('lobby');
     window.history.replaceState(null, '', '/');
+  };
+
+  useEffect(() => {
+    if (!isQueueing) return;
+    const interval = setInterval(async () => {
+      try {
+        const status = await gameAPI.quickMatchStatus(playerId);
+        if (status.matched && status.session_id) {
+          setIsQueueing(false);
+          await handleJoinSession(status.session_id);
+        } else if (!status.in_queue) {
+          setIsQueueing(false);
+        }
+      } catch {
+        // keep polling on transient errors
+      }
+    }, 1500);
+    return () => clearInterval(interval);
+  }, [isQueueing]);
+
+  const handleQuickMatch = async () => {
+    setError('');
+    setIsQueueing(true);
+    try {
+      const result = await gameAPI.quickMatch(playerId);
+      if (result.matched && result.session_id) {
+        setIsQueueing(false);
+        await handleJoinSession(result.session_id);
+      }
+      // else: in queue — polling effect takes over
+    } catch {
+      setIsQueueing(false);
+      setError('Failed to enter matchmaking. Try again.');
+    }
+  };
+
+  const handleCancelQueue = async () => {
+    setIsQueueing(false);
+    try {
+      await gameAPI.cancelQueue(playerId);
+    } catch {
+      // best effort
+    }
+  };
+
+  const handleCreatePublicSession = async () => {
+    setError('');
+    try {
+      const sessionId = await gameAPI.createPublicSession();
+      const joinResult = await gameAPI.joinSession(sessionId, playerId);
+      const newSession = await gameAPI.getSession(sessionId, playerId);
+      setSession(newSession);
+      setPlayerColor(joinResult.player_color as 'white' | 'black');
+      setIsSpectator(false);
+      localStorage.setItem('worldchess_last_session', sessionId);
+      window.history.replaceState(null, '', `?session=${sessionId}`);
+    } catch {
+      setError('Failed to create public game');
+    }
   };
 
   const handleCreateBotGame = async (difficulty: 'easy' | 'medium' | 'hard' = 'medium') => {
@@ -274,9 +334,13 @@ const App: React.FC = () => {
           playerId={playerId}
           playerColor={playerColor}
           isSpectator={isSpectator}
+          isQueueing={isQueueing}
           onCreateSession={handleCreateSession}
+          onCreatePublicSession={handleCreatePublicSession}
           onCreateBotGame={handleCreateBotGame}
           onJoinSession={handleJoinSession}
+          onQuickMatch={handleQuickMatch}
+          onCancelQueue={handleCancelQueue}
           onReady={handleReady}
           onUnready={handleUnready}
         />
