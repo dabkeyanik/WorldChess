@@ -167,16 +167,15 @@ const App: React.FC = () => {
 
   const handleQuickMatch = async () => {
     setError('');
-    setIsQueueing(true);
     try {
       const result = await gameAPI.quickMatch(playerId);
       if (result.matched && result.session_id) {
-        setIsQueueing(false);
         await handleJoinSession(result.session_id);
+      } else {
+        // Confirmed in queue — start polling now
+        setIsQueueing(true);
       }
-      // else: in queue — polling effect takes over
     } catch {
-      setIsQueueing(false);
       setError('Failed to enter matchmaking. Try again.');
     }
   };
