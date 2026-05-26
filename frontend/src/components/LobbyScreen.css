@@ -371,6 +371,17 @@
 .how-to-play li { font-size: 13px; color: #6870b0; line-height: 1.4; }
 .how-to-play li strong { color: #c0c5e8; }
 
+/* ── Cancel session ──────────────────────────────────────────────────────── */
+
+.cancel-session-btn {
+  margin-top: 6px;
+  font-size: 14px;
+  letter-spacing: 1px;
+  color: #ff3366;
+  border-color: #7a0028;
+}
+.cancel-session-btn:hover:not(:disabled) { border-color: #ff3366; color: #ff3366; }
+
 /* ── Quick Match ─────────────────────────────────────────────────────────── */
 
 .qm-btn {

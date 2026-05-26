@@ -587,6 +587,21 @@ async def bot_move(session_id: str, body: BotMoveRequest):
     return session.engine.get_game_state()
 
 
+@router.delete("/session/{session_id}")
+def cancel_session(session_id: str, player_id: Optional[str] = None):
+    """Cancel a waiting session. Only the creator (white player) can do this."""
+    session = session_manager.get_session(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if session.status != "waiting":
+        raise HTTPException(status_code=400, detail="Can only cancel a waiting session")
+    if player_id and session.white_player_id and session.white_player_id != player_id:
+        raise HTTPException(status_code=403, detail="Only the session creator can cancel")
+    session_manager.delete_session(session_id)
+    session_events.pop(session_id, None)
+    return {"ok": True}
+
+
 @router.get("/lobby")
 def get_lobby():
     """Return public sessions waiting for a second player."""
