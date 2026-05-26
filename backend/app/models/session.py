@@ -36,6 +36,7 @@ class GameSession:
         self.draw_offered_by: Optional[str] = None
         self.bot_color: Optional[str] = None
         self.bot_depth: int = 3
+        self.public: bool = False
 
     def touch(self) -> None:
         self.last_activity = time.time()
@@ -87,6 +88,7 @@ class GameSession:
             "draw_offered_by": getattr(self, 'draw_offered_by', None),
             "bot_color": getattr(self, 'bot_color', None),
             "bot_depth": getattr(self, 'bot_depth', 3),
+            "public": getattr(self, 'public', False),
         }
 
 
@@ -125,6 +127,18 @@ class SessionManager:
             log.error("Failed to save sessions to %s: %s", self._path, e)
 
     # ── session operations ────────────────────────────────────────────────────
+
+    def get_public_waiting_sessions(self) -> List[dict]:
+        """Return minimal info for public sessions open to a second player."""
+        result = []
+        for sid, s in self.sessions.items():
+            if (s.status == "waiting"
+                    and getattr(s, 'public', False)
+                    and s.white_player_id
+                    and not s.black_player_id
+                    and not getattr(s, 'bot_color', None)):
+                result.append({"session_id": sid, "created_at": s.last_activity})
+        return result
 
     def create_session(self) -> GameSession:
         session = GameSession()
