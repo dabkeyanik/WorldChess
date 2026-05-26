@@ -16,6 +16,11 @@ session_events: dict[str, asyncio.Event] = {}
 matchmaking_queue: dict[str, dict] = {}
 matchmaking_lock = threading.Lock()  # protects queue read-modify-write sequences
 
-_users_db_file = os.environ.get('USERS_DB', 'users.db')
-user_db = UserDatabase(db_path=_users_db_file)
+_database_url = os.environ.get('DATABASE_URL')
+if not _database_url:
+    raise RuntimeError(
+        'DATABASE_URL is not set. Provide your Supabase connection string, e.g.: '
+        'postgresql://postgres.[ref]:[password]@[host]:5432/postgres'
+    )
+user_db = UserDatabase(dsn=_database_url)
 friend_events: dict[int, asyncio.Event] = {}
