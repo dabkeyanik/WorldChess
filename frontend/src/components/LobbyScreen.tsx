@@ -16,13 +16,10 @@ interface LobbyScreenProps {
   playerId: string;
   playerColor: 'white' | 'black' | null;
   isSpectator: boolean;
-  isQueueing: boolean;
   onCreateSession: () => void;
   onCreatePublicSession: () => void;
   onCreateBotGame: (difficulty: 'easy' | 'medium' | 'hard') => void;
   onJoinSession: (sessionId: string) => void;
-  onQuickMatch: () => void;
-  onCancelQueue: () => void;
   onCancelSession: () => void;
   onReady: (country: string) => void;
   onUnready: () => void;
@@ -100,13 +97,10 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
   session,
   playerColor,
   isSpectator,
-  isQueueing,
   onCreateSession,
   onCreatePublicSession,
   onCreateBotGame,
   onJoinSession,
-  onQuickMatch,
-  onCancelQueue,
   onCancelSession,
   onReady,
   onUnready,
@@ -120,7 +114,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const [initialized, setInitialized] = useState(false);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
-  const [showBrowse, setShowBrowse] = useState(false);
+  const [showBrowse, setShowBrowse] = useState(true);
   const [lobbyList, setLobbyList] = useState<LobbyEntry[]>([]);
   const [showPrivate, setShowPrivate] = useState(false);
 
@@ -212,23 +206,6 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
       {!session ? (
         <div className="lobby-section">
           <h2>World Chess</h2>
-
-          {/* ── Quick Match ─────────────────────────────────────── */}
-          {isQueueing ? (
-            <div className="qm-searching">
-              <span className="qm-spinner" />
-              <span className="qm-label">Searching for an opponent...</span>
-              <button className="btn btn-secondary qm-cancel" onClick={onCancelQueue}>
-                Cancel
-              </button>
-            </div>
-          ) : (
-            <button onClick={onQuickMatch} className="btn btn-primary qm-btn">
-              ⚔ Find a Game
-            </button>
-          )}
-
-          <div className="or-divider">OR</div>
 
           {/* ── Browse open games ────────────────────────────────── */}
           <div className="browse-section">

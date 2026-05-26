@@ -1,0 +1,193 @@
+import React, { useState, useEffect } from 'react';
+import { FriendsData, FriendRequest, GameInvite, User } from '../types/user';
+import { friendsApi } from '../utils/friendsApi';
+import './FriendsPanel.css';
+
+interface FriendsPanelProps {
+  authUser: User;
+  authToken: string;
+  friendsData: FriendsData;
+  onClose: () => void;
+  onChallengeFriend: (friendId: number) => Promise<void>;
+  onAcceptInvite: (inviteId: number, sessionId: string) => void;
+  onDeclineInvite: (inviteId: number) => void;
+}
+
+const FriendsPanel: React.FC<FriendsPanelProps> = ({
+  authUser, authToken, friendsData, onClose,
+  onChallengeFriend, onAcceptInvite, onDeclineInvite,
+}) => {
+  const [searchQ, setSearchQ] = useState('');
+  const [searchResults, setSearchResults] = useState<User[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [challengingId, setChallengingId] = useState<number | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [actionError, setActionError] = useState('');
+
+  useEffect(() => {
+    if (searchQ.length < 2) { setSearchResults([]); return; }
+    const t = setTimeout(async () => {
+      setSearching(true);
+      try {
+        setSearchResults(await friendsApi.search(searchQ, authToken));
+      } catch { setSearchResults([]); }
+      finally { setSearching(false); }
+    }, 400);
+    return () => clearTimeout(t);
+  }, [searchQ, authToken]);
+
+  const handleSendRequest = async (targetId: number) => {
+    setActionError('');
+    try {
+      await friendsApi.sendRequest(targetId, authToken);
+      setSearchQ('');
+      setSearchResults([]);
+    } catch (err: any) {
+      setActionError(err?.response?.data?.detail ?? 'Failed to send request');
+    }
+  };
+
+  const handleAcceptRequest = async (req: FriendRequest) => {
+    try { await friendsApi.acceptRequest(req.id, authToken); }
+    catch (err: any) { setActionError(err?.response?.data?.detail ?? 'Failed'); }
+  };
+
+  const handleDeclineRequest = async (req: FriendRequest) => {
+    try { await friendsApi.declineRequest(req.id, authToken); }
+    catch { /* silently ignore */ }
+  };
+
+  const handleRemoveFriend = async (otherId: number, name: string) => {
+    if (!confirm(`Remove ${name} from friends?`)) return;
+    try { await friendsApi.removeFriend(otherId, authToken); }
+    catch { /* silently ignore */ }
+  };
+
+  const handleChallenge = async (friendId: number) => {
+    setChallengingId(friendId);
+    setActionError('');
+    try { await onChallengeFriend(friendId); }
+    catch { setActionError('Failed to challenge friend'); }
+    finally { setChallengingId(null); }
+  };
+
+  const handleCopyCode = () => {
+    navigator.clipboard.writeText(authUser.friend_code).catch(() => {});
+    setCopiedCode(true);
+    setTimeout(() => setCopiedCode(false), 2000);
+  };
+
+  const { friends, incoming_requests, invites } = friendsData;
+  const badge = incoming_requests.length + invites.length;
+
+  return (
+    <div className="fp-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
+      <div className="friends-panel">
+
+        <div className="fp-header">
+          <span className="fp-title">
+            Friends
+            {badge > 0 && <span className="fp-badge">{badge}</span>}
+          </span>
+          <button className="fp-close" onClick={onClose} aria-label="Close">✕</button>
+        </div>
+
+        <div className="fp-code-row">
+          <span className="fp-code-label">Your code</span>
+          <code className="fp-code">{authUser.friend_code}</code>
+          <button className="fp-copy-btn" onClick={handleCopyCode} title="Copy friend code">
+            {copiedCode ? '✓' : '⧉'}
+          </button>
+        </div>
+
+        <div className="fp-search">
+          <input
+            type="text"
+            placeholder="Search username or paste code..."
+            value={searchQ}
+            onChange={e => setSearchQ(e.target.value)}
+          />
+          {searchQ.length >= 2 && (
+            <div className="fp-search-results">
+              {searching && <div className="fp-search-item fp-search-hint">Searching...</div>}
+              {!searching && searchResults.length === 0 && (
+                <div className="fp-search-item fp-search-hint">No users found</div>
+              )}
+              {searchResults.map(u => (
+                <div key={u.id} className="fp-search-item">
+                  <span className="fp-search-name">{u.username}</span>
+                  <button className="fp-action-btn fp-add-btn" onClick={() => handleSendRequest(u.id)}>
+                    Add
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {actionError && <p className="fp-error">{actionError}</p>}
+
+        {incoming_requests.length > 0 && (
+          <div className="fp-section">
+            <div className="fp-section-title">Requests ({incoming_requests.length})</div>
+            {incoming_requests.map(req => (
+              <div key={req.id} className="fp-row">
+                <span className="fp-row-name">{req.from_username}</span>
+                <button className="fp-action-btn fp-accept-btn" onClick={() => handleAcceptRequest(req)} title="Accept">✓</button>
+                <button className="fp-action-btn fp-decline-btn" onClick={() => handleDeclineRequest(req)} title="Decline">✗</button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {invites.length > 0 && (
+          <div className="fp-section">
+            <div className="fp-section-title">Game Invites ({invites.length})</div>
+            {invites.map((inv: GameInvite) => (
+              <div key={inv.id} className="fp-row">
+                <span className="fp-row-name">⚔ {inv.from_username}</span>
+                <button className="fp-action-btn fp-join-btn" onClick={() => onAcceptInvite(inv.id, inv.session_id)}>
+                  Join
+                </button>
+                <button className="fp-action-btn fp-decline-btn" onClick={() => onDeclineInvite(inv.id)} title="Decline">✗</button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="fp-section fp-section-friends">
+          <div className="fp-section-title">
+            Friends ({friends.filter(f => f.online).length} online)
+          </div>
+          {friends.length === 0 && (
+            <p className="fp-empty">No friends yet. Search by username or friend code above.</p>
+          )}
+          {friends.map(f => (
+            <div key={f.id} className="fp-row">
+              <span className={`fp-dot${f.online ? ' fp-dot-online' : ''}`} />
+              <span className="fp-row-name">{f.username}</span>
+              <button
+                className="fp-action-btn fp-challenge-btn"
+                onClick={() => handleChallenge(f.id)}
+                disabled={challengingId === f.id}
+                title="Challenge to a game"
+              >
+                {challengingId === f.id ? '...' : '⚔'}
+              </button>
+              <button
+                className="fp-action-btn fp-remove-btn"
+                onClick={() => handleRemoveFriend(f.id, f.username)}
+                title="Remove friend"
+              >
+                ✗
+              </button>
+            </div>
+          ))}
+        </div>
+
+      </div>
+    </div>
+  );
+};
+
+export default FriendsPanel;

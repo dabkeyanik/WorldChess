@@ -26,21 +26,86 @@ body {
 /* ── Header ──────────────────────────────────────────────────────────────── */
 
 .app-header {
-  text-align: center;
-  padding: 18px 20px 14px;
+  padding: 14px 20px 10px;
   background: #12142a;
   border-bottom: 2px solid #3a4080;
   box-shadow: 0 4px 0 #0a0c18;
 }
 
+.app-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
 .app-header h1 {
   font-family: 'Press Start 2P', monospace;
-  font-size: 18px;
+  font-size: 15px;
   color: #5b6fff;
   text-shadow: 3px 3px 0 #1a2a60, 6px 6px 0 rgba(0,0,0,0.4);
   letter-spacing: 2px;
   line-height: 1.4;
 }
+
+/* ── Header auth controls ────────────────────────────────────────────────── */
+
+.app-header-auth {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.fp-toggle-btn {
+  position: relative;
+  background: #1a1c2c;
+  border: 2px solid #3a4080;
+  box-shadow: 2px 2px 0 #0a0c18;
+  color: #e8eaff;
+  font-size: 18px;
+  cursor: pointer;
+  padding: 4px 8px;
+  line-height: 1;
+}
+.fp-toggle-btn:hover { border-color: #5b6fff; }
+
+.header-badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  background: #ff3366;
+  color: #fff;
+  font-family: 'VT323', monospace;
+  font-size: 12px;
+  padding: 0 4px;
+  border-radius: 2px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+.auth-username {
+  font-family: 'VT323', monospace;
+  font-size: 16px;
+  letter-spacing: 1px;
+  color: #a8b4ff;
+}
+
+.auth-login-btn,
+.auth-logout-btn {
+  font-family: 'VT323', monospace;
+  font-size: 15px;
+  letter-spacing: 1px;
+  padding: 5px 10px;
+  background: #1a1c2c;
+  border: 2px solid #3a4080;
+  box-shadow: 2px 2px 0 #0a0c18;
+  color: #6870b0;
+  cursor: pointer;
+  transition: color 0.1s, border-color 0.1s;
+}
+.auth-login-btn:hover,
+.auth-logout-btn:hover { color: #e8eaff; border-color: #5b6fff; }
 
 /* ── Piece theme selector ────────────────────────────────────────────────── */
 
