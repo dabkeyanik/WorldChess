@@ -14,7 +14,7 @@ from slowapi import Limiter
 from slowapi.util import get_remote_address
 from .models.types import Country, Color, Position, Move, PieceType
 from .models.session import GameSession
-from .state import session_manager, session_events
+from .state import session_manager, session_events, matchmaking_queue
 from . import bot as _bot
 
 router = APIRouter()
@@ -49,8 +49,16 @@ def get_countries():
 
 @router.post("/session")
 @limiter.limit("20/minute")
-def create_session(request: Request):
-    session = session_manager.create_session()  # save() called inside
+async def create_session(request: Request):
+    public = False
+    try:
+        body = await request.json()
+        public = bool(body.get('public', False))
+    except Exception:
+        pass
+    session = session_manager.create_session()
+    session.public = public
+    session_manager.save()
     return {"session_id": session.session_id, "status": session.status}
 
 
@@ -577,6 +585,89 @@ async def bot_move(session_id: str, body: BotMoveRequest):
     session_manager.save()
     notify_session(session_id)
     return session.engine.get_game_state()
+
+
+@router.get("/lobby")
+def get_lobby():
+    """Return public sessions waiting for a second player."""
+    return {"sessions": session_manager.get_public_waiting_sessions()}
+
+
+_QUEUE_TTL = 120  # seconds before a stale queue entry is evicted
+
+
+def _evict_stale_queue_entries():
+    cutoff = time.time() - _QUEUE_TTL
+    stale = [pid for pid, e in matchmaking_queue.items()
+             if not e.get('matched') and e['joined_at'] < cutoff]
+    for pid in stale:
+        matchmaking_queue.pop(pid, None)
+
+
+class QuickMatchRequest(BaseModel):
+    player_id: str
+
+
+@router.post("/quickmatch")
+@limiter.limit("30/minute")
+def quick_match(request: Request, body: QuickMatchRequest):
+    """Join the matchmaking queue. If another player is waiting, match immediately."""
+    _evict_stale_queue_entries()
+    pid = body.player_id
+
+    # Already matched from a previous poll — consume and return
+    entry = matchmaking_queue.get(pid)
+    if entry and entry.get('matched'):
+        matchmaking_queue.pop(pid)
+        return {"matched": True, "session_id": entry['session_id'],
+                "player_color": entry['player_color']}
+
+    # Find oldest unmatched waiter that isn't us
+    waiting = [(p, e) for p, e in matchmaking_queue.items()
+               if not e.get('matched') and p != pid]
+
+    if waiting:
+        other_pid, other_entry = min(waiting, key=lambda x: x[1]['joined_at'])
+        session = session_manager.create_session()
+        session.white_player_id = other_pid
+        session.black_player_id = pid
+        session.touch()
+        session_manager.save()
+        # Mark the waiting player as matched
+        matchmaking_queue[other_pid] = {
+            **other_entry,
+            'matched': True,
+            'session_id': session.session_id,
+            'player_color': 'white',
+        }
+        matchmaking_queue.pop(pid, None)
+        return {"matched": True, "session_id": session.session_id, "player_color": "black"}
+
+    # No one waiting — add to queue
+    matchmaking_queue[pid] = {'joined_at': time.time(), 'matched': False,
+                              'session_id': None, 'player_color': None}
+    return {"matched": False}
+
+
+@router.get("/quickmatch/status")
+def quick_match_status(player_id: str):
+    """Poll for a match result after entering the queue."""
+    _evict_stale_queue_entries()
+    entry = matchmaking_queue.get(player_id)
+    if not entry:
+        return {"in_queue": False, "matched": False}
+    if entry.get('matched'):
+        matchmaking_queue.pop(player_id)
+        return {"in_queue": True, "matched": True,
+                "session_id": entry['session_id'], "player_color": entry['player_color']}
+    return {"in_queue": True, "matched": False}
+
+
+@router.delete("/quickmatch")
+def cancel_quickmatch(player_id: str):
+    """Leave the matchmaking queue."""
+    matchmaking_queue.pop(player_id, None)
+    return {"ok": True}
 
 
 @router.get("/session/{session_id}/legal-moves/{piece_pos}")

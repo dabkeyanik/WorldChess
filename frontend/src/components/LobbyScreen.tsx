@@ -1,19 +1,28 @@
 /**Lobby screen component */
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { GameSession } from '../types/game';
 import { gameAPI } from '../utils/api';
 import { COUNTRY_DESCRIPTIONS } from '../utils/countryDescriptions';
 import './LobbyScreen.css';
+
+interface LobbyEntry {
+  session_id: string;
+  created_at: number;
+}
 
 interface LobbyScreenProps {
   session: GameSession | null;
   playerId: string;
   playerColor: 'white' | 'black' | null;
   isSpectator: boolean;
+  isQueueing: boolean;
   onCreateSession: () => void;
+  onCreatePublicSession: () => void;
   onCreateBotGame: (difficulty: 'easy' | 'medium' | 'hard') => void;
   onJoinSession: (sessionId: string) => void;
+  onQuickMatch: () => void;
+  onCancelQueue: () => void;
   onReady: (country: string) => void;
   onUnready: () => void;
 }
@@ -90,9 +99,13 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
   session,
   playerColor,
   isSpectator,
+  isQueueing,
   onCreateSession,
+  onCreatePublicSession,
   onCreateBotGame,
   onJoinSession,
+  onQuickMatch,
+  onCancelQueue,
   onReady,
   onUnready,
 }) => {
@@ -105,6 +118,9 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const [initialized, setInitialized] = useState(false);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
+  const [showBrowse, setShowBrowse] = useState(false);
+  const [lobbyList, setLobbyList] = useState<LobbyEntry[]>([]);
+  const [showPrivate, setShowPrivate] = useState(false);
 
   useEffect(() => {
     gameAPI.getCountries()
@@ -119,6 +135,17 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
     setMyChoice(countries[0]);
     setInitialized(true);
   }, [countries, initialized]);
+
+  const fetchLobby = useCallback(() => {
+    gameAPI.getLobby().then(setLobbyList).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!showBrowse) return;
+    fetchLobby();
+    const id = setInterval(fetchLobby, 4000);
+    return () => clearInterval(id);
+  }, [showBrowse, fetchLobby]);
 
   // Sync ready state from session (e.g. if opponent un-readies which might reset ours on next poll)
   const myReadyFromSession = playerColor === 'white' ? session?.white_ready : session?.black_ready;
@@ -183,39 +210,114 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
       {!session ? (
         <div className="lobby-section">
           <h2>World Chess</h2>
-          <button onClick={onCreateSession} className="btn btn-primary">
-            Create New Game
-          </button>
-          <div className="bot-game-row">
-            <select
-              className="difficulty-select"
-              value={difficulty}
-              onChange={e => setDifficulty(e.target.value as 'easy' | 'medium' | 'hard')}
-            >
-              <option value="easy">Easy</option>
-              <option value="medium">Medium</option>
-              <option value="hard">Hard</option>
-            </select>
-            <button onClick={() => onCreateBotGame(difficulty)} className="btn btn-secondary">
-              🤖 Play vs Bot
+
+          {/* ── Quick Match ─────────────────────────────────────── */}
+          {isQueueing ? (
+            <div className="qm-searching">
+              <span className="qm-spinner" />
+              <span className="qm-label">Searching for an opponent...</span>
+              <button className="btn btn-secondary qm-cancel" onClick={onCancelQueue}>
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button onClick={onQuickMatch} className="btn btn-primary qm-btn">
+              ⚔ Find a Game
             </button>
-          </div>
+          )}
+
           <div className="or-divider">OR</div>
-          <div className="join-section">
-            <input
-              type="text"
-              placeholder="Enter session ID or paste link"
-              value={sessionIdInput}
-              onChange={e => setSessionIdInput(e.target.value.trim())}
-              onKeyDown={e => e.key === 'Enter' && sessionIdInput && onJoinSession(sessionIdInput)}
-            />
+
+          {/* ── Browse open games ────────────────────────────────── */}
+          <div className="browse-section">
             <button
-              onClick={() => onJoinSession(sessionIdInput)}
-              className="btn btn-secondary"
-              disabled={!sessionIdInput}
+              className="btn btn-secondary browse-toggle"
+              onClick={() => setShowBrowse(v => !v)}
             >
-              Join Game
+              {showBrowse ? '▲' : '▼'} Browse Open Games
+              {lobbyList.length > 0 && !showBrowse && (
+                <span className="browse-badge">{lobbyList.length}</span>
+              )}
             </button>
+
+            {showBrowse && (
+              <div className="browse-list">
+                <button
+                  className="btn btn-secondary browse-create-btn"
+                  onClick={onCreatePublicSession}
+                >
+                  + Create Public Game
+                </button>
+                {lobbyList.length === 0 ? (
+                  <p className="browse-empty">No open games right now</p>
+                ) : (
+                  lobbyList.map(entry => (
+                    <div key={entry.session_id} className="browse-entry">
+                      <span className="browse-entry-id">
+                        #{entry.session_id.slice(0, 8)}
+                      </span>
+                      <span className="browse-entry-status">Waiting for player</span>
+                      <button
+                        className="btn btn-primary browse-join-btn"
+                        onClick={() => onJoinSession(entry.session_id)}
+                      >
+                        Join
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="or-divider">OR</div>
+
+          {/* ── Private / Bot ────────────────────────────────────── */}
+          <div className="private-section">
+            <button
+              className="btn btn-secondary browse-toggle"
+              onClick={() => setShowPrivate(v => !v)}
+            >
+              {showPrivate ? '▲' : '▼'} Private Game / vs Bot
+            </button>
+
+            {showPrivate && (
+              <div className="private-inner">
+                <button onClick={onCreateSession} className="btn btn-secondary">
+                  Create Private Game
+                </button>
+                <div className="bot-game-row">
+                  <select
+                    className="difficulty-select"
+                    value={difficulty}
+                    onChange={e => setDifficulty(e.target.value as 'easy' | 'medium' | 'hard')}
+                  >
+                    <option value="easy">Easy</option>
+                    <option value="medium">Medium</option>
+                    <option value="hard">Hard</option>
+                  </select>
+                  <button onClick={() => onCreateBotGame(difficulty)} className="btn btn-secondary">
+                    🤖 vs Bot
+                  </button>
+                </div>
+                <div className="join-section">
+                  <input
+                    type="text"
+                    placeholder="Enter session ID or paste link"
+                    value={sessionIdInput}
+                    onChange={e => setSessionIdInput(e.target.value.trim())}
+                    onKeyDown={e => e.key === 'Enter' && sessionIdInput && onJoinSession(sessionIdInput)}
+                  />
+                  <button
+                    onClick={() => onJoinSession(sessionIdInput)}
+                    className="btn btn-secondary"
+                    disabled={!sessionIdInput}
+                  >
+                    Join by ID
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="how-to-play">
