@@ -3,40 +3,62 @@
 import React, { useState, useEffect } from 'react';
 import './App.css';
 import { GameSession } from './types/game';
+import { User, FriendsData } from './types/user';
 import { gameAPI } from './utils/api';
+import { authApi } from './utils/authApi';
+import { friendsApi } from './utils/friendsApi';
 import { getPieceSymbol, PieceTheme } from './utils/chess';
 import GameBoard from './components/GameBoard';
 import LobbyScreen from './components/LobbyScreen';
+import AuthScreen from './components/AuthScreen';
+import FriendsPanel from './components/FriendsPanel';
 
 type AppScreen = 'lobby' | 'game';
+
+const EMPTY_FRIENDS: FriendsData = { friends: [], incoming_requests: [], invites: [] };
 
 const App: React.FC = () => {
   const [screen, setScreen] = useState<AppScreen>('lobby');
   const [session, setSession] = useState<GameSession | null>(null);
-  const [playerId] = useState<string>(() => {
+
+  // Guest ID — persisted in localStorage, used when not logged in
+  const [guestId] = useState<string>(() => {
     const stored = localStorage.getItem('worldchess_player_id');
     if (stored) return stored;
     const id = `player_${Math.random().toString(36).substr(2, 9)}`;
     localStorage.setItem('worldchess_player_id', id);
     return id;
   });
+
+  // Auth state
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [authInitialized, setAuthInitialized] = useState(false);
+  const [showAuth, setShowAuth] = useState(false);
+
+  // Friends state
+  const [showFriendsPanel, setShowFriendsPanel] = useState(false);
+  const [friendsData, setFriendsData] = useState<FriendsData>(EMPTY_FRIENDS);
+
   const [playerColor, setPlayerColor] = useState<'white' | 'black' | null>(null);
   const [isSpectator, setIsSpectator] = useState(false);
-  const [isQueueing, setIsQueueing] = useState(false);
   const [error, setError] = useState<string>('');
   const [notification, setNotification] = useState<string>('');
   const [pieceTheme, setPieceTheme] = useState<PieceTheme>(
     () => (localStorage.getItem('wc_piece_theme') as PieceTheme) || 'pixel'
   );
+
+  // Effective player ID: registered account ID when logged in, guest ID otherwise
+  const effectivePlayerId = authUser ? String(authUser.id) : guestId;
+
   const handlePieceTheme = (t: PieceTheme) => {
     setPieceTheme(t);
     localStorage.setItem('wc_piece_theme', t);
   };
 
-  // Sync body background + grid pattern to the selected theme
+  // Body background per theme
   useEffect(() => {
     const bg: Record<PieceTheme, [string, string, string]> = {
-      // [backgroundColor, backgroundImage, backgroundSize]
       pixel:   ['#0d0f1a',
                 'linear-gradient(rgba(58,64,128,0.07) 1px,transparent 1px),linear-gradient(90deg,rgba(58,64,128,0.07) 1px,transparent 1px)',
                 '16px 16px'],
@@ -46,9 +68,7 @@ const App: React.FC = () => {
       retro:   ['#000800',
                 'repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,200,80,0.06) 2px,rgba(0,200,80,0.06) 4px)',
                 'auto'],
-      classic: ['#f2f2f2',
-                'none',
-                'auto'],
+      classic: ['#f2f2f2', 'none', 'auto'],
       '3d':    ['#0e0903',
                 'repeating-linear-gradient(100deg,rgba(180,120,20,0.04) 0px,rgba(180,120,20,0.04) 1px,transparent 1px,transparent 14px)',
                 'auto'],
@@ -59,24 +79,48 @@ const App: React.FC = () => {
     document.body.style.backgroundSize  = size;
   }, [pieceTheme]);
 
+  // Auth init — must complete before session rejoin runs
   useEffect(() => {
+    const token = localStorage.getItem('wc_token');
+    if (!token) { setAuthInitialized(true); return; }
+    authApi.me(token)
+      .then(user => { setAuthUser(user); setAuthToken(token); })
+      .catch(() => localStorage.removeItem('wc_token'))
+      .finally(() => setAuthInitialized(true));
+  }, []);
+
+  // Heartbeat to keep last_seen fresh
+  useEffect(() => {
+    if (!authToken) return;
+    const iv = setInterval(() => authApi.heartbeat(authToken).catch(() => {}), 60_000);
+    return () => clearInterval(iv);
+  }, [authToken]);
+
+  // Friends SSE stream
+  useEffect(() => {
+    if (!authToken) return;
+    const es = new EventSource(`/api/friends/stream?token=${encodeURIComponent(authToken)}`);
+    es.onmessage = e => setFriendsData(JSON.parse(e.data));
+    es.onerror = () => { if (es.readyState === EventSource.CLOSED) es.close(); };
+    return () => es.close();
+  }, [authToken]);
+
+  // Session rejoin — runs after auth is initialized so effectivePlayerId is correct
+  useEffect(() => {
+    if (!authInitialized) return;
     const params = new URLSearchParams(window.location.search);
     const urlSession = params.get('session');
     if (urlSession) {
       handleJoinSession(urlSession);
       return;
     }
-    // Try to silently rejoin the last known session (persists across tab closes)
     const lastSession = localStorage.getItem('worldchess_last_session');
     if (!lastSession) return;
-    gameAPI.getSession(lastSession, playerId).then(sess => {
+    gameAPI.getSession(lastSession, effectivePlayerId).then(sess => {
       const color =
-        sess.white_player_id === playerId ? 'white' :
-        sess.black_player_id === playerId ? 'black' : null;
+        sess.white_player_id === effectivePlayerId ? 'white' :
+        sess.black_player_id === effectivePlayerId ? 'black' : null;
       const bothJoined = !!(sess.white_player_id && sess.black_player_id);
-      // Don't auto-rejoin a waiting session where only one player has joined —
-      // that would drop the user into a lobby waiting for a stranger instead of
-      // showing the home screen with the bot/create options.
       if (!color || sess.status === 'finished' || (sess.status === 'waiting' && !bothJoined)) {
         localStorage.removeItem('worldchess_last_session');
         return;
@@ -87,9 +131,9 @@ const App: React.FC = () => {
       setScreen(sess.status === 'playing' ? 'game' : 'lobby');
       window.history.replaceState(null, '', `?session=${lastSession}`);
     }).catch(() => localStorage.removeItem('worldchess_last_session'));
-  }, []);
+  }, [authInitialized]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Switch to game screen when session becomes active (handles player 2 and spectators)
+  // Switch to game screen when session becomes active
   useEffect(() => {
     if (session?.status === 'playing' && screen !== 'game') {
       setScreen('game');
@@ -99,11 +143,9 @@ const App: React.FC = () => {
   // Subscribe to server-sent session updates
   useEffect(() => {
     if (!session?.session_id) return;
-
     const es = new EventSource(
-      `/api/session/${session.session_id}/stream?player_id=${playerId}`
+      `/api/session/${session.session_id}/stream?player_id=${effectivePlayerId}`
     );
-
     es.onmessage = async (e) => {
       const updated: GameSession = JSON.parse(e.data);
       setSession(updated);
@@ -112,10 +154,7 @@ const App: React.FC = () => {
         await handleJoinSession(updated.rematch_session_id);
       }
     };
-
     es.onerror = () => {
-      // EventSource auto-reconnects on transient errors (network blip, sleep/wake).
-      // Only bail out if it has permanently closed, which happens on 404.
       if (es.readyState === EventSource.CLOSED) {
         setSession(null);
         setPlayerColor(null);
@@ -124,9 +163,26 @@ const App: React.FC = () => {
         setError('Session lost (server restarted). Please create a new game.');
       }
     };
-
     return () => es.close();
-  }, [session?.session_id]);
+  }, [session?.session_id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── Auth handlers ──────────────────────────────────────────────────────────
+
+  const handleAuth = (user: User, token: string) => {
+    setAuthUser(user);
+    setAuthToken(token);
+    setShowAuth(false);
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem('wc_token');
+    setAuthUser(null);
+    setAuthToken(null);
+    setShowFriendsPanel(false);
+    setFriendsData(EMPTY_FRIENDS);
+  };
+
+  // ── Navigation ─────────────────────────────────────────────────────────────
 
   const handleGoHome = () => {
     localStorage.removeItem('worldchess_last_session');
@@ -139,62 +195,18 @@ const App: React.FC = () => {
 
   const handleCancelSession = async () => {
     if (!session) return;
-    try {
-      await gameAPI.cancelSession(session.session_id, playerId);
-    } catch {
-      // session may already be gone — ignore
-    }
+    try { await gameAPI.cancelSession(session.session_id, effectivePlayerId); } catch { /* ignore */ }
     handleGoHome();
   };
 
-  useEffect(() => {
-    if (!isQueueing) return;
-    const interval = setInterval(async () => {
-      try {
-        const status = await gameAPI.quickMatchStatus(playerId);
-        if (status.matched && status.session_id) {
-          setIsQueueing(false);
-          await handleJoinSession(status.session_id);
-        } else if (!status.in_queue) {
-          setIsQueueing(false);
-        }
-      } catch {
-        // keep polling on transient errors
-      }
-    }, 1500);
-    return () => clearInterval(interval);
-  }, [isQueueing]);
-
-  const handleQuickMatch = async () => {
-    setError('');
-    try {
-      const result = await gameAPI.quickMatch(playerId);
-      if (result.matched && result.session_id) {
-        await handleJoinSession(result.session_id);
-      } else {
-        // Confirmed in queue — start polling now
-        setIsQueueing(true);
-      }
-    } catch {
-      setError('Failed to enter matchmaking. Try again.');
-    }
-  };
-
-  const handleCancelQueue = async () => {
-    setIsQueueing(false);
-    try {
-      await gameAPI.cancelQueue(playerId);
-    } catch {
-      // best effort
-    }
-  };
+  // ── Session handlers ────────────────────────────────────────────────────────
 
   const handleCreatePublicSession = async () => {
     setError('');
     try {
       const sessionId = await gameAPI.createPublicSession();
-      const joinResult = await gameAPI.joinSession(sessionId, playerId);
-      const newSession = await gameAPI.getSession(sessionId, playerId);
+      const joinResult = await gameAPI.joinSession(sessionId, effectivePlayerId);
+      const newSession = await gameAPI.getSession(sessionId, effectivePlayerId);
       setSession(newSession);
       setPlayerColor(joinResult.player_color as 'white' | 'black');
       setIsSpectator(false);
@@ -209,9 +221,9 @@ const App: React.FC = () => {
     setError('');
     try {
       const sessionId = await gameAPI.createSession();
-      await gameAPI.joinSession(sessionId, playerId);
+      await gameAPI.joinSession(sessionId, effectivePlayerId);
       await gameAPI.joinBot(sessionId, difficulty);
-      const newSession = await gameAPI.getSession(sessionId, playerId);
+      const newSession = await gameAPI.getSession(sessionId, effectivePlayerId);
       setSession(newSession);
       setPlayerColor('white');
       setIsSpectator(false);
@@ -228,14 +240,13 @@ const App: React.FC = () => {
     setError('');
     try {
       const sessionId = await gameAPI.createSession();
-      const joinResult = await gameAPI.joinSession(sessionId, playerId);
-      const newSession = await gameAPI.getSession(sessionId, playerId);
+      const joinResult = await gameAPI.joinSession(sessionId, effectivePlayerId);
+      const newSession = await gameAPI.getSession(sessionId, effectivePlayerId);
       setSession(newSession);
       setPlayerColor(joinResult.player_color as 'white' | 'black');
       setIsSpectator(false);
       localStorage.setItem('worldchess_last_session', sessionId);
       window.history.replaceState(null, '', `?session=${sessionId}`);
-
       const link = `${window.location.origin}?session=${sessionId}`;
       try {
         await navigator.clipboard.writeText(link);
@@ -251,8 +262,8 @@ const App: React.FC = () => {
 
   const handleJoinSession = async (sessionId: string) => {
     try {
-      const joinResult = await gameAPI.joinSession(sessionId, playerId);
-      const updatedSession = await gameAPI.getSession(sessionId, playerId);
+      const joinResult = await gameAPI.joinSession(sessionId, effectivePlayerId);
+      const updatedSession = await gameAPI.getSession(sessionId, effectivePlayerId);
       setSession(updatedSession);
       if (joinResult.player_color === 'spectator') {
         setPlayerColor(null);
@@ -276,10 +287,8 @@ const App: React.FC = () => {
     try {
       const result = await gameAPI.requestRematch(session.session_id, playerColor);
       if (result.rematch_session_id) {
-        // Other player had already requested — both agreed, navigate now
         await handleJoinSession(result.rematch_session_id);
       }
-      // Otherwise: just requested, wait for opponent to accept (polling updates session)
     } catch (err) {
       setError('Failed to request rematch');
       console.error(err);
@@ -288,11 +297,8 @@ const App: React.FC = () => {
 
   const handleDeclineRematch = async () => {
     if (!session) return;
-    try {
-      await gameAPI.declineRematch(session.session_id);
-    } catch (err) {
-      console.error(err);
-    }
+    try { await gameAPI.declineRematch(session.session_id); }
+    catch (err) { console.error(err); }
   };
 
   const handleReady = async (country: string) => {
@@ -308,17 +314,78 @@ const App: React.FC = () => {
 
   const handleUnready = async () => {
     if (!session || !playerColor) return;
+    try { await gameAPI.setUnready(session.session_id, playerColor); }
+    catch (err) { console.error(err); }
+  };
+
+  // ── Friends handlers ────────────────────────────────────────────────────────
+
+  const handleChallengeFriend = async (friendId: number) => {
+    if (!authToken) return;
+    setError('');
     try {
-      await gameAPI.setUnready(session.session_id, playerColor);
-    } catch (err) {
-      console.error(err);
+      const sessionId = await gameAPI.createSession();
+      await gameAPI.joinSession(sessionId, effectivePlayerId);
+      const newSession = await gameAPI.getSession(sessionId, effectivePlayerId);
+      setSession(newSession);
+      setPlayerColor('white');
+      setIsSpectator(false);
+      localStorage.setItem('worldchess_last_session', sessionId);
+      window.history.replaceState(null, '', `?session=${sessionId}`);
+      await friendsApi.sendInvite(friendId, sessionId, authToken);
+      setShowFriendsPanel(false);
+    } catch {
+      setError('Failed to challenge friend');
     }
   };
+
+  const handleAcceptInvite = async (inviteId: number, sessionId: string) => {
+    if (!authToken) return;
+    try {
+      await friendsApi.respondInvite(inviteId, 'accepted', authToken);
+      await handleJoinSession(sessionId);
+      setShowFriendsPanel(false);
+    } catch {
+      setError('Failed to accept game invite');
+    }
+  };
+
+  const handleDeclineInvite = async (inviteId: number) => {
+    if (!authToken) return;
+    try { await friendsApi.respondInvite(inviteId, 'declined', authToken); }
+    catch { /* ignore */ }
+  };
+
+  // ── Derived ─────────────────────────────────────────────────────────────────
+
+  const friendsBadge = friendsData.incoming_requests.length + friendsData.invites.length;
 
   return (
     <div className="App" data-theme={pieceTheme}>
       <header className="app-header">
-        <h1>World Chess</h1>
+        <div className="app-header-row">
+          <h1>World Chess</h1>
+          <div className="app-header-auth">
+            {authUser ? (
+              <>
+                <button
+                  className="fp-toggle-btn"
+                  onClick={() => setShowFriendsPanel(v => !v)}
+                  title="Friends"
+                >
+                  👥
+                  {friendsBadge > 0 && <span className="header-badge">{friendsBadge}</span>}
+                </button>
+                <span className="auth-username">{authUser.username}</span>
+                <button className="auth-logout-btn" onClick={handleLogout}>Logout</button>
+              </>
+            ) : (
+              <button className="auth-login-btn" onClick={() => setShowAuth(true)}>
+                Log In
+              </button>
+            )}
+          </div>
+        </div>
         <div className="piece-theme-bar">
           {(['pixel', 'cartoon', 'retro', 'classic', '3d'] as PieceTheme[]).map(t => (
             <button
@@ -340,16 +407,13 @@ const App: React.FC = () => {
       {screen === 'lobby' && (
         <LobbyScreen
           session={session}
-          playerId={playerId}
+          playerId={effectivePlayerId}
           playerColor={playerColor}
           isSpectator={isSpectator}
-          isQueueing={isQueueing}
           onCreateSession={handleCreateSession}
           onCreatePublicSession={handleCreatePublicSession}
           onCreateBotGame={handleCreateBotGame}
           onJoinSession={handleJoinSession}
-          onQuickMatch={handleQuickMatch}
-          onCancelQueue={handleCancelQueue}
           onCancelSession={handleCancelSession}
           onReady={handleReady}
           onUnready={handleUnready}
@@ -360,7 +424,7 @@ const App: React.FC = () => {
         <GameBoard
           session={session}
           playerColor={playerColor}
-          playerId={playerId}
+          playerId={effectivePlayerId}
           isSpectator={isSpectator}
           botColor={(session.bot_color as 'white' | 'black' | null) ?? null}
           pieceTheme={pieceTheme}
@@ -368,6 +432,22 @@ const App: React.FC = () => {
           onDeclineRematch={handleDeclineRematch}
           onSessionUpdate={setSession}
           onGoHome={handleGoHome}
+        />
+      )}
+
+      {showAuth && (
+        <AuthScreen onAuth={handleAuth} onClose={() => setShowAuth(false)} />
+      )}
+
+      {showFriendsPanel && authUser && authToken && (
+        <FriendsPanel
+          authUser={authUser}
+          authToken={authToken}
+          friendsData={friendsData}
+          onClose={() => setShowFriendsPanel(false)}
+          onChallengeFriend={handleChallengeFriend}
+          onAcceptInvite={handleAcceptInvite}
+          onDeclineInvite={handleDeclineInvite}
         />
       )}
     </div>
