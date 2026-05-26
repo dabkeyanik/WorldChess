@@ -137,6 +137,16 @@ const App: React.FC = () => {
     window.history.replaceState(null, '', '/');
   };
 
+  const handleCancelSession = async () => {
+    if (!session) return;
+    try {
+      await gameAPI.cancelSession(session.session_id, playerId);
+    } catch {
+      // session may already be gone — ignore
+    }
+    handleGoHome();
+  };
+
   useEffect(() => {
     if (!isQueueing) return;
     const interval = setInterval(async () => {
@@ -341,6 +351,7 @@ const App: React.FC = () => {
           onJoinSession={handleJoinSession}
           onQuickMatch={handleQuickMatch}
           onCancelQueue={handleCancelQueue}
+          onCancelSession={handleCancelSession}
           onReady={handleReady}
           onUnready={handleUnready}
         />

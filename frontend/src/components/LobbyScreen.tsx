@@ -23,6 +23,7 @@ interface LobbyScreenProps {
   onJoinSession: (sessionId: string) => void;
   onQuickMatch: () => void;
   onCancelQueue: () => void;
+  onCancelSession: () => void;
   onReady: (country: string) => void;
   onUnready: () => void;
 }
@@ -106,6 +107,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
   onJoinSession,
   onQuickMatch,
   onCancelQueue,
+  onCancelSession,
   onReady,
   onUnready,
 }) => {
@@ -352,6 +354,16 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
             </p>
             {isSpectator && <p><strong>👁 Spectating</strong></p>}
           </div>
+
+          {!isSpectator && session.status === 'waiting' && (
+            <button
+              type="button"
+              className="btn btn-secondary cancel-session-btn"
+              onClick={onCancelSession}
+            >
+              ✕ Leave & Cancel Game
+            </button>
+          )}
 
           {!isSpectator && playerColor && countries.length > 0 && (
             <div className="country-pick-section">

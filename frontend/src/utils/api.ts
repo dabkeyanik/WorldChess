@@ -51,6 +51,10 @@ class GameAPI {
     await this.api.delete('/quickmatch', { params: { player_id: playerId } });
   }
 
+  async cancelSession(sessionId: string, playerId: string): Promise<void> {
+    await this.api.delete(`/session/${sessionId}`, { params: { player_id: playerId } });
+  }
+
   async getSession(sessionId: string, playerId?: string): Promise<GameSession> {
     const params = playerId ? { player_id: playerId } : {};
     const response = await this.api.get(`/session/${sessionId}`, { params });
