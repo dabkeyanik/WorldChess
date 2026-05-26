@@ -30,8 +30,8 @@ ENV PORT=8000
 ENV WORKERS=1
 ENV ALLOWED_ORIGINS=*
 ENV SESSIONS_FILE=/data/sessions.pkl
-ENV USERS_DB=/data/users.db
 ENV JWT_SECRET=changeme-set-a-real-secret-in-render
+# DATABASE_URL must be set at runtime (Render env var) — no default here
 
 VOLUME ["/data"]
 EXPOSE 8000
