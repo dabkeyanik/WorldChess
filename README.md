@@ -101,6 +101,9 @@ Required environment variables on Render:
 | Jeff | Queen moves like a rook; explodes in 2-tile radius on capture; rooks replaced by bishops |
 | Ndongo | King replaced by second queen; when one dies the other becomes king; knights replaced by pawns |
 | Japan | Rooks and knights replaced by bishops; all bishops die on capture and explode; pawns promote one rank early (bishops only) |
+| Australia | Pawns start on the 5th rank and move toward rank 1; promote at rank 1; any piece that captures an Australian bishop is poisoned and dies unless it returns home |
+| Mexico | Rooks, bishops, and queen can slide through friendly pawns; pawns cannot promote; pawns on the 4th rank wall block enemy pieces from jumping over |
+| Colombia | A secret target square is assigned on the enemy's back rank; designate any non-royal piece as the Cartel Boss — if it reaches the target it becomes a queen |
 
 ## API Endpoints
 
