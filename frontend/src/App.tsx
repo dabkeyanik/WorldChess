@@ -12,6 +12,7 @@ import { getPieceSymbol, PieceTheme } from './utils/chess';
 import GameBoard from './components/GameBoard';
 import LobbyScreen from './components/LobbyScreen';
 import AuthScreen from './components/AuthScreen';
+import UsernameScreen from './components/UsernameScreen';
 import FriendsPanel from './components/FriendsPanel';
 
 type AppScreen = 'lobby' | 'game';
@@ -36,6 +37,7 @@ const App: React.FC = () => {
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [authInitialized, setAuthInitialized] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
+  const [needsProfile, setNeedsProfile] = useState(false);
 
   // Friends state
   const [showFriendsPanel, setShowFriendsPanel] = useState(false);
@@ -90,12 +92,14 @@ const App: React.FC = () => {
           try {
             const user = await authApi.me(token);
             setAuthUser(user);
-          } catch {
-            // Valid Supabase session but no wc_users profile yet — stays null
+            setNeedsProfile(false);
+          } catch (err: any) {
+            if (err?.response?.status === 404) setNeedsProfile(true);
           }
         } else if (!supaSession) {
           setAuthToken(null);
           setAuthUser(null);
+          setNeedsProfile(false);
           setFriendsData(EMPTY_FRIENDS);
           setShowFriendsPanel(false);
         }
@@ -187,7 +191,13 @@ const App: React.FC = () => {
   const handleAuth = (user: User, token: string) => {
     setAuthUser(user);
     setAuthToken(token);
+    setNeedsProfile(false);
     setShowAuth(false);
+  };
+
+  const handleProfileCreated = (user: User) => {
+    setAuthUser(user);
+    setNeedsProfile(false);
   };
 
   const handleLogout = () => {
@@ -451,8 +461,12 @@ const App: React.FC = () => {
         />
       )}
 
-      {showAuth && (
+      {showAuth && !needsProfile && (
         <AuthScreen onAuth={handleAuth} onClose={() => setShowAuth(false)} />
+      )}
+
+      {needsProfile && authToken && (
+        <UsernameScreen token={authToken} onDone={handleProfileCreated} />
       )}
 
       {showFriendsPanel && authUser && authToken && (
