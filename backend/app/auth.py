@@ -18,7 +18,8 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl='/api/auth/login', auto_error=Fals
 def decode_token(token: str) -> Optional[dict]:
     try:
         return jwt.decode(token, SUPABASE_JWT_SECRET, algorithms=[_ALGORITHM], audience='authenticated')
-    except jwt.PyJWTError:
+    except jwt.PyJWTError as e:
+        print(f'[auth] JWT decode failed: {type(e).__name__}: {e}', flush=True)
         return None
 
 
