@@ -14,12 +14,12 @@ from slowapi import Limiter
 from slowapi.util import get_remote_address
 from .models.types import Country, Color, Position, Move, PieceType
 from .models.session import GameSession
-from .models.users import UserDB
+from .models.users import UserDatabase
 from .state import session_manager, session_events, matchmaking_queue, matchmaking_lock
 from . import bot as _bot
 
 try:
-    _user_db = UserDB()
+    _user_db = UserDatabase()
 except Exception:
     _user_db = None
 
