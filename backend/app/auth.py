@@ -22,13 +22,12 @@ def decode_token(token: str) -> Optional[dict]:
     try:
         signing_key = _jwks_client.get_signing_key_from_jwt(token)
         return jwt.decode(token, signing_key.key, algorithms=['ES256', 'RS256'], audience='authenticated')
-    except Exception as e:
-        print(f'[auth] JWKS path failed: {type(e).__name__}: {e}', flush=True)
+    except Exception:
+        pass
     # Email/password tokens use HS256 — verify via JWT secret
     try:
         return jwt.decode(token, SUPABASE_JWT_SECRET, algorithms=['HS256'], audience='authenticated')
-    except jwt.PyJWTError as e:
-        print(f'[auth] HS256 path failed: {type(e).__name__}: {e}', flush=True)
+    except jwt.PyJWTError:
         return None
 
 
