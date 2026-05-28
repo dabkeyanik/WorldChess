@@ -4,20 +4,29 @@ import os
 from typing import Optional
 
 import jwt
+from jwt import PyJWKClient
 from fastapi import Depends, HTTPException
 from fastapi.security import OAuth2PasswordBearer
 
 from .models.users import User
 
 SUPABASE_JWT_SECRET = os.environ.get('SUPABASE_JWT_SECRET', '')
-_ALGORITHM = 'HS256'
+_JWKS_URL = 'https://htlmgcyiumdpqxdyvocw.supabase.co/auth/v1/.well-known/jwks.json'
+_jwks_client = PyJWKClient(_JWKS_URL, cache_keys=True)
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl='/api/auth/login', auto_error=False)
 
 
 def decode_token(token: str) -> Optional[dict]:
+    # OAuth tokens (Google etc.) use ES256 — verify via JWKS
     try:
-        return jwt.decode(token, SUPABASE_JWT_SECRET, algorithms=[_ALGORITHM], audience='authenticated')
+        signing_key = _jwks_client.get_signing_key_from_jwt(token)
+        return jwt.decode(token, signing_key.key, algorithms=['ES256', 'RS256'], audience='authenticated')
+    except Exception:
+        pass
+    # Email/password tokens use HS256 — verify via JWT secret
+    try:
+        return jwt.decode(token, SUPABASE_JWT_SECRET, algorithms=['HS256'], audience='authenticated')
     except jwt.PyJWTError as e:
         print(f'[auth] JWT decode failed: {type(e).__name__}: {e}', flush=True)
         return None
