@@ -16,9 +16,12 @@ interface LobbyScreenProps {
   playerId: string;
   playerColor: 'white' | 'black' | null;
   isSpectator: boolean;
+  isSearching: boolean;
   onCreateSession: () => void;
   onCreatePublicSession: () => void;
   onCreateBotGame: (difficulty: 'easy' | 'medium' | 'hard') => void;
+  onFindMatch: () => void;
+  onCancelMatch: () => void;
   onJoinSession: (sessionId: string) => void;
   onCancelSession: () => void;
   onReady: (country: string) => void;
@@ -97,15 +100,19 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
   session,
   playerColor,
   isSpectator,
+  isSearching,
   onCreateSession,
   onCreatePublicSession,
   onCreateBotGame,
+  onFindMatch,
+  onCancelMatch,
   onJoinSession,
   onCancelSession,
   onReady,
   onUnready,
 }) => {
   const [difficulty, setDifficulty] = useState<'easy' | 'medium' | 'hard'>('medium');
+  const [diffOpen, setDiffOpen] = useState(false);
   const [countries, setCountries] = useState<string[]>([]);
   const [sessionIdInput, setSessionIdInput] = useState('');
   const [myChoice, setMyChoice] = useState('');
@@ -114,9 +121,19 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const [initialized, setInitialized] = useState(false);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
-  const [showBrowse, setShowBrowse] = useState(true);
+  const [showBrowse, setShowBrowse] = useState(false);
   const [lobbyList, setLobbyList] = useState<LobbyEntry[]>([]);
   const [showPrivate, setShowPrivate] = useState(false);
+  const [showHowTo, setShowHowTo] = useState(false);
+  const diffRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (diffRef.current && !diffRef.current.contains(e.target as Node)) setDiffOpen(false);
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, []);
 
   useEffect(() => {
     gameAPI.getCountries()
@@ -205,108 +222,150 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
     <div className="lobby">
       {!session ? (
         <div className="lobby-section">
-          <h2>World Chess</h2>
+          <div className="home-header">
+            <h2>World Chess</h2>
+            <p className="home-tagline">Capture kings. Ignore checkmate.</p>
+          </div>
 
-          {/* ── Browse open games ────────────────────────────────── */}
-          <div className="browse-section">
-            <button
-              className="btn btn-secondary browse-toggle"
-              onClick={() => setShowBrowse(v => !v)}
-            >
-              {showBrowse ? '▲' : '▼'} Browse Open Games
-              {lobbyList.length > 0 && !showBrowse && (
-                <span className="browse-badge">{lobbyList.length}</span>
-              )}
-            </button>
-
-            {showBrowse && (
-              <div className="browse-list">
-                <button
-                  className="btn btn-secondary browse-create-btn"
-                  onClick={onCreatePublicSession}
-                >
-                  + Create Public Game
-                </button>
-                {lobbyList.length === 0 ? (
-                  <p className="browse-empty">No open games right now</p>
-                ) : (
-                  lobbyList.map(entry => (
-                    <div key={entry.session_id} className="browse-entry">
-                      <span className="browse-entry-id">
-                        #{entry.session_id.slice(0, 8)}
+          {/* ── Difficulty selector + Play vs Bot ─────────────────── */}
+          <div className="home-primary">
+            <div className="diff-selector" ref={diffRef}>
+              <button
+                type="button"
+                className="diff-selector-btn"
+                onClick={() => setDiffOpen(o => !o)}
+              >
+                <span className="diff-sel-icon">
+                  {difficulty === 'easy' ? '🟢' : difficulty === 'medium' ? '🟡' : '🔴'}
+                </span>
+                <span className="diff-sel-text">
+                  <span className="diff-sel-name">
+                    {difficulty.charAt(0).toUpperCase() + difficulty.slice(1)} Bot
+                  </span>
+                  <span className="diff-sel-sub">
+                    {difficulty === 'easy' ? 'Good for learning' : difficulty === 'medium' ? 'Balanced challenge' : 'Expert level'}
+                  </span>
+                </span>
+                <span className="diff-sel-arrow">{diffOpen ? '▲' : '▼'}</span>
+              </button>
+              {diffOpen && (
+                <div className="diff-dropdown">
+                  {(['easy', 'medium', 'hard'] as const).map(d => (
+                    <button
+                      key={d}
+                      type="button"
+                      className={`diff-option${difficulty === d ? ' diff-option--active' : ''}`}
+                      onClick={() => { setDifficulty(d); setDiffOpen(false); }}
+                    >
+                      <span>{d === 'easy' ? '🟢' : d === 'medium' ? '🟡' : '🔴'}</span>
+                      <span className="diff-opt-name">{d.charAt(0).toUpperCase() + d.slice(1)}</span>
+                      <span className="diff-opt-desc">
+                        {d === 'easy' ? 'Good for learning' : d === 'medium' ? 'Balanced challenge' : 'Expert level'}
                       </span>
-                      <span className="browse-entry-status">Waiting for player</span>
-                      <button
-                        className="btn btn-primary browse-join-btn"
-                        onClick={() => onJoinSession(entry.session_id)}
-                      >
-                        Join
-                      </button>
-                    </div>
-                  ))
-                )}
-              </div>
-            )}
-          </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
 
-          <div className="or-divider">OR</div>
-
-          {/* ── Private / Bot ────────────────────────────────────── */}
-          <div className="private-section">
-            <button
-              className="btn btn-secondary browse-toggle"
-              onClick={() => setShowPrivate(v => !v)}
-            >
-              {showPrivate ? '▲' : '▼'} Private Game / vs Bot
+            <button className="btn btn-start" onClick={() => onCreateBotGame(difficulty)}>
+              ▶ Play vs Bot
             </button>
 
-            {showPrivate && (
-              <div className="private-inner">
-                <button onClick={onCreateSession} className="btn btn-secondary">
-                  Create Private Game
-                </button>
-                <div className="bot-game-row">
-                  <select
-                    className="difficulty-select"
-                    value={difficulty}
-                    onChange={e => setDifficulty(e.target.value as 'easy' | 'medium' | 'hard')}
-                  >
-                    <option value="easy">Easy</option>
-                    <option value="medium">Medium</option>
-                    <option value="hard">Hard</option>
-                  </select>
-                  <button onClick={() => onCreateBotGame(difficulty)} className="btn btn-secondary">
-                    🤖 vs Bot
-                  </button>
-                </div>
-                <div className="join-section">
-                  <input
-                    type="text"
-                    placeholder="Enter session ID or paste link"
-                    value={sessionIdInput}
-                    onChange={e => setSessionIdInput(e.target.value.trim())}
-                    onKeyDown={e => e.key === 'Enter' && sessionIdInput && onJoinSession(sessionIdInput)}
-                  />
-                  <button
-                    onClick={() => onJoinSession(sessionIdInput)}
-                    className="btn btn-secondary"
-                    disabled={!sessionIdInput}
-                  >
-                    Join by ID
-                  </button>
-                </div>
+            {!isSearching ? (
+              <button className="btn btn-findmatch" onClick={onFindMatch}>
+                👥 Find Match
+              </button>
+            ) : (
+              <div className="searching-state">
+                <span className="qm-spinner" />
+                <span className="qm-label">Searching for opponent...</span>
+                <button className="btn btn-secondary qm-cancel" onClick={onCancelMatch}>Cancel</button>
               </div>
             )}
           </div>
 
-          <div className="how-to-play">
-            <p className="how-to-play-title">How it works</p>
-            <ul>
-              <li>The game ends when a king is <strong>captured</strong> — not on checkmate</li>
-              <li>You are <strong>allowed to move into check</strong> — your opponent must actually take your king to win</li>
-              <li>Each country has unique rules that change how pieces move, capture, or interact</li>
-            </ul>
-            <p className="how-to-play-tip">Tip: always keep an eye on your king — one unguarded move and it can be taken immediately</p>
+          <div className="home-divider">OR</div>
+
+          {/* ── Secondary actions ─────────────────────────────────── */}
+          <div className="home-secondary">
+            <div className="home-action-group">
+              <button className="home-action-btn" onClick={() => setShowBrowse(v => !v)}>
+                <span className="ha-icon">🌍</span>
+                <span className="ha-label">Browse Open Games</span>
+                {lobbyList.length > 0 && <span className="browse-badge">{lobbyList.length}</span>}
+                <span className="ha-arrow">{showBrowse ? '▲' : '▼'}</span>
+              </button>
+              {showBrowse && (
+                <div className="ha-expand">
+                  <button className="btn btn-secondary browse-create-btn" onClick={onCreatePublicSession}>
+                    + Create Public Game
+                  </button>
+                  {lobbyList.length === 0 ? (
+                    <p className="browse-empty">No open games right now</p>
+                  ) : (
+                    lobbyList.map(entry => (
+                      <div key={entry.session_id} className="browse-entry">
+                        <span className="browse-entry-id">#{entry.session_id.slice(0, 8)}</span>
+                        <span className="browse-entry-status">Waiting for player</span>
+                        <button className="btn btn-primary browse-join-btn" onClick={() => onJoinSession(entry.session_id)}>
+                          Join
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="home-action-group">
+              <button className="home-action-btn" onClick={() => setShowPrivate(v => !v)}>
+                <span className="ha-icon">🤝</span>
+                <span className="ha-label">Play a Friend</span>
+                <span className="ha-arrow">{showPrivate ? '▲' : '▼'}</span>
+              </button>
+              {showPrivate && (
+                <div className="ha-expand">
+                  <button onClick={onCreateSession} className="btn btn-secondary">
+                    Create Private Game
+                  </button>
+                  <div className="join-section">
+                    <input
+                      type="text"
+                      placeholder="Paste session ID or link"
+                      value={sessionIdInput}
+                      onChange={e => setSessionIdInput(e.target.value.trim())}
+                      onKeyDown={e => e.key === 'Enter' && sessionIdInput && onJoinSession(sessionIdInput)}
+                    />
+                    <button
+                      onClick={() => onJoinSession(sessionIdInput)}
+                      className="btn btn-secondary"
+                      disabled={!sessionIdInput}
+                    >
+                      Join
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="home-action-group">
+              <button className="home-action-btn" onClick={() => setShowHowTo(v => !v)}>
+                <span className="ha-icon">📖</span>
+                <span className="ha-label">How it works</span>
+                <span className="ha-arrow">{showHowTo ? '▲' : '▼'}</span>
+              </button>
+              {showHowTo && (
+                <div className="ha-expand">
+                  <ul className="howto-list">
+                    <li>The game ends when a king is <strong>captured</strong> — not on checkmate</li>
+                    <li>You are <strong>allowed to move into check</strong> — your opponent must actually take your king to win</li>
+                    <li>Each country has <strong>unique rules</strong> that change how pieces move, capture, or interact</li>
+                  </ul>
+                  <p className="how-to-play-tip">Tip: always keep an eye on your king — one unguarded move and it can be taken immediately</p>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       ) : (
