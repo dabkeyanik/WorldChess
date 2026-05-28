@@ -630,7 +630,6 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
         <div className="game-status">
           <div className="game-status-header">
             <h2>World Chess</h2>
-            <button className="home-btn" onClick={onGoHome} title="Back to lobby">World Chess</button>
           </div>
           <p>White: {gameState.white_country}</p>
           <p>Black: {gameState.black_country}</p>
