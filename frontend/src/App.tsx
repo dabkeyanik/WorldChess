@@ -69,9 +69,6 @@ const App: React.FC = () => {
       pixel:   ['#0d0f1a',
                 'linear-gradient(rgba(58,64,128,0.07) 1px,transparent 1px),linear-gradient(90deg,rgba(58,64,128,0.07) 1px,transparent 1px)',
                 '16px 16px'],
-      cartoon: ['#fff0f8',
-                'radial-gradient(circle, rgba(255,34,51,0.07) 1px, transparent 1px)',
-                '28px 28px'],
       retro:   ['#000800',
                 'repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,200,80,0.06) 2px,rgba(0,200,80,0.06) 4px)',
                 'auto'],
@@ -530,7 +527,7 @@ const App: React.FC = () => {
           </div>
         </div>
         <div className="piece-theme-bar">
-          {(['pixel', 'cartoon', 'retro', 'classic', '3d'] as PieceTheme[]).map(t => (
+          {(['pixel', 'retro', 'classic', '3d'] as PieceTheme[]).map(t => (
             <button
               key={t}
               className={`piece-theme-btn${pieceTheme === t ? ' active' : ''} ptb-${t}`}

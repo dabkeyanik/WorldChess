@@ -154,13 +154,6 @@ body {
     drop-shadow(-2px 0 0 rgba(0,0,0,0.95));
 }
 
-/* Cartoon preview button — thin hollow red outline */
-.ptb-cartoon span:first-child {
-  color: transparent;
-  -webkit-text-stroke: 1.5px #ff2233;
-  filter: none;
-}
-
 /* Classic preview button — clean white, 1px outline */
 .ptb-classic span:first-child {
   color: #ffffff;
@@ -247,150 +240,56 @@ code {
    GLOBAL THEME OVERRIDES
    ═══════════════════════════════════════════════════════════════════════════ */
 
-/* ─────────────────────────────────────────────────────────────────────────
-   CARTOON — bubbly, rounded, bold, child-friendly
-   ───────────────────────────────────────────────────────────────────────── */
 
-/* Strip all pixel fonts and use a bold system font */
-.App[data-theme="cartoon"],
-.App[data-theme="cartoon"] * {
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
   letter-spacing: 0 !important;
 }
 
-.App[data-theme="cartoon"] { color: #1a1a1a; }
 
-.App[data-theme="cartoon"] .app-header {
   background: linear-gradient(135deg, #ffecf0 0%, #ffe8f8 100%);
   border-bottom: 4px solid #000;
   box-shadow: 0 4px 0 #000;
   border-radius: 0;
 }
-.App[data-theme="cartoon"] .app-header h1 {
   font-size: 26px !important;
   font-weight: 900 !important;
   color: #ff2233;
   text-shadow: 3px 3px 0 rgba(0,0,0,0.15) !important;
   -webkit-text-stroke: 1px rgba(0,0,0,0.1);
 }
-.App[data-theme="cartoon"] .app-header p { color: #3355ff; font-size: 14px !important; margin-top: 4px; }
 
 /* Rounded bubbly selector buttons */
-.App[data-theme="cartoon"] .piece-theme-btn {
   background: #fff;
   border: 3px solid #000;
   border-radius: 12px;
   box-shadow: 3px 3px 0 #000;
 }
-.App[data-theme="cartoon"] .piece-theme-btn:hover { transform: translate(-2px,-2px); box-shadow: 5px 5px 0 #000; }
-.App[data-theme="cartoon"] .piece-theme-btn.active { background: #ffe0e8; transform: translate(2px,2px); box-shadow: 0 0 0; }
-.App[data-theme="cartoon"] .ptb-label { color: #888; }
-.App[data-theme="cartoon"] .piece-theme-btn.active .ptb-label { color: #ff2233; }
 
 /* Bubbly rounded panels */
-.App[data-theme="cartoon"] .game-info,
-.App[data-theme="cartoon"] .info-panel,
-.App[data-theme="cartoon"] .lobby-section,
-.App[data-theme="cartoon"] .game-end-content,
-.App[data-theme="cartoon"] .captured-bar {
   background: #fff;
   border: 3px solid #000;
   border-radius: 18px;
   box-shadow: 5px 5px 0 #000;
   color: #1a1a1a;
 }
-.App[data-theme="cartoon"] .captured-bar { border-radius: 12px; box-shadow: 3px 3px 0 #000; }
-.App[data-theme="cartoon"] .board { border: 4px solid #000 !important; border-radius: 8px !important; box-shadow: 6px 6px 0 #000 !important; }
 
 /* Text */
-.App[data-theme="cartoon"] .game-status h2 { color: #ff2233; font-size: 13px !important; font-weight: 800 !important; }
-.App[data-theme="cartoon"] .info-panel h3,
-.App[data-theme="cartoon"] .move-history-panel h3 { color: #3355ff; font-size: 11px !important; font-weight: 700 !important; }
-.App[data-theme="cartoon"] .game-status p { color: #444; }
-.App[data-theme="cartoon"] .move-num { color: #bbb; }
-.App[data-theme="cartoon"] .move-btn { color: #444; font-size: 13px !important; }
-.App[data-theme="cartoon"] .move-btn.active { background: #ffe8e8; color: #cc0000; border-radius: 6px; }
-.App[data-theme="cartoon"] .move-btn:hover { background: #f0f0ff; border-radius: 6px; }
-.App[data-theme="cartoon"] .move-history-panel { border-top: 2px solid #eee; }
 
 /* Pill-shaped bubbly buttons */
-.App[data-theme="cartoon"] .btn {
   border-radius: 999px !important;
   font-weight: 700 !important;
   font-size: 15px !important;
 }
-.App[data-theme="cartoon"] .btn-primary  { background: #ff2233; color: #fff; border: 2px solid #000; box-shadow: 3px 3px 0 #000; }
-.App[data-theme="cartoon"] .btn-primary:hover:not(:disabled) { transform: translate(-2px,-2px); box-shadow: 5px 5px 0 #000; background: #cc0022; }
-.App[data-theme="cartoon"] .btn-secondary { background: #f0f0f0; color: #333; border: 2px solid #000; box-shadow: 3px 3px 0 #000; }
-.App[data-theme="cartoon"] .btn-secondary:hover:not(:disabled) { transform: translate(-2px,-2px); box-shadow: 5px 5px 0 #000; }
-.App[data-theme="cartoon"] .btn-resign    { background: #fff; color: #cc0000; border: 2px solid #cc0000; border-radius: 999px !important; box-shadow: 2px 2px 0 #880000; }
-.App[data-theme="cartoon"] .btn-offer-draw { background: #fff; color: #3355ff; border: 2px solid #3355ff; border-radius: 999px !important; box-shadow: 2px 2px 0 #001188; }
-.App[data-theme="cartoon"] .play-again-btn { background: #ff2233; color: #fff; border: 2px solid #000; border-radius: 999px !important; box-shadow: 3px 3px 0 #000; font-weight: 700 !important; }
-.App[data-theme="cartoon"] .play-again-btn:hover { transform: translate(-2px,-2px); box-shadow: 5px 5px 0 #000; background: #cc0022; }
-.App[data-theme="cartoon"] .rematch-btn  { background: #22cc44; color: #fff; border-color: #000; }
-.App[data-theme="cartoon"] .rematch-btn:hover { background: #11aa33; }
-.App[data-theme="cartoon"] .decline-btn  { background: #cc0022; color: #fff; border-color: #000; }
-.App[data-theme="cartoon"] .live-btn     { background: #ff2233; color: #fff; border-radius: 6px; }
 
 /* Status — bright rounded badges */
-.App[data-theme="cartoon"] .your-turn { background: #e0ffe0; color: #008800; border: 2px solid #008800; border-radius: 12px !important; box-shadow: 2px 2px 0 #004400; font-weight: 700 !important; }
-.App[data-theme="cartoon"] .waiting   { background: #fffce0; color: #886600; border: 2px solid #886600; border-radius: 12px !important; box-shadow: 2px 2px 0 #443300; font-weight: 700 !important; }
-.App[data-theme="cartoon"] .error     { background: #ffe0e0; color: #cc0000; border: 2px solid #cc0000; border-radius: 12px !important; box-shadow: 2px 2px 0 #660000; font-weight: 700 !important; }
-.App[data-theme="cartoon"] .spectating-label { background: #f0f0f0; color: #666; border: 2px solid #ccc; border-radius: 12px !important; }
 
 /* Clock */
-.App[data-theme="cartoon"] .clock { color: #ccc; font-size: 18px !important; }
-.App[data-theme="cartoon"] .clock.clock-active { color: #1a1a1a; text-shadow: none !important; font-weight: 700; }
-.App[data-theme="cartoon"] .clock.clock-low { color: #cc0000; }
 
 /* Rules & cards */
-.App[data-theme="cartoon"] .rules-card { background: #f8f8ff; border: 2px solid #3355ff; border-radius: 12px !important; box-shadow: 2px 2px 0 #001188; }
-.App[data-theme="cartoon"] .rules-card strong { color: #3355ff; font-weight: 700 !important; }
-.App[data-theme="cartoon"] .rules-card li { color: #444; }
-.App[data-theme="cartoon"] .country-card { background: #fff8ff; border: 2px solid #cc44ff; border-radius: 12px !important; box-shadow: 2px 2px 0 #660088; }
-.App[data-theme="cartoon"] .country-card strong { color: #cc44ff; font-weight: 700 !important; }
-.App[data-theme="cartoon"] .country-card li { color: #444; }
 
 /* Game end */
-.App[data-theme="cartoon"] .game-end-content h2 { color: #ff2233; text-shadow: 2px 2px 0 rgba(0,0,0,0.1) !important; font-size: 20px !important; font-weight: 900 !important; }
-.App[data-theme="cartoon"] .winner-announcement { color: #ff2233; text-shadow: none !important; font-size: 32px !important; font-weight: 900 !important; }
-.App[data-theme="cartoon"] .you-won { color: #008800; text-shadow: none !important; }
-.App[data-theme="cartoon"] .you-lost { color: #cc0000; text-shadow: none !important; }
-.App[data-theme="cartoon"] .rematch-status { color: #666; }
-.App[data-theme="cartoon"] .resign-confirm-modal h2 { color: #cc0000; text-shadow: none !important; }
-.App[data-theme="cartoon"] .resign-confirm-text { color: #444; }
 
 /* Lobby */
-.App[data-theme="cartoon"] .lobby-section h2 { color: #ff2233; text-shadow: none !important; font-size: 22px !important; font-weight: 900 !important; }
-.App[data-theme="cartoon"] .or-divider { color: #bbb; }
-.App[data-theme="cartoon"] .join-section input { background: #fff; border: 2px solid #ccc; border-radius: 12px !important; color: #1a1a1a; box-shadow: inset 0 2px 4px rgba(0,0,0,0.06); font-size: 15px !important; }
-.App[data-theme="cartoon"] .join-section input:focus { border-color: #3355ff; }
-.App[data-theme="cartoon"] .cs-btn { background: #fff; border: 2px solid #ccc; border-radius: 12px !important; color: #1a1a1a; box-shadow: 2px 2px 0 #ccc; }
-.App[data-theme="cartoon"] .cs-btn:hover:not(:disabled) { border-color: #3355ff; }
-.App[data-theme="cartoon"] .cs-dropdown { background: #fff; border: 2px solid #000; border-radius: 12px !important; box-shadow: 4px 4px 0 #000; overflow: hidden; }
-.App[data-theme="cartoon"] .cs-option { color: #444; }
-.App[data-theme="cartoon"] .cs-option:hover { background: #f0f0ff; color: #000; }
-.App[data-theme="cartoon"] .cs-option.cs-selected { background: #ffe0e8; color: #cc0000; }
-.App[data-theme="cartoon"] .session-info { background: #f8f8f8; border: 2px solid #eee; border-radius: 14px !important; box-shadow: none; }
-.App[data-theme="cartoon"] .session-info p { color: #888; }
-.App[data-theme="cartoon"] .session-info code { background: #ffe0e8; color: #cc0000; border-radius: 6px; }
-.App[data-theme="cartoon"] .pick-label { color: #1a1a1a; font-weight: 700 !important; }
-.App[data-theme="cartoon"] .color-badge { background: #f0f0f0; color: #888; border-color: #ccc; border-radius: 999px !important; }
-.App[data-theme="cartoon"] .opponent-ready { color: #008800; font-weight: 700 !important; }
-.App[data-theme="cartoon"] .pick-waiting { color: #aaa; }
-.App[data-theme="cartoon"] .random-chosen { background: #fffce0; border: 2px solid #886600; border-radius: 12px !important; box-shadow: 2px 2px 0 #443300; color: #886600; }
-.App[data-theme="cartoon"] .random-toggle-btn { background: #f0f0f0; color: #3355ff; border: 2px solid #3355ff; border-radius: 999px !important; box-shadow: 2px 2px 0 #001188; font-weight: 700 !important; font-size: 13px !important; }
-.App[data-theme="cartoon"] .opponent-status { background: #f8f8f8; border: 2px solid #eee; border-radius: 12px !important; }
-.App[data-theme="cartoon"] .ready-label { color: #008800; font-weight: 700 !important; }
-.App[data-theme="cartoon"] .how-to-play { background: #fff8ff; border: 2px solid #cc44ff; border-radius: 14px !important; box-shadow: 3px 3px 0 #660088; }
-.App[data-theme="cartoon"] .how-to-play-title { color: #cc44ff; font-weight: 700 !important; }
-.App[data-theme="cartoon"] .how-to-play li { color: #444; }
-.App[data-theme="cartoon"] .how-to-play li strong { color: #ff2233; font-weight: 700 !important; }
-.App[data-theme="cartoon"] .how-to-play-tip { background: #fffce0; border: 2px solid #886600; border-radius: 10px !important; box-shadow: 2px 2px 0 #443300; color: #886600; }
-.App[data-theme="cartoon"] .error-message { background: #ffe0e0; color: #cc0000; border: 2px solid #cc0000; border-radius: 12px !important; box-shadow: 3px 3px 0 #660000; }
-.App[data-theme="cartoon"] .notification-message { background: #e0ffe0; color: #008800; border: 2px solid #008800; border-radius: 12px !important; box-shadow: 3px 3px 0 #004400; }
-.App[data-theme="cartoon"] .viewing-banner { background: #fffce0; color: #886600; border: 2px solid #886600; border-radius: 10px !important; box-shadow: 2px 2px 0 #443300; }
-.App[data-theme="cartoon"] .difficulty-select { background: #fff; border: 2px solid #ccc; border-radius: 12px !important; color: #1a1a1a; }
 
 /* ─────────────────────────────────────────────────────────────────────────
    RETRO — authentic terminal / green phosphor CRT
