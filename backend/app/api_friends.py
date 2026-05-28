@@ -14,7 +14,7 @@ from .state import friend_events, user_db
 router = APIRouter(prefix='/friends', tags=['friends'])
 
 
-def _notify(uid: int):
+def _notify(uid: str):
     ev = friend_events.get(uid)
     if ev:
         ev.set()
@@ -33,7 +33,7 @@ async def friends_stream(request: Request, token: str = ''):
     payload = decode_token(token) if token else None
     if not payload:
         raise HTTPException(401, 'Invalid token')
-    user = user_db.get_user_by_id(int(payload['sub']))
+    user = user_db.get_user_by_id(payload['sub'])
     if not user:
         raise HTTPException(401, 'User not found')
     uid = user.id
@@ -67,7 +67,6 @@ async def friends_stream(request: Request, token: str = ''):
 async def search(q: str, user: User = Depends(require_user)):
     if len(q) < 2:
         return {'users': []}
-    # Friend-code lookup (6 uppercase alphanumeric chars)
     if len(q) == 6 and q.upper().replace('-', '').isalnum():
         found = user_db.get_user_by_friend_code(q.upper())
         if found and found.id != user.id:
@@ -78,7 +77,7 @@ async def search(q: str, user: User = Depends(require_user)):
 
 
 class FriendRequestBody(BaseModel):
-    target_id: int
+    target_id: str
 
 
 @router.post('/request')
@@ -113,14 +112,14 @@ async def decline_request(req_id: int, user: User = Depends(require_user)):
 
 
 @router.delete('/friend/{other_id}')
-async def remove_friend(other_id: int, user: User = Depends(require_user)):
+async def remove_friend(other_id: str, user: User = Depends(require_user)):
     user_db.remove_friend(user.id, other_id)
     _notify(other_id)
     return {'ok': True}
 
 
 class InviteBody(BaseModel):
-    to_id: int
+    to_id: str
     session_id: str
 
 

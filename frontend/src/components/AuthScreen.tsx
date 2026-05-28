@@ -14,16 +14,19 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onAuth, onClose }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [info, setInfo] = useState('');
   const [loading, setLoading] = useState(false);
 
   const switchTab = (t: 'login' | 'register') => {
     setTab(t);
     setError('');
+    setInfo('');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setInfo('');
     setLoading(true);
     try {
       let result;
@@ -32,11 +35,14 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onAuth, onClose }) => {
       } else {
         result = await authApi.login(email.trim(), password);
       }
-      localStorage.setItem('wc_token', result.token);
       onAuth(result.user, result.token);
     } catch (err: any) {
-      const detail = err?.response?.data?.detail;
-      setError(detail ?? 'Something went wrong. Try again.');
+      const msg: string = err?.message ?? 'Something went wrong. Try again.';
+      if (msg.toLowerCase().includes('check your email')) {
+        setInfo(msg);
+      } else {
+        setError(msg);
+      }
     } finally {
       setLoading(false);
     }
@@ -93,9 +99,12 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onAuth, onClose }) => {
             autoComplete={tab === 'register' ? 'new-password' : 'current-password'}
           />
           {error && <p className="auth-error">{error}</p>}
-          <button type="submit" className="auth-submit" disabled={loading}>
-            {loading ? '...' : tab === 'register' ? 'Create Account' : 'Log In'}
-          </button>
+          {info && <p className="auth-info">{info}</p>}
+          {!info && (
+            <button type="submit" className="auth-submit" disabled={loading}>
+              {loading ? '...' : tab === 'register' ? 'Create Account' : 'Log In'}
+            </button>
+          )}
         </form>
 
         <p className="auth-guest-note">You can also play as a guest — no account needed.</p>
