@@ -48,6 +48,24 @@ body {
   line-height: 1.4;
 }
 
+.home-title-btn {
+  font-family: 'Press Start 2P', monospace;
+  font-size: 15px;
+  color: #5b6fff;
+  text-shadow: 3px 3px 0 #1a2a60, 6px 6px 0 rgba(0,0,0,0.4);
+  letter-spacing: 2px;
+  line-height: 1.4;
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+  transition: color 0.1s, text-shadow 0.1s;
+}
+.home-title-btn:hover {
+  color: #8090ff;
+  text-shadow: 3px 3px 0 #2a3a80, 6px 6px 0 rgba(0,0,0,0.4);
+}
+
 /* ── Header auth controls ────────────────────────────────────────────────── */
 
 .app-header-auth {
@@ -240,57 +258,6 @@ code {
    GLOBAL THEME OVERRIDES
    ═══════════════════════════════════════════════════════════════════════════ */
 
-
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
-  letter-spacing: 0 !important;
-}
-
-
-  background: linear-gradient(135deg, #ffecf0 0%, #ffe8f8 100%);
-  border-bottom: 4px solid #000;
-  box-shadow: 0 4px 0 #000;
-  border-radius: 0;
-}
-  font-size: 26px !important;
-  font-weight: 900 !important;
-  color: #ff2233;
-  text-shadow: 3px 3px 0 rgba(0,0,0,0.15) !important;
-  -webkit-text-stroke: 1px rgba(0,0,0,0.1);
-}
-
-/* Rounded bubbly selector buttons */
-  background: #fff;
-  border: 3px solid #000;
-  border-radius: 12px;
-  box-shadow: 3px 3px 0 #000;
-}
-
-/* Bubbly rounded panels */
-  background: #fff;
-  border: 3px solid #000;
-  border-radius: 18px;
-  box-shadow: 5px 5px 0 #000;
-  color: #1a1a1a;
-}
-
-/* Text */
-
-/* Pill-shaped bubbly buttons */
-  border-radius: 999px !important;
-  font-weight: 700 !important;
-  font-size: 15px !important;
-}
-
-/* Status — bright rounded badges */
-
-/* Clock */
-
-/* Rules & cards */
-
-/* Game end */
-
-/* Lobby */
-
 /* ─────────────────────────────────────────────────────────────────────────
    RETRO — authentic terminal / green phosphor CRT
    ───────────────────────────────────────────────────────────────────────── */
@@ -313,7 +280,8 @@ code {
   border-bottom: 1px solid #00e676;
   box-shadow: none;
 }
-.App[data-theme="retro"] .app-header h1 {
+.App[data-theme="retro"] .app-header h1,
+.App[data-theme="retro"] .home-title-btn {
   font-family: 'Press Start 2P', monospace !important;
   font-size: 14px !important;
   color: #00e676;
@@ -482,7 +450,8 @@ code {
   border-bottom: 1px solid #e0e0e0;
   box-shadow: 0 1px 6px rgba(0,0,0,0.08);
 }
-.App[data-theme="classic"] .app-header h1 {
+.App[data-theme="classic"] .app-header h1,
+.App[data-theme="classic"] .home-title-btn {
   font-family: Georgia, 'Times New Roman', serif !important;
   font-size: 26px !important;
   font-weight: 700 !important;
@@ -623,7 +592,8 @@ code {
   border-bottom: 2px solid #c8900a;
   box-shadow: 0 3px 12px rgba(0,0,0,0.6), inset 0 -1px 0 rgba(200,144,10,0.3);
 }
-.App[data-theme="3d"] .app-header h1 {
+.App[data-theme="3d"] .app-header h1,
+.App[data-theme="3d"] .home-title-btn {
   font-family: Georgia, 'Times New Roman', serif !important;
   font-size: 22px !important;
   color: #c8900a;

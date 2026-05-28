@@ -218,7 +218,11 @@ const App: React.FC = () => {
   // ── Navigation ─────────────────────────────────────────────────────────────
 
   const handleGoHome = () => {
-    localStorage.removeItem('worldchess_last_session');
+    // Keep the session ID in localStorage if the game is still active so
+    // that reloading shows the rejoin prompt. Only clear it for finished games.
+    if (!session || session.status === 'finished') {
+      localStorage.removeItem('worldchess_last_session');
+    }
     setSession(null);
     setPlayerColor(null);
     setIsSpectator(false);
@@ -504,7 +508,7 @@ const App: React.FC = () => {
 
       <header className="app-header">
         <div className="app-header-row">
-          <h1>World Chess</h1>
+          <button className="home-title-btn" onClick={handleGoHome}>World Chess</button>
           <div className="app-header-auth">
             {authUser ? (
               <>
