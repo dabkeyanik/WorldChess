@@ -671,6 +671,8 @@ def _try_match(pid: str, entry: dict):
     session = session_manager.create_session()
     session.white_player_id = white_pid
     session.black_player_id = black_pid
+    session.white_username = _resolve_username(white_pid)
+    session.black_username = _resolve_username(black_pid)
     session.touch()
     session_manager.save()
     matchmaking_queue[other_pid] = {
@@ -739,6 +741,54 @@ def cancel_quickmatch(player_id: str):
     with matchmaking_lock:
         matchmaking_queue.pop(player_id, None)
     return {"ok": True}
+
+
+_ABANDON_TIMEOUT = 120  # seconds before an absent player forfeits
+
+
+class HeartbeatRequest(BaseModel):
+    player_id: str
+
+
+@router.post("/session/{session_id}/heartbeat")
+def session_heartbeat(session_id: str, body: HeartbeatRequest):
+    session = session_manager.get_session(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    now = time.time()
+    if session.white_player_id == body.player_id:
+        session.white_last_active = now
+    elif session.black_player_id == body.player_id:
+        session.black_last_active = now
+    return {"ok": True}
+
+
+async def _auto_concede_loop():
+    """Background task: forfeit a player who has been absent for 2 minutes in a live game."""
+    while True:
+        await asyncio.sleep(30)
+        try:
+            now = time.time()
+            for session in list(session_manager.sessions.values()):
+                if session.status != "playing" or session.bot_color:
+                    continue
+                white_gone = now - getattr(session, 'white_last_active', now) > _ABANDON_TIMEOUT
+                black_gone = now - getattr(session, 'black_last_active', now) > _ABANDON_TIMEOUT
+                if not white_gone and not black_gone:
+                    continue
+                # Both gone — just leave it; likely a server restart edge case
+                if white_gone and black_gone:
+                    continue
+                winner_color = "black" if white_gone else "white"
+                if session.engine:
+                    session.engine.game_over = True
+                    from .models.types import Color
+                    session.engine.winner = Color.WHITE if winner_color == "white" else Color.BLACK
+                    session.status = "finished"
+                    session_manager.save()
+                    notify_session(session.session_id)
+        except Exception:
+            pass
 
 
 @router.get("/session/{session_id}/legal-moves/{piece_pos}")

@@ -17,6 +17,9 @@ interface LobbyScreenProps {
   playerColor: 'white' | 'black' | null;
   isSpectator: boolean;
   isSearching: boolean;
+  rejoinSession: { sess: GameSession; color: 'white' | 'black' } | null;
+  onRejoin: () => void;
+  onDismissRejoin: () => void;
   onCreateSession: () => void;
   onCreatePublicSession: () => void;
   onCreateBotGame: (difficulty: 'easy' | 'medium' | 'hard') => void;
@@ -101,6 +104,9 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
   playerColor,
   isSpectator,
   isSearching,
+  rejoinSession,
+  onRejoin,
+  onDismissRejoin,
   onCreateSession,
   onCreatePublicSession,
   onCreateBotGame,
@@ -226,6 +232,23 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
             <h2>World Chess</h2>
             <p className="home-tagline">Capture kings. Ignore checkmate.</p>
           </div>
+
+          {/* ── Active game banner ────────────────────────────────── */}
+          {rejoinSession && (
+            <div className="rejoin-banner">
+              <div className="rejoin-banner-text">
+                <span className="rejoin-banner-label">Active Game</span>
+                <span className="rejoin-banner-sub">
+                  {rejoinSession.sess.white_username ?? '?'} vs {rejoinSession.sess.black_username ?? '?'}
+                  {' · '}playing as <strong>{rejoinSession.color}</strong>
+                </span>
+              </div>
+              <div className="rejoin-banner-actions">
+                <button className="rejoin-btn" onClick={onRejoin}>Return</button>
+                <button className="rejoin-dismiss" onClick={onDismissRejoin}>✕</button>
+              </div>
+            </div>
+          )}
 
           {/* ── Difficulty selector + Play vs Bot ─────────────────── */}
           <div className="home-primary">
@@ -388,7 +411,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
             <div className={`player-slot${playerColor === 'white' ? ' player-slot--me' : ''}`}>
               <span className="player-slot-color">⬜</span>
               <span className="player-slot-name">
-                {session.white_username ?? (session.white_player_id ? '...' : '⏳ Waiting')}
+                {session.white_username ?? (session.white_player_id ? (session.white_player_id.startsWith('player_') ? 'Guest ' + session.white_player_id.slice(7, 12).toUpperCase() : '...') : '⏳ Waiting')}
               </span>
               {playerColor === 'white' && <span className="player-slot-you">YOU</span>}
             </div>
@@ -396,7 +419,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
             <div className={`player-slot${playerColor === 'black' ? ' player-slot--me' : ''}`}>
               <span className="player-slot-color">⬛</span>
               <span className="player-slot-name">
-                {session.black_username ?? (session.black_player_id ? '...' : '⏳ Waiting')}
+                {session.black_username ?? (session.black_player_id ? (session.black_player_id.startsWith('player_') ? 'Guest ' + session.black_player_id.slice(7, 12).toUpperCase() : '...') : '⏳ Waiting')}
               </span>
               {playerColor === 'black' && <span className="player-slot-you">YOU</span>}
             </div>
