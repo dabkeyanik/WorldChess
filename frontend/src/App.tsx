@@ -46,6 +46,9 @@ const App: React.FC = () => {
   const [playerColor, setPlayerColor] = useState<'white' | 'black' | null>(null);
   const [isSpectator, setIsSpectator] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
+  const [rejoinSession, setRejoinSession] = useState<{ sess: GameSession; color: 'white' | 'black' } | null>(null);
+  const [matchFoundSession, setMatchFoundSession] = useState<{ sess: GameSession; color: 'white' | 'black' } | null>(null);
+  const [opponentLeftPopup, setOpponentLeftPopup] = useState(false);
   const [error, setError] = useState<string>('');
   const [notification, setNotification] = useState<string>('');
   const [pieceTheme, setPieceTheme] = useState<PieceTheme>(
@@ -146,11 +149,7 @@ const App: React.FC = () => {
         localStorage.removeItem('worldchess_last_session');
         return;
       }
-      setSession(sess);
-      setPlayerColor(color);
-      setIsSpectator(false);
-      setScreen(sess.status === 'playing' ? 'game' : 'lobby');
-      window.history.replaceState(null, '', `?session=${lastSession}`);
+      setRejoinSession({ sess, color });
     }).catch(() => localStorage.removeItem('worldchess_last_session'));
   }, [authInitialized]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -175,6 +174,16 @@ const App: React.FC = () => {
         await handleJoinSession(updated.rematch_session_id);
       }
     };
+    es.addEventListener('cancelled', () => {
+      es.close();
+      setSession(null);
+      setPlayerColor(null);
+      setIsSpectator(false);
+      setScreen('lobby');
+      localStorage.removeItem('worldchess_last_session');
+      window.history.replaceState(null, '', '/');
+      setOpponentLeftPopup(true);
+    });
     es.onerror = () => {
       if (es.readyState === EventSource.CLOSED) {
         setSession(null);
@@ -263,18 +272,24 @@ const App: React.FC = () => {
     }
   };
 
+  const _enterMatch = (sess: GameSession, color: 'white' | 'black') => {
+    setSession(sess);
+    setPlayerColor(color);
+    setIsSpectator(false);
+    setIsSearching(false);
+    setMatchFoundSession(null);
+    localStorage.setItem('worldchess_last_session', sess.session_id);
+    window.history.replaceState(null, '', `?session=${sess.session_id}`);
+  };
+
   const handleFindMatch = async () => {
     setError('');
     try {
       const result = await gameAPI.quickMatch(effectivePlayerId);
       if (result.matched && result.session_id) {
         const newSession = await gameAPI.getSession(result.session_id, effectivePlayerId);
-        setSession(newSession);
-        setPlayerColor(result.player_color as 'white' | 'black');
-        setIsSpectator(false);
+        setMatchFoundSession({ sess: newSession, color: result.player_color as 'white' | 'black' });
         setIsSearching(false);
-        localStorage.setItem('worldchess_last_session', result.session_id);
-        window.history.replaceState(null, '', `?session=${result.session_id}`);
       } else {
         setIsSearching(true);
       }
@@ -295,12 +310,8 @@ const App: React.FC = () => {
         const result = await gameAPI.quickMatchStatus(effectivePlayerId);
         if (result.matched && result.session_id) {
           const newSession = await gameAPI.getSession(result.session_id, effectivePlayerId);
-          setSession(newSession);
-          setPlayerColor(result.player_color as 'white' | 'black');
-          setIsSpectator(false);
           setIsSearching(false);
-          localStorage.setItem('worldchess_last_session', result.session_id);
-          window.history.replaceState(null, '', `?session=${result.session_id}`);
+          setMatchFoundSession({ sess: newSession, color: result.player_color as 'white' | 'black' });
         }
       } catch {}
     }, 2000);
@@ -427,12 +438,73 @@ const App: React.FC = () => {
     catch { /* ignore */ }
   };
 
+  const handleRejoin = () => {
+    if (!rejoinSession) return;
+    const { sess, color } = rejoinSession;
+    setSession(sess);
+    setPlayerColor(color);
+    setIsSpectator(false);
+    setScreen(sess.status === 'playing' ? 'game' : 'lobby');
+    window.history.replaceState(null, '', `?session=${sess.session_id}`);
+    setRejoinSession(null);
+  };
+
+  const handleDeclineRejoin = () => {
+    if (rejoinSession) localStorage.removeItem('worldchess_last_session');
+    setRejoinSession(null);
+  };
+
   // ── Derived ─────────────────────────────────────────────────────────────────
 
   const friendsBadge = friendsData.incoming_requests.length + friendsData.invites.length;
 
   return (
     <div className="App" data-theme={pieceTheme}>
+
+      {/* ── Rejoin popup ───────────────────────────────────────────── */}
+      {rejoinSession && (
+        <div className="app-modal-overlay">
+          <div className="app-modal">
+            <p className="app-modal-title">Active Game Found</p>
+            <p className="app-modal-body">You have an unfinished game. Would you like to rejoin?</p>
+            <div className="app-modal-actions">
+              <button className="app-modal-btn app-modal-btn--primary" onClick={handleRejoin}>Rejoin Game</button>
+              <button className="app-modal-btn app-modal-btn--secondary" onClick={handleDeclineRejoin}>Dismiss</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Match found popup ──────────────────────────────────────── */}
+      {matchFoundSession && (
+        <div className="app-modal-overlay">
+          <div className="app-modal app-modal--match">
+            <p className="app-modal-title">⚔ Match Found!</p>
+            <p className="app-modal-body">
+              You are playing as <strong>{matchFoundSession.color}</strong>.
+            </p>
+            <div className="app-modal-actions">
+              <button className="app-modal-btn app-modal-btn--primary" onClick={() => _enterMatch(matchFoundSession.sess, matchFoundSession.color)}>
+                Enter Game
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Opponent left popup ────────────────────────────────────── */}
+      {opponentLeftPopup && (
+        <div className="app-modal-overlay">
+          <div className="app-modal">
+            <p className="app-modal-title">Opponent Left</p>
+            <p className="app-modal-body">Your opponent has left the lobby. The game has been cancelled.</p>
+            <div className="app-modal-actions">
+              <button className="app-modal-btn app-modal-btn--primary" onClick={() => setOpponentLeftPopup(false)}>OK</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <header className="app-header">
         <div className="app-header-row">
           <h1>World Chess</h1>

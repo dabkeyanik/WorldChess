@@ -14,8 +14,30 @@ from slowapi import Limiter
 from slowapi.util import get_remote_address
 from .models.types import Country, Color, Position, Move, PieceType
 from .models.session import GameSession
+from .models.users import UserDB
 from .state import session_manager, session_events, matchmaking_queue, matchmaking_lock
 from . import bot as _bot
+
+try:
+    _user_db = UserDB()
+except Exception:
+    _user_db = None
+
+
+def _resolve_username(player_id: str) -> str:
+    """Return display name for a player ID: registered username, Guest XXXXX, or Bot."""
+    if player_id == BOT_PLAYER_ID:
+        return "Bot"
+    if player_id.startswith("player_"):
+        return "Guest " + player_id[7:12].upper()
+    if _user_db:
+        try:
+            user = _user_db.get_user_by_id(player_id)
+            if user:
+                return user.username
+        except Exception:
+            pass
+    return "Guest " + player_id[:5].upper()
 
 router = APIRouter()
 limiter = Limiter(key_func=get_remote_address)
@@ -86,6 +108,7 @@ async def stream_session(session_id: str, player_id: Optional[str] = None):
                 event.clear()
                 session = session_manager.get_session(session_id)
                 if not session:
+                    yield "event: cancelled\ndata: {}\n\n"
                     break
                 data = session.to_dict()
                 gs = data.get("game_state")
@@ -139,9 +162,13 @@ def join_session(session_id: str, body: JoinRequest):
         raise HTTPException(status_code=404, detail="Session not found")
     if session.add_player(body.player_id):
         session.touch()
+        player_color = "white" if session.white_player_id == body.player_id else "black"
+        if player_color == "white":
+            session.white_username = _resolve_username(body.player_id)
+        else:
+            session.black_username = _resolve_username(body.player_id)
         session_manager.save()
         notify_session(session_id)
-        player_color = "white" if session.white_player_id == body.player_id else "black"
         return {"session_id": session_id, "player_color": player_color}
     # Session is full — join as spectator
     session.add_spectator(body.player_id)
@@ -163,12 +190,15 @@ def join_bot(session_id: str, body: JoinBotRequest = JoinBotRequest()):
         raise HTTPException(status_code=404, detail="Session not found")
     if session.white_player_id and session.black_player_id:
         raise HTTPException(status_code=400, detail="Session is already full")
+    diff_label = body.difficulty.capitalize()
     if session.white_player_id:
         session.black_player_id = BOT_PLAYER_ID
         session.bot_color = "black"
+        session.black_username = f"Bot ({diff_label})"
     else:
         session.white_player_id = BOT_PLAYER_ID
         session.bot_color = "white"
+        session.white_username = f"Bot ({diff_label})"
     session.bot_depth = _DIFFICULTY_DEPTH.get(body.difficulty, 3)
     session.touch()
     session_manager.save()

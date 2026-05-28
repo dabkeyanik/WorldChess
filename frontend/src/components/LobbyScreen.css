@@ -703,3 +703,104 @@
   padding: 5px 8px;
   line-height: 1.4;
 }
+
+/* ── In-game lobby (distinct from home screen) ───────────────────────────── */
+
+.lobby-section--ingame {
+  border-color: #5b6fff;
+  box-shadow: 6px 6px 0 #1a2a60;
+}
+
+.ingame-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 18px;
+  padding-bottom: 14px;
+  border-bottom: 2px solid #3a4080;
+}
+
+.ingame-badge {
+  font-family: 'VT323', monospace;
+  font-size: 13px;
+  letter-spacing: 3px;
+  color: #5b6fff;
+  background: #0d0f1a;
+  border: 1px solid #3a4080;
+  padding: 2px 8px;
+  text-transform: uppercase;
+}
+
+.session-code {
+  font-family: 'VT323', monospace;
+  font-size: 13px;
+  letter-spacing: 1px;
+  background: #0d0f1a;
+  color: #6870b0;
+  padding: 2px 6px;
+}
+
+/* Players vs row */
+
+.players-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 14px;
+  background: #0d0f1a;
+  border: 2px solid #3a4080;
+  box-shadow: inset 2px 2px 0 #0a0c18;
+}
+
+.player-slot {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid #252840;
+}
+
+.player-slot--me {
+  border-color: #5b6fff;
+  background: #13152a;
+}
+
+.player-slot-color { font-size: 18px; line-height: 1; }
+
+.player-slot-name {
+  font-family: 'VT323', monospace;
+  font-size: 16px;
+  letter-spacing: 1px;
+  color: #c0c5e8;
+  text-align: center;
+}
+
+.player-slot-you {
+  font-family: 'VT323', monospace;
+  font-size: 11px;
+  letter-spacing: 2px;
+  color: #5b6fff;
+  background: #0d0f1a;
+  border: 1px solid #3a4080;
+  padding: 1px 5px;
+}
+
+.players-vs {
+  font-family: 'VT323', monospace;
+  font-size: 20px;
+  letter-spacing: 2px;
+  color: #3a4080;
+  flex-shrink: 0;
+}
+
+.spectating-label {
+  font-family: 'VT323', monospace;
+  font-size: 15px;
+  letter-spacing: 1px;
+  color: #6870b0;
+  text-align: center;
+  margin: 0 0 10px;
+}

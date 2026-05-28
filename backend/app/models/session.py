@@ -37,6 +37,8 @@ class GameSession:
         self.bot_color: Optional[str] = None
         self.bot_depth: int = 3
         self.public: bool = False
+        self.white_username: Optional[str] = None
+        self.black_username: Optional[str] = None
 
     def touch(self) -> None:
         self.last_activity = time.time()
@@ -89,6 +91,8 @@ class GameSession:
             "bot_color": getattr(self, 'bot_color', None),
             "bot_depth": getattr(self, 'bot_depth', 3),
             "public": getattr(self, 'public', False),
+            "white_username": getattr(self, 'white_username', None),
+            "black_username": getattr(self, 'black_username', None),
         }
 
 
