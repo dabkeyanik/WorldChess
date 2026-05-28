@@ -32,6 +32,19 @@ export const authApi = {
     await api.post('/auth/heartbeat', {}, { headers: { Authorization: `Bearer ${token}` } });
   },
 
+  async signInWithGoogle(): Promise<void> {
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: window.location.origin },
+    });
+    if (error) throw new Error(error.message);
+  },
+
+  async createProfile(username: string, token: string): Promise<User> {
+    const res = await api.post('/auth/profile', { username }, { headers: { Authorization: `Bearer ${token}` } });
+    return res.data;
+  },
+
   async logout(): Promise<void> {
     await supabase.auth.signOut();
   },
