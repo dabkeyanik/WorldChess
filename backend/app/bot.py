@@ -20,6 +20,12 @@ from .models.engine import GameEngine
 
 DEFAULT_DEPTH = 3
 _TIME_LIMIT = 7.0          # seconds — hard cap for all difficulties
+
+# Phase thresholds (total pieces on board).
+# WorldChess starts with up to 32 pieces; some countries replace/remove pieces so
+# the real opening count may be slightly lower — thresholds are intentionally loose.
+_OPENING_MIN_PIECES  = 26   # ≥ this → opening  (reduce depth: high branching, low tactics)
+_ENDGAME_MAX_PIECES  = 12   # ≤ this → endgame  (depth unchanged but search is already fast)
 _executor = ThreadPoolExecutor(max_workers=4)
 
 PIECE_VALUES: dict[str, int] = {
@@ -305,6 +311,17 @@ def _random_move(
 # Public entry point
 # ---------------------------------------------------------------------------
 
+def _phase_depth(engine: GameEngine, max_depth: int) -> Tuple[str, int]:
+    """Return (phase_name, adjusted_depth) based on piece count."""
+    total = sum(1 for _ in engine.board.get_all_pieces(Color.WHITE)) + \
+            sum(1 for _ in engine.board.get_all_pieces(Color.BLACK))
+    if total >= _OPENING_MIN_PIECES:
+        return "opening", max(1, max_depth - 1)
+    if total <= _ENDGAME_MAX_PIECES:
+        return "endgame", max_depth          # cheap regardless
+    return "middlegame", max_depth
+
+
 async def pick_move(
     engine: GameEngine, bot_color: Color, depth: int = DEFAULT_DEPTH
 ) -> Optional[Tuple[str, str, Optional[PieceType]]]:
@@ -314,10 +331,13 @@ async def pick_move(
     if winning:
         return winning
 
+    phase, adjusted_depth = _phase_depth(engine, depth)
+    print(f"[bot] phase={phase} depth={adjusted_depth} (requested={depth})")
+
     # Layer 2 — iterative-deepening minimax (runs in thread, won't block event loop)
     loop = asyncio.get_event_loop()
     best_move: Optional[Move] = await loop.run_in_executor(
-        _executor, _run_search, engine, bot_color, depth
+        _executor, _run_search, engine, bot_color, adjusted_depth
     )
 
     if best_move:

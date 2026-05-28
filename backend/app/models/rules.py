@@ -560,23 +560,22 @@ class NdongoRules(CountryRules):
 
 
 class RussiaRules(CountryRules):
-    """RUSSIA: King is a Tsar — slides like a queen in all 8 directions (castling retained).
-    Pawns can retreat any number of squares.
-    The most recently captured Russian piece sits in the gulag (off-board);
-    capturing an opponent piece whose type matches the gulag piece revives it at its capture square."""
+    """RUSSIA: Pawns can retreat any number of squares.
+    Gulag: most recently captured piece is held off-board; capture an opponent piece of the same
+    type to revive it at the nearest empty square to its origin (never displaces friendly pieces).
+    Nesting doll queen: when the queen is captured it respawns near your base as a rook; capture
+    that rook and it respawns as a bishop; then knight; then pawn."""
+
+    _NESTING_CHAIN = [PieceType.ROOK, PieceType.BISHOP, PieceType.KNIGHT, PieceType.PAWN]
 
     def __init__(self, country: Country, color: Optional[Color] = None):
         super().__init__(country, color)
         self.gulag_piece: Optional[Piece] = None
         self.gulag_original_pos: Optional[Position] = None
+        self._nesting_index: int = 0   # next index in _NESTING_CHAIN to spawn
+        self._nesting_started: bool = False
 
     def get_legal_moves(self, piece: Piece, board: ChessBoard) -> List[Move]:
-        # Tsar slides like a queen; castling rights retained
-        if piece.type == PieceType.KING:
-            sliding = board._get_straight_moves(piece) + board._get_diagonal_moves(piece)
-            castling = [m for m in board._get_king_moves(piece) if m.is_castle]
-            return sliding + castling
-
         moves = board.get_legal_moves(piece)
 
         if piece.type == PieceType.PAWN:
@@ -593,6 +592,40 @@ class RussiaRules(CountryRules):
 
         return moves
 
+    def _nearest_empty(self, origin: Position, board: ChessBoard) -> Optional[Position]:
+        """Return origin if empty, otherwise the nearest empty square (Chebyshev distance)."""
+        if not board.get_piece(origin):
+            return origin
+        for dist in range(1, 9):
+            for df in range(-dist, dist + 1):
+                for dr in range(-dist, dist + 1):
+                    if abs(df) != dist and abs(dr) != dist:
+                        continue
+                    pos = Position(origin.file + df, origin.rank + dr)
+                    if board.is_valid_position(pos) and not board.get_piece(pos):
+                        return pos
+        return None
+
+    def _nearest_base_square(self, board: ChessBoard) -> Optional[Position]:
+        """Return the closest empty square to this player's back rank."""
+        ranks = range(0, 8) if self.color == Color.WHITE else range(7, -1, -1)
+        for rank in ranks:
+            for file in range(8):
+                pos = Position(file, rank)
+                if not board.get_piece(pos):
+                    return pos
+        return None
+
+    def _spawn_nesting_piece(self, board: ChessBoard) -> None:
+        if self._nesting_index >= len(self._NESTING_CHAIN):
+            return
+        piece_type = self._NESTING_CHAIN[self._nesting_index]
+        self._nesting_index += 1
+        spawn_pos = self._nearest_base_square(board)
+        if spawn_pos:
+            new_piece = Piece(piece_type, self.color, spawn_pos, has_moved=True, id="nesting_doll")
+            board.place_piece(new_piece)
+
     def apply_move(self, move: Move, board: ChessBoard) -> Dict:
         result = super().apply_move(move, board)
 
@@ -601,15 +634,12 @@ class RussiaRules(CountryRules):
             for captured in result["captures"]:
                 if (captured.color != self.color and
                         captured.type == self.gulag_piece.type):
-                    # Teleport the gulag piece back, displacing whatever is there
-                    displaced = board.remove_piece(self.gulag_original_pos)
-                    if displaced:
-                        result["captures"].append(displaced)
-                    self.gulag_piece.position = Position(self.gulag_original_pos.file,
-                                                         self.gulag_original_pos.rank)
-                    self.gulag_piece.has_moved = True
-                    board.place_piece(self.gulag_piece)
-                    result["released_from_gulag"] = self.gulag_original_pos.to_notation()
+                    return_pos = self._nearest_empty(self.gulag_original_pos, board)
+                    if return_pos:
+                        self.gulag_piece.position = return_pos
+                        self.gulag_piece.has_moved = True
+                        board.place_piece(self.gulag_piece)
+                        result["released_from_gulag"] = return_pos.to_notation()
                     self.gulag_piece = None
                     self.gulag_original_pos = None
                     break
@@ -617,14 +647,24 @@ class RussiaRules(CountryRules):
         return result
 
     def on_opponent_move(self, move: Move, board: ChessBoard, result: Optional[Dict] = None) -> None:
-        # The most recently captured Russian piece becomes the new gulag piece.
-        # Kings cannot be sent to the gulag (their capture ends the game).
-        if result:
-            for captured in result.get("captures", []):
-                if captured.color == self.color and captured.type != PieceType.KING:
-                    self.gulag_piece = captured
-                    self.gulag_original_pos = Position(captured.position.file,
-                                                        captured.position.rank)
+        if not result:
+            return
+        for captured in result.get("captures", []):
+            if captured.color != self.color or captured.type == PieceType.KING:
+                continue
+
+            if captured.type == PieceType.QUEEN and not self._nesting_started:
+                # First queen capture starts the nesting chain
+                self._nesting_started = True
+                self._spawn_nesting_piece(board)
+            elif captured.id == "nesting_doll":
+                # A nesting piece was captured — spawn the next in the chain
+                self._spawn_nesting_piece(board)
+            else:
+                # Regular piece goes to the gulag (queens and nesting pieces don't)
+                self.gulag_piece = captured
+                self.gulag_original_pos = Position(captured.position.file,
+                                                    captured.position.rank)
 
 
 class AustraliaRules(CountryRules):

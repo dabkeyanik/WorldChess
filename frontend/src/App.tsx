@@ -45,6 +45,7 @@ const App: React.FC = () => {
 
   const [playerColor, setPlayerColor] = useState<'white' | 'black' | null>(null);
   const [isSpectator, setIsSpectator] = useState(false);
+  const [isSearching, setIsSearching] = useState(false);
   const [error, setError] = useState<string>('');
   const [notification, setNotification] = useState<string>('');
   const [pieceTheme, setPieceTheme] = useState<PieceTheme>(
@@ -262,6 +263,50 @@ const App: React.FC = () => {
     }
   };
 
+  const handleFindMatch = async () => {
+    setError('');
+    try {
+      const result = await gameAPI.quickMatch(effectivePlayerId);
+      if (result.matched && result.session_id) {
+        const newSession = await gameAPI.getSession(result.session_id, effectivePlayerId);
+        setSession(newSession);
+        setPlayerColor(result.player_color as 'white' | 'black');
+        setIsSpectator(false);
+        setIsSearching(false);
+        localStorage.setItem('worldchess_last_session', result.session_id);
+        window.history.replaceState(null, '', `?session=${result.session_id}`);
+      } else {
+        setIsSearching(true);
+      }
+    } catch {
+      setError('Failed to join matchmaking queue');
+    }
+  };
+
+  const handleCancelMatch = async () => {
+    setIsSearching(false);
+    try { await gameAPI.cancelQueue(effectivePlayerId); } catch {}
+  };
+
+  useEffect(() => {
+    if (!isSearching) return;
+    const id = setInterval(async () => {
+      try {
+        const result = await gameAPI.quickMatchStatus(effectivePlayerId);
+        if (result.matched && result.session_id) {
+          const newSession = await gameAPI.getSession(result.session_id, effectivePlayerId);
+          setSession(newSession);
+          setPlayerColor(result.player_color as 'white' | 'black');
+          setIsSpectator(false);
+          setIsSearching(false);
+          localStorage.setItem('worldchess_last_session', result.session_id);
+          window.history.replaceState(null, '', `?session=${result.session_id}`);
+        }
+      } catch {}
+    }, 2000);
+    return () => clearInterval(id);
+  }, [isSearching, effectivePlayerId]);
+
   const handleCreateSession = async () => {
     setError('');
     try {
@@ -436,9 +481,12 @@ const App: React.FC = () => {
           playerId={effectivePlayerId}
           playerColor={playerColor}
           isSpectator={isSpectator}
+          isSearching={isSearching}
           onCreateSession={handleCreateSession}
           onCreatePublicSession={handleCreatePublicSession}
           onCreateBotGame={handleCreateBotGame}
+          onFindMatch={handleFindMatch}
+          onCancelMatch={handleCancelMatch}
           onJoinSession={handleJoinSession}
           onCancelSession={handleCancelSession}
           onReady={handleReady}
