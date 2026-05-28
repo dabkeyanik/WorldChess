@@ -369,12 +369,11 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
           </div>
         </div>
       ) : (
-        <div className="lobby-section">
-          <h2>Game Lobby</h2>
-
-          <div className="session-info">
+        <div className="lobby-section lobby-section--ingame">
+          <div className="ingame-header">
+            <span className="ingame-badge">GAME LOBBY</span>
             <div className="session-link-row">
-              <code>{session.session_id}</code>
+              <code className="session-code">{session.session_id.slice(0, 8)}</code>
               <button
                 type="button"
                 className={`copy-link-btn${copied ? ' copy-link-btn--copied' : ''}`}
@@ -383,13 +382,27 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 {copied ? '✓ Copied!' : '🔗 Copy Link'}
               </button>
             </div>
-            <p>
-              ⬜ White: {session.white_player_id ? (session.bot_color === 'white' ? '🤖 Bot' : '✓ Connected') : '⏳ Waiting...'}
-              &nbsp;&nbsp;|&nbsp;&nbsp;
-              ⬛ Black: {session.black_player_id ? (session.bot_color === 'black' ? '🤖 Bot' : '✓ Connected') : '⏳ Waiting...'}
-            </p>
-            {isSpectator && <p><strong>👁 Spectating</strong></p>}
           </div>
+
+          <div className="players-row">
+            <div className={`player-slot${playerColor === 'white' ? ' player-slot--me' : ''}`}>
+              <span className="player-slot-color">⬜</span>
+              <span className="player-slot-name">
+                {session.white_username ?? (session.white_player_id ? '...' : '⏳ Waiting')}
+              </span>
+              {playerColor === 'white' && <span className="player-slot-you">YOU</span>}
+            </div>
+            <span className="players-vs">VS</span>
+            <div className={`player-slot${playerColor === 'black' ? ' player-slot--me' : ''}`}>
+              <span className="player-slot-color">⬛</span>
+              <span className="player-slot-name">
+                {session.black_username ?? (session.black_player_id ? '...' : '⏳ Waiting')}
+              </span>
+              {playerColor === 'black' && <span className="player-slot-you">YOU</span>}
+            </div>
+          </div>
+
+          {isSpectator && <p className="spectating-label">👁 Spectating</p>}
 
           {!isSpectator && session.status === 'waiting' && (
             <button
