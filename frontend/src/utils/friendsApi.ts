@@ -12,7 +12,7 @@ export const friendsApi = {
     return res.data.users;
   },
 
-  async sendRequest(targetId: number, token: string): Promise<void> {
+  async sendRequest(targetId: string, token: string): Promise<void> {
     await api.post('/friends/request', { target_id: targetId }, auth(token));
   },
 
@@ -24,11 +24,11 @@ export const friendsApi = {
     await api.post(`/friends/request/${reqId}/decline`, {}, auth(token));
   },
 
-  async removeFriend(otherId: number, token: string): Promise<void> {
+  async removeFriend(otherId: string, token: string): Promise<void> {
     await api.delete(`/friends/friend/${otherId}`, auth(token));
   },
 
-  async sendInvite(toId: number, sessionId: string, token: string): Promise<void> {
+  async sendInvite(toId: string, sessionId: string, token: string): Promise<void> {
     await api.post('/friends/invite', { to_id: toId, session_id: sessionId }, auth(token));
   },
 

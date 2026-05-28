@@ -1,5 +1,5 @@
 export interface User {
-  id: number;
+  id: string;
   username: string;
   email: string;
   friend_code: string;
@@ -7,7 +7,7 @@ export interface User {
 }
 
 export interface FriendEntry {
-  id: number;
+  id: string;
   username: string;
   friend_code: string;
   last_seen: number;
@@ -16,8 +16,8 @@ export interface FriendEntry {
 
 export interface FriendRequest {
   id: number;
-  from_id: number;
-  to_id: number;
+  from_id: string;
+  to_id: string;
   from_username: string;
   to_username: string;
   status: string;
@@ -26,8 +26,8 @@ export interface FriendRequest {
 
 export interface GameInvite {
   id: number;
-  from_id: number;
-  to_id: number;
+  from_id: string;
+  to_id: string;
   from_username: string;
   session_id: string;
   status: string;

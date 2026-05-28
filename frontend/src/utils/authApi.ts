@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { supabase } from './supabase';
 import { User } from '../types/user';
 
 const API_BASE = import.meta.env.VITE_API_URL || '/api';
@@ -6,13 +7,20 @@ const api = axios.create({ baseURL: API_BASE, headers: { 'Content-Type': 'applic
 
 export const authApi = {
   async register(username: string, email: string, password: string): Promise<{ token: string; user: User }> {
-    const res = await api.post('/auth/register', { username, email, password });
-    return res.data;
+    const { data, error } = await supabase.auth.signUp({ email, password });
+    if (error) throw new Error(error.message);
+    const token = data.session?.access_token;
+    if (!token) throw new Error('Check your email to confirm your account, then log in.');
+    const res = await api.post('/auth/profile', { username }, { headers: { Authorization: `Bearer ${token}` } });
+    return { token, user: res.data };
   },
 
   async login(email: string, password: string): Promise<{ token: string; user: User }> {
-    const res = await api.post('/auth/login', { email, password });
-    return res.data;
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) throw new Error(error.message);
+    const token = data.session!.access_token;
+    const res = await api.get('/auth/me', { headers: { Authorization: `Bearer ${token}` } });
+    return { token, user: res.data };
   },
 
   async me(token: string): Promise<User> {
@@ -22,5 +30,9 @@ export const authApi = {
 
   async heartbeat(token: string): Promise<void> {
     await api.post('/auth/heartbeat', {}, { headers: { Authorization: `Bearer ${token}` } });
+  },
+
+  async logout(): Promise<void> {
+    await supabase.auth.signOut();
   },
 };

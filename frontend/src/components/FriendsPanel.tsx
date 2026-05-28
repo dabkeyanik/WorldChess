@@ -8,7 +8,7 @@ interface FriendsPanelProps {
   authToken: string;
   friendsData: FriendsData;
   onClose: () => void;
-  onChallengeFriend: (friendId: number) => Promise<void>;
+  onChallengeFriend: (friendId: string) => Promise<void>;
   onAcceptInvite: (inviteId: number, sessionId: string) => void;
   onDeclineInvite: (inviteId: number) => void;
 }
@@ -20,7 +20,7 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
   const [searchQ, setSearchQ] = useState('');
   const [searchResults, setSearchResults] = useState<User[]>([]);
   const [searching, setSearching] = useState(false);
-  const [challengingId, setChallengingId] = useState<number | null>(null);
+  const [challengingId, setChallengingId] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [actionError, setActionError] = useState('');
 
@@ -36,7 +36,7 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
     return () => clearTimeout(t);
   }, [searchQ, authToken]);
 
-  const handleSendRequest = async (targetId: number) => {
+  const handleSendRequest = async (targetId: string) => {
     setActionError('');
     try {
       await friendsApi.sendRequest(targetId, authToken);
@@ -57,13 +57,13 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
     catch { /* silently ignore */ }
   };
 
-  const handleRemoveFriend = async (otherId: number, name: string) => {
+  const handleRemoveFriend = async (otherId: string, name: string) => {
     if (!confirm(`Remove ${name} from friends?`)) return;
     try { await friendsApi.removeFriend(otherId, authToken); }
     catch { /* silently ignore */ }
   };
 
-  const handleChallenge = async (friendId: number) => {
+  const handleChallenge = async (friendId: string) => {
     setChallengingId(friendId);
     setActionError('');
     try { await onChallengeFriend(friendId); }

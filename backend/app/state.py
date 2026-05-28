@@ -23,4 +23,4 @@ if not _database_url:
         'postgresql://postgres.[ref]:[password]@[host]:5432/postgres'
     )
 user_db = UserDatabase(dsn=_database_url)
-friend_events: dict[int, asyncio.Event] = {}
+friend_events: dict[str, asyncio.Event] = {}

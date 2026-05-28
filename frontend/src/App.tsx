@@ -7,6 +7,7 @@ import { User, FriendsData } from './types/user';
 import { gameAPI } from './utils/api';
 import { authApi } from './utils/authApi';
 import { friendsApi } from './utils/friendsApi';
+import { supabase } from './utils/supabase';
 import { getPieceSymbol, PieceTheme } from './utils/chess';
 import GameBoard from './components/GameBoard';
 import LobbyScreen from './components/LobbyScreen';
@@ -49,7 +50,7 @@ const App: React.FC = () => {
   );
 
   // Effective player ID: registered account ID when logged in, guest ID otherwise
-  const effectivePlayerId = authUser ? String(authUser.id) : guestId;
+  const effectivePlayerId = authUser ? authUser.id : guestId;
 
   const handlePieceTheme = (t: PieceTheme) => {
     setPieceTheme(t);
@@ -79,15 +80,30 @@ const App: React.FC = () => {
     document.body.style.backgroundSize  = size;
   }, [pieceTheme]);
 
-  // Auth init — must complete before session rejoin runs
+  // Auth init via Supabase — must complete before session rejoin runs
   useEffect(() => {
-    const token = localStorage.getItem('wc_token');
-    if (!token) { setAuthInitialized(true); return; }
-    authApi.me(token)
-      .then(user => { setAuthUser(user); setAuthToken(token); })
-      .catch(() => localStorage.removeItem('wc_token'))
-      .finally(() => setAuthInitialized(true));
-  }, []);
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(
+      async (event, supaSession) => {
+        if (supaSession && (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED')) {
+          const token = supaSession.access_token;
+          setAuthToken(token);
+          try {
+            const user = await authApi.me(token);
+            setAuthUser(user);
+          } catch {
+            // Valid Supabase session but no wc_users profile yet — stays null
+          }
+        } else if (!supaSession) {
+          setAuthToken(null);
+          setAuthUser(null);
+          setFriendsData(EMPTY_FRIENDS);
+          setShowFriendsPanel(false);
+        }
+        if (event === 'INITIAL_SESSION') setAuthInitialized(true);
+      }
+    );
+    return () => subscription.unsubscribe();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Heartbeat to keep last_seen fresh
   useEffect(() => {
@@ -175,7 +191,7 @@ const App: React.FC = () => {
   };
 
   const handleLogout = () => {
-    localStorage.removeItem('wc_token');
+    authApi.logout().catch(() => {});
     setAuthUser(null);
     setAuthToken(null);
     setShowFriendsPanel(false);
@@ -320,7 +336,7 @@ const App: React.FC = () => {
 
   // ── Friends handlers ────────────────────────────────────────────────────────
 
-  const handleChallengeFriend = async (friendId: number) => {
+  const handleChallengeFriend = async (friendId: string) => {
     if (!authToken) return;
     setError('');
     try {

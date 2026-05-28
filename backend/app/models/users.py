@@ -1,4 +1,8 @@
-"""PostgreSQL-backed user and social database (Supabase compatible)."""
+"""PostgreSQL-backed user and social database (Supabase compatible).
+
+User IDs are the Supabase auth UUID strings (TEXT) so they match auth.users.id.
+No password hashes are stored here — Supabase Auth owns authentication.
+"""
 
 import time
 import random
@@ -19,10 +23,9 @@ def _gen_friend_code() -> str:
 
 @dataclass
 class User:
-    id: int
+    id: str          # Supabase auth UUID
     username: str
     email: str
-    password_hash: str
     friend_code: str
     last_seen: float
     created_at: float
@@ -46,7 +49,6 @@ class UserDatabase:
 
     @contextmanager
     def _db(self):
-        """Yield a cursor; commit on success, rollback on error, return conn to pool."""
         conn = self._pool.getconn()
         try:
             with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
@@ -62,10 +64,9 @@ class UserDatabase:
         with self._db() as cur:
             cur.execute('''
                 CREATE TABLE IF NOT EXISTS wc_users (
-                    id SERIAL PRIMARY KEY,
+                    id TEXT PRIMARY KEY,
                     username TEXT NOT NULL,
                     email TEXT NOT NULL,
-                    password_hash TEXT NOT NULL,
                     friend_code TEXT NOT NULL,
                     last_seen DOUBLE PRECISION NOT NULL DEFAULT 0,
                     created_at DOUBLE PRECISION NOT NULL,
@@ -77,8 +78,8 @@ class UserDatabase:
             cur.execute('''
                 CREATE TABLE IF NOT EXISTS wc_friend_requests (
                     id SERIAL PRIMARY KEY,
-                    from_id INTEGER NOT NULL REFERENCES wc_users(id) ON DELETE CASCADE,
-                    to_id INTEGER NOT NULL REFERENCES wc_users(id) ON DELETE CASCADE,
+                    from_id TEXT NOT NULL REFERENCES wc_users(id) ON DELETE CASCADE,
+                    to_id TEXT NOT NULL REFERENCES wc_users(id) ON DELETE CASCADE,
                     status TEXT NOT NULL DEFAULT 'pending',
                     created_at DOUBLE PRECISION NOT NULL,
                     CONSTRAINT wc_friend_requests_unique UNIQUE (from_id, to_id)
@@ -87,8 +88,8 @@ class UserDatabase:
             cur.execute('''
                 CREATE TABLE IF NOT EXISTS wc_game_invites (
                     id SERIAL PRIMARY KEY,
-                    from_id INTEGER NOT NULL REFERENCES wc_users(id) ON DELETE CASCADE,
-                    to_id INTEGER NOT NULL REFERENCES wc_users(id) ON DELETE CASCADE,
+                    from_id TEXT NOT NULL REFERENCES wc_users(id) ON DELETE CASCADE,
+                    to_id TEXT NOT NULL REFERENCES wc_users(id) ON DELETE CASCADE,
                     session_id TEXT NOT NULL,
                     status TEXT NOT NULL DEFAULT 'pending',
                     created_at DOUBLE PRECISION NOT NULL,
@@ -99,13 +100,14 @@ class UserDatabase:
     def _user_from_row(self, row) -> 'User':
         return User(
             id=row['id'], username=row['username'], email=row['email'],
-            password_hash=row['password_hash'], friend_code=row['friend_code'],
-            last_seen=row['last_seen'], created_at=row['created_at'],
+            friend_code=row['friend_code'], last_seen=row['last_seen'],
+            created_at=row['created_at'],
         )
 
     # ── Users ─────────────────────────────────────────────────────────────────
 
-    def create_user(self, username: str, email: str, password_hash: str) -> 'User':
+    def create_user(self, uid: str, username: str, email: str) -> 'User':
+        """Create a profile linked to a Supabase auth UUID."""
         now = time.time()
         with self._db() as cur:
             for _ in range(10):
@@ -113,40 +115,27 @@ class UserDatabase:
                 try:
                     cur.execute('SAVEPOINT ins')
                     cur.execute(
-                        'INSERT INTO wc_users (username,email,password_hash,friend_code,last_seen,created_at)'
+                        'INSERT INTO wc_users (id,username,email,friend_code,last_seen,created_at)'
                         ' VALUES (%s,%s,%s,%s,%s,%s) RETURNING *',
-                        (username, email, password_hash, code, now, now)
+                        (uid, username, email, code, now, now),
                     )
                     row = cur.fetchone()
                     cur.execute('RELEASE SAVEPOINT ins')
                     return self._user_from_row(row)
                 except psycopg2.errors.UniqueViolation as exc:
                     cur.execute('ROLLBACK TO SAVEPOINT ins')
-                    # Only retry on friend_code collision; propagate username/email conflicts
                     if 'friend_code' in str(exc).lower():
                         continue
                     raise
             raise RuntimeError('Could not generate unique friend code')
 
-    def get_user_by_id(self, uid: int) -> Optional['User']:
+    def get_user_by_id(self, uid: str) -> Optional['User']:
         with self._db() as cur:
             cur.execute('SELECT * FROM wc_users WHERE id=%s', (uid,))
             row = cur.fetchone()
         return self._user_from_row(row) if row else None
 
-    def get_user_by_email(self, email: str) -> Optional['User']:
-        with self._db() as cur:
-            cur.execute('SELECT * FROM wc_users WHERE LOWER(email)=LOWER(%s)', (email,))
-            row = cur.fetchone()
-        return self._user_from_row(row) if row else None
-
-    def get_user_by_friend_code(self, code: str) -> Optional['User']:
-        with self._db() as cur:
-            cur.execute('SELECT * FROM wc_users WHERE friend_code=%s', (code.upper(),))
-            row = cur.fetchone()
-        return self._user_from_row(row) if row else None
-
-    def search_users(self, query: str, exclude_id: Optional[int] = None) -> list:
+    def search_users(self, query: str, exclude_id: Optional[str] = None) -> list:
         pattern = f'%{query}%'
         with self._db() as cur:
             if exclude_id is not None:
@@ -159,13 +148,19 @@ class UserDatabase:
             rows = cur.fetchall()
         return [self._user_from_row(r) for r in rows]
 
-    def update_last_seen(self, uid: int):
+    def get_user_by_friend_code(self, code: str) -> Optional['User']:
+        with self._db() as cur:
+            cur.execute('SELECT * FROM wc_users WHERE friend_code=%s', (code.upper(),))
+            row = cur.fetchone()
+        return self._user_from_row(row) if row else None
+
+    def update_last_seen(self, uid: str):
         with self._db() as cur:
             cur.execute('UPDATE wc_users SET last_seen=%s WHERE id=%s', (time.time(), uid))
 
     # ── Friends ───────────────────────────────────────────────────────────────
 
-    def get_friends(self, uid: int) -> list:
+    def get_friends(self, uid: str) -> list:
         with self._db() as cur:
             cur.execute('''
                 SELECT u.id, u.username, u.friend_code, u.last_seen
@@ -182,21 +177,13 @@ class UserDatabase:
             'last_seen': r['last_seen'], 'online': (now - r['last_seen']) < 180,
         } for r in rows]
 
-    def get_pending_requests(self, uid: int) -> list:
+    def get_pending_requests(self, uid: str) -> list:
         with self._db() as cur:
-            cur.execute('''
-                SELECT fr.id, fr.from_id, fr.to_id, fr.status, fr.created_at,
-                       u.username  AS from_username,
-                       u2.username AS to_username
-                FROM wc_friend_requests fr
-                JOIN wc_users u  ON fr.from_id=u.id
-                JOIN wc_users u2 ON fr.to_id=u2.id
-                WHERE fr.to_id=%s AND fr.status='pending'
-            ''', (uid,))
+            cur.execute(_FR_JOIN + 'WHERE fr.to_id=%s AND fr.status=%s', (uid, 'pending'))
             rows = cur.fetchall()
         return [dict(r) for r in rows]
 
-    def send_friend_request(self, from_id: int, to_id: int) -> dict:
+    def send_friend_request(self, from_id: str, to_id: str) -> dict:
         if from_id == to_id:
             raise ValueError('Cannot add yourself')
         now = time.time()
@@ -208,7 +195,6 @@ class UserDatabase:
             ''', (from_id, to_id, to_id, from_id))
             if cur.fetchone():
                 raise ValueError('Already friends')
-            # Check for an existing pending outgoing request
             cur.execute(
                 'SELECT id FROM wc_friend_requests WHERE from_id=%s AND to_id=%s AND status=%s',
                 (from_id, to_id, 'pending'),
@@ -226,14 +212,15 @@ class UserDatabase:
                 cur.execute(_FR_JOIN + 'WHERE fr.id=%s', (reverse['id'],))
                 return dict(cur.fetchone())
             cur.execute(
-                'INSERT INTO wc_friend_requests (from_id,to_id,status,created_at) VALUES (%s,%s,%s,%s) RETURNING id',
+                'INSERT INTO wc_friend_requests (from_id,to_id,status,created_at)'
+                ' VALUES (%s,%s,%s,%s) RETURNING id',
                 (from_id, to_id, 'pending', now),
             )
             rid = cur.fetchone()['id']
             cur.execute(_FR_JOIN + 'WHERE fr.id=%s', (rid,))
             return dict(cur.fetchone())
 
-    def accept_friend_request(self, req_id: int, to_id: int) -> dict:
+    def accept_friend_request(self, req_id: int, to_id: str) -> dict:
         with self._db() as cur:
             cur.execute(
                 'SELECT id FROM wc_friend_requests WHERE id=%s AND to_id=%s AND status=%s',
@@ -245,7 +232,7 @@ class UserDatabase:
             cur.execute(_FR_JOIN + 'WHERE fr.id=%s', (req_id,))
             return dict(cur.fetchone())
 
-    def decline_friend_request(self, req_id: int, to_id: int):
+    def decline_friend_request(self, req_id: int, to_id: str):
         with self._db() as cur:
             cur.execute(
                 'DELETE FROM wc_friend_requests WHERE id=%s AND to_id=%s AND status=%s',
@@ -254,7 +241,7 @@ class UserDatabase:
             if cur.rowcount == 0:
                 raise ValueError('Request not found')
 
-    def remove_friend(self, uid: int, other_id: int):
+    def remove_friend(self, uid: str, other_id: str):
         with self._db() as cur:
             cur.execute('''
                 DELETE FROM wc_friend_requests
@@ -264,7 +251,7 @@ class UserDatabase:
 
     # ── Game Invites ──────────────────────────────────────────────────────────
 
-    def create_invite(self, from_id: int, to_id: int, session_id: str) -> dict:
+    def create_invite(self, from_id: str, to_id: str, session_id: str) -> dict:
         now = time.time()
         with self._db() as cur:
             cur.execute(
@@ -276,7 +263,7 @@ class UserDatabase:
             cur.execute(_GI_JOIN + 'WHERE gi.id=%s', (iid,))
             return dict(cur.fetchone())
 
-    def get_pending_invites(self, uid: int) -> list:
+    def get_pending_invites(self, uid: str) -> list:
         now = time.time()
         with self._db() as cur:
             cur.execute(
@@ -286,7 +273,7 @@ class UserDatabase:
             rows = cur.fetchall()
         return [dict(r) for r in rows]
 
-    def respond_invite(self, invite_id: int, to_id: int, status: str) -> dict:
+    def respond_invite(self, invite_id: int, to_id: str, status: str) -> dict:
         with self._db() as cur:
             cur.execute(
                 'SELECT id FROM wc_game_invites WHERE id=%s AND to_id=%s AND status=%s',
@@ -305,8 +292,6 @@ class UserDatabase:
                 (time.time(),),
             )
 
-
-# ── Shared query fragments ─────────────────────────────────────────────────────
 
 _FR_JOIN = '''
     SELECT fr.id, fr.from_id, fr.to_id, fr.status, fr.created_at,
