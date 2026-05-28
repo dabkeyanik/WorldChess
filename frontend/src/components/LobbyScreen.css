@@ -804,3 +804,94 @@
   text-align: center;
   margin: 0 0 10px;
 }
+
+/* ── Copy link button ────────────────────────────────────────────────────── */
+
+.copy-link-btn {
+  font-family: 'VT323', monospace;
+  font-size: 14px;
+  letter-spacing: 1px;
+  padding: 3px 10px;
+  background: #0d0f1a;
+  color: #6870b0;
+  border: 1px solid #3a4080;
+  box-shadow: 2px 2px 0 #0a0c18;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.08s, border-color 0.08s;
+}
+.copy-link-btn:hover { color: #a8b4ff; border-color: #5b6fff; }
+.copy-link-btn--copied { color: #4cff72; border-color: #2a7a3a; }
+
+/* ── Active game / rejoin banner ─────────────────────────────────────────── */
+
+.rejoin-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  background: #0d1a0d;
+  border: 2px solid #2a7a3a;
+  box-shadow: 3px 3px 0 #0a1a0a;
+  margin-bottom: 14px;
+}
+
+.rejoin-banner-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rejoin-banner-label {
+  font-family: 'VT323', monospace;
+  font-size: 13px;
+  letter-spacing: 3px;
+  color: #4cff72;
+  text-transform: uppercase;
+}
+
+.rejoin-banner-sub {
+  font-size: 12px;
+  color: #6870b0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rejoin-banner-sub strong { color: #c0c5e8; }
+
+.rejoin-banner-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.rejoin-btn {
+  font-family: 'VT323', monospace;
+  font-size: 16px;
+  letter-spacing: 1px;
+  padding: 5px 14px;
+  background: #1a3a1a;
+  color: #4cff72;
+  border: 2px solid #2a7a3a;
+  box-shadow: 2px 2px 0 #0a1a0a;
+  cursor: pointer;
+  transition: transform 0.06s, box-shadow 0.06s;
+}
+.rejoin-btn:hover {
+  transform: translate(-1px,-1px);
+  box-shadow: 3px 3px 0 #0a1a0a;
+}
+
+.rejoin-dismiss {
+  font-family: 'VT323', monospace;
+  font-size: 16px;
+  padding: 5px 8px;
+  background: transparent;
+  color: #3a4080;
+  border: 1px solid #252840;
+  cursor: pointer;
+}
+.rejoin-dismiss:hover { color: #6870b0; border-color: #3a4080; }

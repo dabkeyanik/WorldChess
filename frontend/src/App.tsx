@@ -193,6 +193,15 @@ const App: React.FC = () => {
     return () => es.close();
   }, [session?.session_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Heartbeat — keeps auto-concede timer alive for multiplayer games
+  useEffect(() => {
+    if (!session?.session_id || session.bot_color || isSpectator) return;
+    const id = setInterval(() => {
+      gameAPI.heartbeat(session.session_id, effectivePlayerId).catch(() => {});
+    }, 30000);
+    return () => clearInterval(id);
+  }, [session?.session_id, session?.bot_color, isSpectator, effectivePlayerId]);
+
   // ── Auth handlers ──────────────────────────────────────────────────────────
 
   const handleAuth = (user: User, token: string) => {
@@ -265,7 +274,7 @@ const App: React.FC = () => {
       setPlayerColor('white');
       setIsSpectator(false);
       setScreen('lobby');
-      localStorage.setItem('worldchess_last_session', sessionId);
+      // Bot games don't use the rejoin key — we don't want them overwriting multiplayer sessions
       window.history.replaceState(null, '', `?session=${sessionId}`);
     } catch (err) {
       setError('Failed to create bot game');
@@ -462,20 +471,6 @@ const App: React.FC = () => {
   return (
     <div className="App" data-theme={pieceTheme}>
 
-      {/* ── Rejoin popup ───────────────────────────────────────────── */}
-      {rejoinSession && (
-        <div className="app-modal-overlay">
-          <div className="app-modal">
-            <p className="app-modal-title">Active Game Found</p>
-            <p className="app-modal-body">You have an unfinished game. Would you like to rejoin?</p>
-            <div className="app-modal-actions">
-              <button className="app-modal-btn app-modal-btn--primary" onClick={handleRejoin}>Rejoin Game</button>
-              <button className="app-modal-btn app-modal-btn--secondary" onClick={handleDeclineRejoin}>Dismiss</button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* ── Match found popup ──────────────────────────────────────── */}
       {matchFoundSession && (
         <div className="app-modal-overlay">
@@ -555,6 +550,9 @@ const App: React.FC = () => {
           playerColor={playerColor}
           isSpectator={isSpectator}
           isSearching={isSearching}
+          rejoinSession={rejoinSession}
+          onRejoin={handleRejoin}
+          onDismissRejoin={handleDeclineRejoin}
           onCreateSession={handleCreateSession}
           onCreatePublicSession={handleCreatePublicSession}
           onCreateBotGame={handleCreateBotGame}

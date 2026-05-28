@@ -39,6 +39,8 @@ class GameSession:
         self.public: bool = False
         self.white_username: Optional[str] = None
         self.black_username: Optional[str] = None
+        self.white_last_active: float = time.time()
+        self.black_last_active: float = time.time()
 
     def touch(self) -> None:
         self.last_activity = time.time()

@@ -51,6 +51,10 @@ class GameAPI {
     await this.api.delete('/quickmatch', { params: { player_id: playerId } });
   }
 
+  async heartbeat(sessionId: string, playerId: string): Promise<void> {
+    await this.api.post(`/session/${sessionId}/heartbeat`, { player_id: playerId });
+  }
+
   async cancelSession(sessionId: string, playerId: string): Promise<void> {
     await this.api.delete(`/session/${sessionId}`, { params: { player_id: playerId } });
   }

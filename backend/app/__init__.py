@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
-from .api import router, limiter
+from .api import router, limiter, _auto_concede_loop
 from .api_auth import router as auth_router
 from .api_friends import router as friends_router
 from .state import session_manager, session_events, user_db
@@ -46,9 +46,11 @@ async def _cleanup_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    task = asyncio.create_task(_cleanup_loop())
+    cleanup_task = asyncio.create_task(_cleanup_loop())
+    concede_task = asyncio.create_task(_auto_concede_loop())
     yield
-    task.cancel()
+    cleanup_task.cancel()
+    concede_task.cancel()
 
 
 app = FastAPI(lifespan=lifespan)
