@@ -895,3 +895,15 @@
   cursor: pointer;
 }
 .rejoin-dismiss:hover { color: #6870b0; border-color: #3a4080; }
+
+.player-slot--away { border-color: #7a3a00; background: #1a0e00; }
+
+.player-slot-away {
+  font-family: 'VT323', monospace;
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: #ff8c00;
+  background: #1a0e00;
+  border: 1px solid #7a3a00;
+  padding: 1px 5px;
+}

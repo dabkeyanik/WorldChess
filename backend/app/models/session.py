@@ -95,6 +95,8 @@ class GameSession:
             "public": getattr(self, 'public', False),
             "white_username": getattr(self, 'white_username', None),
             "black_username": getattr(self, 'black_username', None),
+            "white_last_active": getattr(self, 'white_last_active', None),
+            "black_last_active": getattr(self, 'black_last_active', None),
         }
 
 

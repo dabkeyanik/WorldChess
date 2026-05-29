@@ -261,6 +261,11 @@ async def make_move(session_id: str, request: Request):
 
         if session.engine.make_move(move):
             session.touch()
+            now = time.time()
+            if current_color == Color.WHITE:
+                session.white_last_active = now
+            else:
+                session.black_last_active = now
             session_manager.save()
             notify_session(session_id)
             return session.engine.get_game_state()
@@ -748,7 +753,7 @@ def cancel_quickmatch(player_id: str):
     return {"ok": True}
 
 
-_ABANDON_TIMEOUT = 120  # seconds before an absent player forfeits
+_ABANDON_TIMEOUT = 300  # seconds (5 min) before an absent player forfeits
 
 
 class HeartbeatRequest(BaseModel):
