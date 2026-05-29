@@ -407,23 +407,32 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
             </div>
           </div>
 
-          <div className="players-row">
-            <div className={`player-slot${playerColor === 'white' ? ' player-slot--me' : ''}`}>
-              <span className="player-slot-color">⬜</span>
-              <span className="player-slot-name">
-                {session.white_username ?? (session.white_player_id ? (session.white_player_id.startsWith('player_') ? 'Guest ' + session.white_player_id.slice(7, 12).toUpperCase() : '...') : '⏳ Waiting')}
-              </span>
-              {playerColor === 'white' && <span className="player-slot-you">YOU</span>}
-            </div>
-            <span className="players-vs">VS</span>
-            <div className={`player-slot${playerColor === 'black' ? ' player-slot--me' : ''}`}>
-              <span className="player-slot-color">⬛</span>
-              <span className="player-slot-name">
-                {session.black_username ?? (session.black_player_id ? (session.black_player_id.startsWith('player_') ? 'Guest ' + session.black_player_id.slice(7, 12).toUpperCase() : '...') : '⏳ Waiting')}
-              </span>
-              {playerColor === 'black' && <span className="player-slot-you">YOU</span>}
-            </div>
-          </div>
+          {(() => {
+            const now = Date.now() / 1000;
+            const WARN = 60; // show warning after 1 min away
+            const whiteName = session.white_username ?? (session.white_player_id ? (session.white_player_id.startsWith('player_') ? 'Guest ' + session.white_player_id.slice(7, 12).toUpperCase() : '...') : '⏳ Waiting');
+            const blackName = session.black_username ?? (session.black_player_id ? (session.black_player_id.startsWith('player_') ? 'Guest ' + session.black_player_id.slice(7, 12).toUpperCase() : '...') : '⏳ Waiting');
+            const whiteAway = session.white_last_active && playerColor !== 'white' && (now - session.white_last_active) > WARN;
+            const blackAway = session.black_last_active && playerColor !== 'black' && (now - session.black_last_active) > WARN;
+            const awayMins = (ts: number) => Math.floor((now - ts) / 60);
+            return (
+              <div className="players-row">
+                <div className={`player-slot${playerColor === 'white' ? ' player-slot--me' : ''}${whiteAway ? ' player-slot--away' : ''}`}>
+                  <span className="player-slot-color">⬜</span>
+                  <span className="player-slot-name">{whiteName}</span>
+                  {playerColor === 'white' && <span className="player-slot-you">YOU</span>}
+                  {whiteAway && <span className="player-slot-away">away {awayMins(session.white_last_active!)}m</span>}
+                </div>
+                <span className="players-vs">VS</span>
+                <div className={`player-slot${playerColor === 'black' ? ' player-slot--me' : ''}${blackAway ? ' player-slot--away' : ''}`}>
+                  <span className="player-slot-color">⬛</span>
+                  <span className="player-slot-name">{blackName}</span>
+                  {playerColor === 'black' && <span className="player-slot-you">YOU</span>}
+                  {blackAway && <span className="player-slot-away">away {awayMins(session.black_last_active!)}m</span>}
+                </div>
+              </div>
+            );
+          })()}
 
           {isSpectator && <p className="spectating-label">👁 Spectating</p>}
 

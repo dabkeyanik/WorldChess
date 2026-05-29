@@ -57,6 +57,8 @@ export interface GameSession {
   bot_color: string | null;
   white_username: string | null;
   black_username: string | null;
+  white_last_active: number | null;
+  black_last_active: number | null;
 }
 
 export enum Square {

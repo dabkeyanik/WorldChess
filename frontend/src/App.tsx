@@ -193,9 +193,10 @@ const App: React.FC = () => {
     return () => es.close();
   }, [session?.session_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Heartbeat — keeps auto-concede timer alive for multiplayer games
+  // Heartbeat — keeps abandon timer alive; fires immediately then every 30s
   useEffect(() => {
     if (!session?.session_id || session.bot_color || isSpectator) return;
+    gameAPI.heartbeat(session.session_id, effectivePlayerId).catch(() => {});
     const id = setInterval(() => {
       gameAPI.heartbeat(session.session_id, effectivePlayerId).catch(() => {});
     }, 30000);
