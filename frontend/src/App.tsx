@@ -251,7 +251,7 @@ const App: React.FC = () => {
     setError('');
     try {
       const sessionId = await gameAPI.createPublicSession();
-      const joinResult = await gameAPI.joinSession(sessionId, effectivePlayerId);
+      const joinResult = await gameAPI.joinSession(sessionId, effectivePlayerId, authUser?.username ?? undefined);
       const newSession = await gameAPI.getSession(sessionId, effectivePlayerId);
       setSession(newSession);
       setPlayerColor(joinResult.player_color as 'white' | 'black');
@@ -267,7 +267,7 @@ const App: React.FC = () => {
     setError('');
     try {
       const sessionId = await gameAPI.createSession();
-      await gameAPI.joinSession(sessionId, effectivePlayerId);
+      await gameAPI.joinSession(sessionId, effectivePlayerId, authUser?.username ?? undefined);
       await gameAPI.joinBot(sessionId, difficulty);
       const newSession = await gameAPI.getSession(sessionId, effectivePlayerId);
       setSession(newSession);
@@ -332,7 +332,7 @@ const App: React.FC = () => {
     setError('');
     try {
       const sessionId = await gameAPI.createSession();
-      const joinResult = await gameAPI.joinSession(sessionId, effectivePlayerId);
+      const joinResult = await gameAPI.joinSession(sessionId, effectivePlayerId, authUser?.username ?? undefined);
       const newSession = await gameAPI.getSession(sessionId, effectivePlayerId);
       setSession(newSession);
       setPlayerColor(joinResult.player_color as 'white' | 'black');
@@ -354,7 +354,7 @@ const App: React.FC = () => {
 
   const handleJoinSession = async (sessionId: string) => {
     try {
-      const joinResult = await gameAPI.joinSession(sessionId, effectivePlayerId);
+      const joinResult = await gameAPI.joinSession(sessionId, effectivePlayerId, authUser?.username ?? undefined);
       const updatedSession = await gameAPI.getSession(sessionId, effectivePlayerId);
       setSession(updatedSession);
       if (joinResult.player_color === 'spectator') {
@@ -417,7 +417,7 @@ const App: React.FC = () => {
     setError('');
     try {
       const sessionId = await gameAPI.createSession();
-      await gameAPI.joinSession(sessionId, effectivePlayerId);
+      await gameAPI.joinSession(sessionId, effectivePlayerId, authUser?.username ?? undefined);
       const newSession = await gameAPI.getSession(sessionId, effectivePlayerId);
       setSession(newSession);
       setPlayerColor('white');

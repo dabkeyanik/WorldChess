@@ -46,6 +46,7 @@ BOT_PLAYER_ID = "worldchess_bot"
 
 class JoinRequest(BaseModel):
     player_id: str
+    username: Optional[str] = None
 
 
 class StartRequest(BaseModel):
@@ -163,10 +164,11 @@ def join_session(session_id: str, body: JoinRequest):
     if session.add_player(body.player_id):
         session.touch()
         player_color = "white" if session.white_player_id == body.player_id else "black"
+        display_name = body.username.strip() if body.username else _resolve_username(body.player_id)
         if player_color == "white":
-            session.white_username = _resolve_username(body.player_id)
+            session.white_username = display_name
         else:
-            session.black_username = _resolve_username(body.player_id)
+            session.black_username = display_name
         session_manager.save()
         notify_session(session_id)
         return {"session_id": session_id, "player_color": player_color}
