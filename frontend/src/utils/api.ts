@@ -37,8 +37,8 @@ class GameAPI {
     return response.data.sessions;
   }
 
-  async quickMatch(playerId: string): Promise<{ matched: boolean; session_id?: string; player_color?: string }> {
-    const response = await this.api.post('/quickmatch', { player_id: playerId });
+  async quickMatch(playerId: string, username?: string): Promise<{ matched: boolean; session_id?: string; player_color?: string }> {
+    const response = await this.api.post('/quickmatch', { player_id: playerId, ...(username ? { username } : {}) });
     return response.data;
   }
 
