@@ -227,10 +227,12 @@ const App: React.FC = () => {
   // ── Navigation ─────────────────────────────────────────────────────────────
 
   const handleGoHome = () => {
-    // Keep the session ID in localStorage if the game is still active so
-    // that reloading shows the rejoin prompt. Only clear it for finished games.
-    if (!session || session.status === 'finished') {
+    if (session && session.status !== 'finished' && playerColor) {
+      // Set the rejoin banner immediately — no page reload needed
+      setRejoinSession({ sess: session, color: playerColor });
+    } else {
       localStorage.removeItem('worldchess_last_session');
+      setRejoinSession(null);
     }
     setSession(null);
     setPlayerColor(null);
