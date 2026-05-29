@@ -230,7 +230,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
         <div className="lobby-section">
           <div className="home-header">
             <h2>World Chess</h2>
-            <p className="home-tagline">Capture kings. Ignore checkmate.</p>
+            <p className="home-tagline">No check. No mate. Just war.</p>
           </div>
 
           {/* ── Active game banner ────────────────────────────────── */}
