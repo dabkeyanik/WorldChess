@@ -295,7 +295,7 @@ const App: React.FC = () => {
   const handleFindMatch = async () => {
     setError('');
     try {
-      const result = await gameAPI.quickMatch(effectivePlayerId);
+      const result = await gameAPI.quickMatch(effectivePlayerId, authUser?.username ?? undefined);
       if (result.matched && result.session_id) {
         const newSession = await gameAPI.getSession(result.session_id, effectivePlayerId);
         setMatchFoundSession({ sess: newSession, color: result.player_color as 'white' | 'black' });

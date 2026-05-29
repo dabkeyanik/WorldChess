@@ -673,8 +673,8 @@ def _try_match(pid: str, entry: dict):
     session = session_manager.create_session()
     session.white_player_id = white_pid
     session.black_player_id = black_pid
-    session.white_username = _resolve_username(white_pid)
-    session.black_username = _resolve_username(black_pid)
+    session.white_username = (matchmaking_queue.get(white_pid) or {}).get('username') or _resolve_username(white_pid)
+    session.black_username = (matchmaking_queue.get(black_pid) or {}).get('username') or _resolve_username(black_pid)
     session.touch()
     session_manager.save()
     matchmaking_queue[other_pid] = {
@@ -689,6 +689,7 @@ def _try_match(pid: str, entry: dict):
 
 class QuickMatchRequest(BaseModel):
     player_id: str
+    username: Optional[str] = None
 
 
 @router.post("/quickmatch")
@@ -708,8 +709,10 @@ def quick_match(request: Request, body: QuickMatchRequest):
 
         # Add to queue first, then try to match
         if not entry:
+            display = (body.username.strip() if body.username else None) or _resolve_username(pid)
             matchmaking_queue[pid] = {'joined_at': time.time(), 'matched': False,
-                                      'session_id': None, 'player_color': None}
+                                      'session_id': None, 'player_color': None,
+                                      'username': display}
             entry = matchmaking_queue[pid]
 
         result = _try_match(pid, entry)
