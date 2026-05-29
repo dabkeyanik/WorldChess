@@ -65,9 +65,10 @@ class GameAPI {
     return response.data;
   }
 
-  async joinSession(sessionId: string, playerId: string): Promise<{ player_color: string }> {
+  async joinSession(sessionId: string, playerId: string, username?: string): Promise<{ player_color: string }> {
     const response = await this.api.post(`/session/${sessionId}/join`, {
       player_id: playerId,
+      ...(username ? { username } : {}),
     });
     return response.data;
   }
