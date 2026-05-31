@@ -158,7 +158,7 @@ def get_session(session_id: str, player_id: Optional[str] = None):
 
 @limiter.limit("30/minute")
 @router.post("/session/{session_id}/join")
-def join_session(session_id: str, body: JoinRequest):
+def join_session(request: Request, session_id: str, body: JoinRequest):
     session = session_manager.get_session(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -516,7 +516,7 @@ class DrawRequest(BaseModel):
 
 @limiter.limit("10/minute")
 @router.post("/session/{session_id}/draw")
-def draw_action(session_id: str, body: DrawRequest):
+def draw_action(request: Request, session_id: str, body: DrawRequest):
     session = session_manager.get_session(session_id)
     if not session or not session.engine:
         raise HTTPException(status_code=404, detail="Session not found")
