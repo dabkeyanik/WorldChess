@@ -15,7 +15,7 @@ from slowapi.util import get_remote_address
 from .models.types import Country, Color, Position, Move, PieceType
 from .models.session import GameSession
 from .models.users import UserDatabase
-from .state import session_manager, session_events, matchmaking_queue, matchmaking_lock
+from .state import session_manager, session_events
 from . import bot as _bot
 
 try:
@@ -647,113 +647,6 @@ def get_lobby():
     """Return public sessions waiting for a second player."""
     return {"sessions": session_manager.get_public_waiting_sessions()}
 
-
-_QUEUE_TTL = 120  # seconds before a stale queue entry is evicted
-
-
-def _evict_stale_queue_entries():
-    """Must be called while holding matchmaking_lock."""
-    cutoff = time.time() - _QUEUE_TTL
-    stale = [pid for pid, e in matchmaking_queue.items()
-             if not e.get('matched') and e['joined_at'] < cutoff]
-    for pid in stale:
-        matchmaking_queue.pop(pid, None)
-
-
-def _try_match(pid: str, entry: dict):
-    """
-    Attempt to pair pid with the oldest other waiting player.
-    Must be called while holding matchmaking_lock.
-    Returns a result dict if matched, else None.
-    """
-    waiting = [(p, e) for p, e in matchmaking_queue.items()
-               if not e.get('matched') and p != pid]
-    if not waiting:
-        return None
-    other_pid, other_entry = min(waiting, key=lambda x: x[1]['joined_at'])
-    # Whoever joined first is white
-    if entry['joined_at'] <= other_entry['joined_at']:
-        white_pid, black_pid = pid, other_pid
-        my_color, their_color = 'white', 'black'
-    else:
-        white_pid, black_pid = other_pid, pid
-        my_color, their_color = 'black', 'white'
-    session = session_manager.create_session()
-    session.white_player_id = white_pid
-    session.black_player_id = black_pid
-    session.white_username = (matchmaking_queue.get(white_pid) or {}).get('username') or _resolve_username(white_pid)
-    session.black_username = (matchmaking_queue.get(black_pid) or {}).get('username') or _resolve_username(black_pid)
-    session.touch()
-    session_manager.save()
-    matchmaking_queue[other_pid] = {
-        **other_entry,
-        'matched': True,
-        'session_id': session.session_id,
-        'player_color': their_color,
-    }
-    matchmaking_queue.pop(pid, None)
-    return {"matched": True, "session_id": session.session_id, "player_color": my_color}
-
-
-class QuickMatchRequest(BaseModel):
-    player_id: str
-    username: Optional[str] = None
-
-
-@router.post("/quickmatch")
-@limiter.limit("30/minute")
-def quick_match(request: Request, body: QuickMatchRequest):
-    """Join the matchmaking queue. If another player is waiting, match immediately."""
-    pid = body.player_id
-    with matchmaking_lock:
-        _evict_stale_queue_entries()
-
-        # Already matched from a previous call — consume and return
-        entry = matchmaking_queue.get(pid)
-        if entry and entry.get('matched'):
-            matchmaking_queue.pop(pid)
-            return {"matched": True, "session_id": entry['session_id'],
-                    "player_color": entry['player_color']}
-
-        # Add to queue first, then try to match
-        if not entry:
-            display = (body.username.strip() if body.username else None) or _resolve_username(pid)
-            matchmaking_queue[pid] = {'joined_at': time.time(), 'matched': False,
-                                      'session_id': None, 'player_color': None,
-                                      'username': display}
-            entry = matchmaking_queue[pid]
-
-        result = _try_match(pid, entry)
-        if result:
-            return result
-        return {"matched": False}
-
-
-@router.get("/quickmatch/status")
-def quick_match_status(player_id: str):
-    """Poll for a match — also actively matches if two players are both waiting."""
-    with matchmaking_lock:
-        _evict_stale_queue_entries()
-        entry = matchmaking_queue.get(player_id)
-        if not entry:
-            return {"in_queue": False, "matched": False}
-        if entry.get('matched'):
-            matchmaking_queue.pop(player_id)
-            return {"in_queue": True, "matched": True,
-                    "session_id": entry['session_id'], "player_color": entry['player_color']}
-        # Try to match with another waiting player (handles simultaneous POSTs)
-        result = _try_match(player_id, entry)
-        if result:
-            return {**result, "in_queue": True}
-        return {"in_queue": True, "matched": False}
-
-
-@router.delete("/quickmatch")
-def cancel_quickmatch(player_id: str):
-    """Leave the matchmaking queue."""
-    with matchmaking_lock:
-        matchmaking_queue.pop(player_id, None)
-    return {"ok": True}
 
 
 _ABANDON_TIMEOUT = 300  # seconds (5 min) before an absent player forfeits

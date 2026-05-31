@@ -37,20 +37,6 @@ class GameAPI {
     return response.data.sessions;
   }
 
-  async quickMatch(playerId: string, username?: string): Promise<{ matched: boolean; session_id?: string; player_color?: string }> {
-    const response = await this.api.post('/quickmatch', { player_id: playerId, ...(username ? { username } : {}) });
-    return response.data;
-  }
-
-  async quickMatchStatus(playerId: string): Promise<{ in_queue: boolean; matched: boolean; session_id?: string; player_color?: string }> {
-    const response = await this.api.get('/quickmatch/status', { params: { player_id: playerId } });
-    return response.data;
-  }
-
-  async cancelQueue(playerId: string): Promise<void> {
-    await this.api.delete('/quickmatch', { params: { player_id: playerId } });
-  }
-
   async heartbeat(sessionId: string, playerId: string): Promise<void> {
     await this.api.post(`/session/${sessionId}/heartbeat`, { player_id: playerId });
   }
