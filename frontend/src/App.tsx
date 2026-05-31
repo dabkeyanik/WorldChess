@@ -438,11 +438,13 @@ const App: React.FC = () => {
     if (!authToken) return;
     try {
       await friendsApi.respondInvite(inviteId, 'accepted', authToken);
-      await handleJoinSession(sessionId);
-      setShowFriendsPanel(false);
-    } catch {
-      setError('Failed to accept game invite');
+    } catch (err: any) {
+      const detail = err?.response?.data?.detail ?? '';
+      setError(detail.includes('not found') ? 'Invite expired — ask your friend to send a new one.' : 'Failed to accept invite.');
+      return;
     }
+    await handleJoinSession(sessionId);
+    setShowFriendsPanel(false);
   };
 
   const handleDeclineInvite = async (inviteId: number) => {

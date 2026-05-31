@@ -257,7 +257,7 @@ class UserDatabase:
             cur.execute(
                 'INSERT INTO wc_game_invites (from_id,to_id,session_id,status,created_at,expires_at)'
                 ' VALUES (%s,%s,%s,%s,%s,%s) RETURNING id',
-                (from_id, to_id, session_id, 'pending', now, now + 120),
+                (from_id, to_id, session_id, 'pending', now, now + 600),
             )
             iid = cur.fetchone()['id']
             cur.execute(_GI_JOIN + 'WHERE gi.id=%s', (iid,))
