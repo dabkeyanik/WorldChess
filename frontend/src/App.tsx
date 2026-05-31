@@ -161,6 +161,14 @@ const App: React.FC = () => {
     }
   }, [session?.status]);
 
+  // Refresh authUser rating when elo change arrives (SSE push after ranked game ends)
+  useEffect(() => {
+    if (!authToken || !playerColor || !session) return;
+    const change = playerColor === 'white' ? session.white_elo_change : session.black_elo_change;
+    if (change === null || change === undefined) return;
+    authApi.me(authToken).then(setAuthUser).catch(() => {});
+  }, [session?.white_elo_change, session?.black_elo_change]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Subscribe to server-sent session updates
   useEffect(() => {
     if (!session?.session_id) return;

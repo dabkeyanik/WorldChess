@@ -1,6 +1,19 @@
 /**Game board component */
 
 import React, { useState, useEffect, useRef } from 'react';
+
+// Simplified Glicko-2 projected change (single-game, Glicko-1 scale in/out)
+function _g2project(r: number, rd: number, rOpp: number, rdOpp: number, score: number): number {
+  const SCALE = 173.7178;
+  const mu = (r - 1500) / SCALE, phi = rd / SCALE;
+  const mj = (rOpp - 1500) / SCALE, pj = rdOpp / SCALE;
+  const g  = 1 / Math.sqrt(1 + 3 * pj * pj / (Math.PI * Math.PI));
+  const E  = 1 / (1 + Math.exp(-g * (mu - mj)));
+  const v  = 1 / (g * g * E * (1 - E));
+  const phiNew = 1 / Math.sqrt(1 / (phi * phi) + 1 / v);
+  const muNew  = mu + phiNew * phiNew * g * (score - E);
+  return Math.round(SCALE * muNew + 1500 - r);
+}
 import { GameSession, GameState, GamePiece, HistoryEntry } from '../types/game';
 import { gameAPI } from '../utils/api';
 import { notationToCoordinates, coordinatesToNotation, getPieceSymbol, PieceTheme } from '../utils/chess';
@@ -573,9 +586,9 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
                 <p className="winner-announcement">{gameState.winner.toUpperCase()} WINS!</p>
                 <p className="result-message">
                   {playerColor === gameState.winner ? (
-                    <span className="you-won">🎉 YOU WON! Congratulations! 🎉</span>
+                    <span className="you-won">YOU WON!</span>
                   ) : (
-                    <span className="you-lost">😢 You lost. Better luck next time!</span>
+                    <span className="you-lost">You lost.</span>
                   )}
                 </p>
               </>
@@ -583,10 +596,20 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
               <>
                 <p className="winner-announcement">DRAW</p>
                 <p className="result-message">
-                  <span className="you-draw">🤝 The game ended in a draw!</span>
+                  <span className="you-draw">The game ended in a draw.</span>
                 </p>
               </>
             )}
+            {/* Rating change for ranked games */}
+            {playerColor && session.game_type === 'ranked' && (() => {
+              const change = playerColor === 'white' ? session.white_elo_change : session.black_elo_change;
+              if (change === null || change === undefined) return null;
+              return (
+                <p className={`gs-rating-result ${change >= 0 ? 'gs-rating-result--pos' : 'gs-rating-result--neg'}`}>
+                  {change >= 0 ? `+${change}` : `${change}`} rating
+                </p>
+              );
+            })()}
             {!isSpectator && (
               <div className="rematch-area">
                 {session.rematch_declined ? (
@@ -648,6 +671,26 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
           })}
 
           <p className="gs-move-count">Move #{gameState.move_count}</p>
+
+          {/* Glicko-2 projection — only for ranked games with rating data */}
+          {!isSpectator && playerColor && session.game_type === 'ranked' &&
+           session.white_glicko_rating && session.black_glicko_rating && (
+            (() => {
+              const myR   = playerColor === 'white' ? session.white_glicko_rating! : session.black_glicko_rating!;
+              const myRD  = playerColor === 'white' ? (session.white_glicko_rd ?? 350) : (session.black_glicko_rd ?? 350);
+              const oppR  = playerColor === 'white' ? session.black_glicko_rating! : session.white_glicko_rating!;
+              const oppRD = playerColor === 'white' ? (session.black_glicko_rd ?? 350) : (session.white_glicko_rd ?? 350);
+              const winDelta  = _g2project(myR, myRD, oppR, oppRD, 1.0);
+              const lossDelta = _g2project(myR, myRD, oppR, oppRD, 0.0);
+              return (
+                <div className="gs-rating-projection">
+                  <span className="gs-proj-win">+{winDelta} win</span>
+                  <span className="gs-proj-sep">/</span>
+                  <span className="gs-proj-loss">{lossDelta} loss</span>
+                </div>
+              );
+            })()
+          )}
 
           {isSpectator
             ? <p className="spectating-label">👁 Spectating</p>

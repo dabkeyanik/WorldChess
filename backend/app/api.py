@@ -168,8 +168,24 @@ def join_session(request: Request, session_id: str, body: JoinRequest):
         display_name = body.username.strip() if body.username else _resolve_username(body.player_id)
         if player_color == "white":
             session.white_username = display_name
+            if _user_db:
+                try:
+                    u = _user_db.get_user_by_id(body.player_id)
+                    if u:
+                        session.white_glicko_rating = u.glicko_rating
+                        session.white_glicko_rd = u.glicko_rd
+                except Exception:
+                    pass
         else:
             session.black_username = display_name
+            if _user_db:
+                try:
+                    u = _user_db.get_user_by_id(body.player_id)
+                    if u:
+                        session.black_glicko_rating = u.glicko_rating
+                        session.black_glicko_rd = u.glicko_rd
+                except Exception:
+                    pass
         session_manager.save()
         notify_session(session_id)
         return {"session_id": session_id, "player_color": player_color}

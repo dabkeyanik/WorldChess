@@ -289,6 +289,29 @@
 }
 .gs-move-count { margin: 6px 0 4px; font-size: 13px; color: #8890c8; }
 
+.gs-rating-projection {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-family: 'VT323', monospace;
+  font-size: 14px;
+  letter-spacing: 1px;
+  margin: 2px 0 4px;
+}
+.gs-proj-win  { color: #4cff72; }
+.gs-proj-sep  { color: #3a4080; }
+.gs-proj-loss { color: #ff4444; }
+
+.gs-rating-result {
+  font-family: 'VT323', monospace;
+  font-size: 28px;
+  letter-spacing: 2px;
+  font-weight: bold;
+  margin: 6px 0 2px;
+}
+.gs-rating-result--pos { color: #4cff72; }
+.gs-rating-result--neg { color: #ff4444; }
+
 .spectating-label {
   font-family: 'VT323', monospace;
   font-size: 15px;

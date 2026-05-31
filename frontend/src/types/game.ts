@@ -64,6 +64,10 @@ export interface GameSession {
   black_ban: string | null;
   white_elo_change: number | null;
   black_elo_change: number | null;
+  white_glicko_rating: number | null;
+  white_glicko_rd: number | null;
+  black_glicko_rating: number | null;
+  black_glicko_rd: number | null;
 }
 
 export enum Square {
