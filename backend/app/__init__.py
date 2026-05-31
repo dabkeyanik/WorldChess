@@ -15,6 +15,7 @@ from slowapi.errors import RateLimitExceeded
 from .api import router, limiter, _auto_concede_loop
 from .api_auth import router as auth_router
 from .api_friends import router as friends_router
+from .api_queue import router as queue_router
 from .state import session_manager, session_events, user_db
 
 log = logging.getLogger(__name__)
@@ -68,6 +69,7 @@ app.add_middleware(
 app.include_router(router, prefix="/api")
 app.include_router(auth_router, prefix="/api")
 app.include_router(friends_router, prefix="/api")
+app.include_router(queue_router, prefix="/api")
 
 FRONTEND_DIST = os.path.join(os.path.dirname(__file__), "..", "..", "frontend", "dist")
 

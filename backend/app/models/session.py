@@ -41,6 +41,12 @@ class GameSession:
         self.black_username: Optional[str] = None
         self.white_last_active: float = time.time()
         self.black_last_active: float = time.time()
+        self.game_type: str = 'casual_choice'  # 'ranked', 'casual_random', 'casual_choice'
+        self.white_ban: Optional[str] = None
+        self.black_ban: Optional[str] = None
+        self.elo_applied: bool = False
+        self.white_elo_change: Optional[int] = None
+        self.black_elo_change: Optional[int] = None
 
     def touch(self) -> None:
         self.last_activity = time.time()
@@ -97,6 +103,11 @@ class GameSession:
             "black_username": getattr(self, 'black_username', None),
             "white_last_active": getattr(self, 'white_last_active', None),
             "black_last_active": getattr(self, 'black_last_active', None),
+            "game_type": getattr(self, 'game_type', 'casual_choice'),
+            "white_ban": getattr(self, 'white_ban', None),
+            "black_ban": getattr(self, 'black_ban', None),
+            "white_elo_change": getattr(self, 'white_elo_change', None),
+            "black_elo_change": getattr(self, 'black_elo_change', None),
         }
 
 

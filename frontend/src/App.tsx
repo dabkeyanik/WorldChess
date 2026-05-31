@@ -11,6 +11,8 @@ import { supabase } from './utils/supabase';
 import { getPieceSymbol, PieceTheme } from './utils/chess';
 import GameBoard from './components/GameBoard';
 import LobbyScreen from './components/LobbyScreen';
+import BanPhase from './components/BanPhase';
+import Leaderboard from './components/Leaderboard';
 import AuthScreen from './components/AuthScreen';
 import UsernameScreen from './components/UsernameScreen';
 import FriendsPanel from './components/FriendsPanel';
@@ -49,6 +51,8 @@ const App: React.FC = () => {
   const [opponentLeftPopup, setOpponentLeftPopup] = useState(false);
   const [error, setError] = useState<string>('');
   const [notification, setNotification] = useState<string>('');
+  const [searchingQueue, setSearchingQueue] = useState<'ranked' | 'casual_random' | 'casual_choice' | null>(null);
+  const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [pieceTheme, setPieceTheme] = useState<PieceTheme>(
     () => (localStorage.getItem('wc_piece_theme') as PieceTheme) || 'pixel'
   );
@@ -365,6 +369,44 @@ const App: React.FC = () => {
     catch (err) { console.error(err); }
   };
 
+  // ── Queue handlers ─────────────────────────────────────────────────────────
+
+  const handleJoinQueue = async (type: 'ranked' | 'casual_random' | 'casual_choice') => {
+    setError('');
+    setSearchingQueue(type);
+    try {
+      const result = await gameAPI.joinQueue(type, effectivePlayerId, authUser?.username ?? undefined, authToken ?? undefined);
+      if (result.matched && result.session_id) {
+        setSearchingQueue(null);
+        await handleJoinSession(result.session_id);
+      }
+    } catch (err: any) {
+      setSearchingQueue(null);
+      setError(err?.response?.data?.detail ?? 'Failed to join queue');
+    }
+  };
+
+  const handleLeaveQueue = async () => {
+    if (!searchingQueue) return;
+    const q = searchingQueue;
+    setSearchingQueue(null);
+    try { await gameAPI.leaveQueue(q, effectivePlayerId); } catch { /* ignore */ }
+  };
+
+  useEffect(() => {
+    if (!searchingQueue) return;
+    const id = setInterval(async () => {
+      try {
+        const result = await gameAPI.queueStatus(searchingQueue, effectivePlayerId);
+        if (result.matched && result.session_id) {
+          setSearchingQueue(null);
+          await handleJoinSession(result.session_id);
+        }
+      } catch { /* ignore */ }
+    }, 2000);
+    return () => clearInterval(id);
+  }, [searchingQueue, effectivePlayerId]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // ── Friends handlers ────────────────────────────────────────────────────────
 
   const handleChallengeFriend = async (friendId: string) => {
@@ -456,7 +498,7 @@ const App: React.FC = () => {
                   👥
                   {friendsBadge > 0 && <span className="header-badge">{friendsBadge}</span>}
                 </button>
-                <span className="auth-username">{authUser.username}</span>
+                <span className="auth-username">{authUser.username} <span className="auth-elo">({authUser.elo ?? 1000})</span></span>
                 <button className="auth-logout-btn" onClick={handleLogout}>Logout</button>
               </>
             ) : (
@@ -484,24 +526,43 @@ const App: React.FC = () => {
       {notification && <div className="notification-message">{notification}</div>}
       {error && <div className="error-message">{error}</div>}
 
-      {screen === 'lobby' && (
-        <LobbyScreen
-          session={session}
-          playerId={effectivePlayerId}
-          playerColor={playerColor}
-          isSpectator={isSpectator}
-          rejoinSession={rejoinSession}
-          onRejoin={handleRejoin}
-          onDismissRejoin={handleDeclineRejoin}
-          onCreateSession={handleCreateSession}
-          onCreatePublicSession={handleCreatePublicSession}
-          onCreateBotGame={handleCreateBotGame}
-          onJoinSession={handleJoinSession}
-          onCancelSession={handleCancelSession}
-          onReady={handleReady}
-          onUnready={handleUnready}
-        />
-      )}
+      {screen === 'lobby' && (() => {
+        const isBanning = !!(
+          session &&
+          session.status === 'waiting' &&
+          (session.game_type === 'ranked' || session.game_type === 'casual_random') &&
+          session.white_player_id && session.black_player_id &&
+          playerColor
+        );
+        return isBanning ? (
+          <BanPhase
+            session={session!}
+            playerColor={playerColor!}
+          />
+        ) : (
+          <LobbyScreen
+            session={session}
+            playerId={effectivePlayerId}
+            playerColor={playerColor}
+            isSpectator={isSpectator}
+            isLoggedIn={!!authUser}
+            searchingQueue={searchingQueue}
+            onJoinQueue={handleJoinQueue}
+            onLeaveQueue={handleLeaveQueue}
+            onShowLeaderboard={() => setShowLeaderboard(true)}
+            rejoinSession={rejoinSession}
+            onRejoin={handleRejoin}
+            onDismissRejoin={handleDeclineRejoin}
+            onCreateSession={handleCreateSession}
+            onCreatePublicSession={handleCreatePublicSession}
+            onCreateBotGame={handleCreateBotGame}
+            onJoinSession={handleJoinSession}
+            onCancelSession={handleCancelSession}
+            onReady={handleReady}
+            onUnready={handleUnready}
+          />
+        );
+      })()}
 
       {screen === 'game' && session?.game_state && (
         <GameBoard
@@ -516,6 +577,10 @@ const App: React.FC = () => {
           onSessionUpdate={setSession}
           onGoHome={handleGoHome}
         />
+      )}
+
+      {showLeaderboard && (
+        <Leaderboard currentUserId={authUser?.id} onClose={() => setShowLeaderboard(false)} />
       )}
 
       {showAuth && !needsProfile && (

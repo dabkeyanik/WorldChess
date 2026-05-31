@@ -29,6 +29,7 @@ class User:
     friend_code: str
     last_seen: float
     created_at: float
+    elo: int = 1000
 
     def to_dict(self) -> dict:
         return {
@@ -37,6 +38,7 @@ class User:
             'email': self.email,
             'friend_code': self.friend_code,
             'last_seen': self.last_seen,
+            'elo': self.elo,
         }
 
 
@@ -96,12 +98,13 @@ class UserDatabase:
                     expires_at DOUBLE PRECISION NOT NULL
                 )
             ''')
+            cur.execute('ALTER TABLE wc_users ADD COLUMN IF NOT EXISTS elo INTEGER NOT NULL DEFAULT 1000')
 
     def _user_from_row(self, row) -> 'User':
         return User(
             id=row['id'], username=row['username'], email=row['email'],
             friend_code=row['friend_code'], last_seen=row['last_seen'],
-            created_at=row['created_at'],
+            created_at=row['created_at'], elo=row.get('elo', 1000),
         )
 
     # ── Users ─────────────────────────────────────────────────────────────────
@@ -163,7 +166,7 @@ class UserDatabase:
     def get_friends(self, uid: str) -> list:
         with self._db() as cur:
             cur.execute('''
-                SELECT u.id, u.username, u.friend_code, u.last_seen
+                SELECT u.id, u.username, u.friend_code, u.last_seen, u.elo
                 FROM wc_friend_requests fr
                 JOIN wc_users u ON (
                     CASE WHEN fr.from_id=%s THEN fr.to_id ELSE fr.from_id END = u.id
@@ -175,6 +178,7 @@ class UserDatabase:
         return [{
             'id': r['id'], 'username': r['username'], 'friend_code': r['friend_code'],
             'last_seen': r['last_seen'], 'online': (now - r['last_seen']) < 180,
+            'elo': r.get('elo', 1000),
         } for r in rows]
 
     def get_pending_requests(self, uid: str) -> list:
@@ -306,6 +310,22 @@ class UserDatabase:
                 "DELETE FROM wc_game_invites WHERE expires_at<%s AND status='pending'",
                 (time.time(),),
             )
+
+    # ── ELO ───────────────────────────────────────────────────────────────────
+
+    def update_elo(self, uid: str, new_elo: int):
+        with self._db() as cur:
+            cur.execute('UPDATE wc_users SET elo=%s WHERE id=%s', (new_elo, uid))
+
+    def get_leaderboard(self, limit: int = 50) -> list:
+        with self._db() as cur:
+            cur.execute(
+                'SELECT id, username, elo FROM wc_users ORDER BY elo DESC LIMIT %s',
+                (limit,),
+            )
+            rows = cur.fetchall()
+        return [{'rank': i + 1, 'id': r['id'], 'username': r['username'], 'elo': r['elo']}
+                for i, r in enumerate(rows)]
 
 
 _FR_JOIN = '''

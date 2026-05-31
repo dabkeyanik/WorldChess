@@ -130,6 +130,31 @@ class GameAPI {
     return response.data;
   }
 
+  async joinQueue(queueType: string, playerId: string, username?: string, token?: string): Promise<{ matched: boolean; session_id?: string; player_color?: string }> {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const res = await this.api.post(`/queue/${queueType}`, { player_id: playerId, username }, { headers });
+    return res.data;
+  }
+
+  async queueStatus(queueType: string, playerId: string): Promise<{ in_queue: boolean; matched: boolean; session_id?: string; player_color?: string }> {
+    const res = await this.api.get(`/queue/${queueType}/status`, { params: { player_id: playerId } });
+    return res.data;
+  }
+
+  async leaveQueue(queueType: string, playerId: string): Promise<void> {
+    await this.api.delete(`/queue/${queueType}`, { params: { player_id: playerId } });
+  }
+
+  async submitBan(sessionId: string, playerColor: string, country: string): Promise<void> {
+    await this.api.post(`/session/${sessionId}/ban`, { player_color: playerColor, country });
+  }
+
+  async getLeaderboard(): Promise<{ rank: number; id: string; username: string; elo: number }[]> {
+    const res = await this.api.get('/leaderboard');
+    return res.data.leaderboard;
+  }
+
   async joinBot(sessionId: string, difficulty: 'easy' | 'medium' | 'hard' = 'medium'): Promise<{ bot_color: string }> {
     const response = await this.api.post(`/session/${sessionId}/join-bot`, { difficulty });
     return response.data;
