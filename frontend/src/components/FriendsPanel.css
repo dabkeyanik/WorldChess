@@ -229,6 +229,15 @@
   flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.fp-row-name--muted { color: #5a6090; }
+.fp-sent-label {
+  font-family: 'VT323', monospace;
+  font-size: 14px;
+  color: #5bffb0;
+  letter-spacing: 1px;
+}
+.fp-row-name {
   white-space: nowrap;
 }
 

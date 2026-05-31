@@ -17,7 +17,7 @@ import FriendsPanel from './components/FriendsPanel';
 
 type AppScreen = 'lobby' | 'game';
 
-const EMPTY_FRIENDS: FriendsData = { friends: [], incoming_requests: [], invites: [] };
+const EMPTY_FRIENDS: FriendsData = { friends: [], incoming_requests: [], outgoing_requests: [], invites: [] };
 
 const App: React.FC = () => {
   const [screen, setScreen] = useState<AppScreen>('lobby');
@@ -523,7 +523,7 @@ const App: React.FC = () => {
       )}
 
       {needsProfile && authToken && (
-        <UsernameScreen token={authToken} onDone={handleProfileCreated} />
+        <UsernameScreen token={authToken} onDone={handleProfileCreated} onSignOut={handleLogout} />
       )}
 
       {showFriendsPanel && authUser && authToken && (

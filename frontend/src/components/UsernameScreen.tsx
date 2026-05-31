@@ -6,9 +6,10 @@ import './AuthScreen.css';
 interface UsernameScreenProps {
   token: string;
   onDone: (user: User) => void;
+  onSignOut: () => void;
 }
 
-const UsernameScreen: React.FC<UsernameScreenProps> = ({ token, onDone }) => {
+const UsernameScreen: React.FC<UsernameScreenProps> = ({ token, onDone, onSignOut }) => {
   const [username, setUsername] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -50,6 +51,12 @@ const UsernameScreen: React.FC<UsernameScreenProps> = ({ token, onDone }) => {
             {loading ? '...' : 'Continue'}
           </button>
         </form>
+        <p className="auth-guest-note">
+          Wrong account?{' '}
+          <button onClick={onSignOut} style={{ background: 'none', border: 'none', color: '#5b6fff', cursor: 'pointer', fontFamily: 'inherit', fontSize: 'inherit', padding: 0, textDecoration: 'underline' }}>
+            Sign out
+          </button>
+        </p>
       </div>
     </div>
   );

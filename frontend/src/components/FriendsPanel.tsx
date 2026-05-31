@@ -20,6 +20,7 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
   const [searchQ, setSearchQ] = useState('');
   const [searchResults, setSearchResults] = useState<User[]>([]);
   const [searching, setSearching] = useState(false);
+  const [sentIds, setSentIds] = useState<Set<string>>(new Set());
   const [challengingId, setChallengingId] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [actionError, setActionError] = useState('');
@@ -40,11 +41,15 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
     setActionError('');
     try {
       await friendsApi.sendRequest(targetId, authToken);
-      setSearchQ('');
-      setSearchResults([]);
+      setSentIds(prev => new Set(prev).add(targetId));
     } catch (err: any) {
       setActionError(err?.response?.data?.detail ?? 'Failed to send request');
     }
+  };
+
+  const handleCancelRequest = async (reqId: number) => {
+    try { await friendsApi.cancelRequest(reqId, authToken); }
+    catch { /* SSE will update */ }
   };
 
   const handleAcceptRequest = async (req: FriendRequest) => {
@@ -77,7 +82,7 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
     setTimeout(() => setCopiedCode(false), 2000);
   };
 
-  const { friends, incoming_requests, invites } = friendsData;
+  const { friends, incoming_requests, outgoing_requests, invites } = friendsData;
   const badge = incoming_requests.length + invites.length;
 
   return (
@@ -116,9 +121,13 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
               {searchResults.map(u => (
                 <div key={u.id} className="fp-search-item">
                   <span className="fp-search-name">{u.username}</span>
-                  <button className="fp-action-btn fp-add-btn" onClick={() => handleSendRequest(u.id)}>
-                    Add
-                  </button>
+                  {sentIds.has(u.id) ? (
+                    <span className="fp-sent-label">Sent ✓</span>
+                  ) : (
+                    <button className="fp-action-btn fp-add-btn" onClick={() => handleSendRequest(u.id)}>
+                      Add
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
@@ -135,6 +144,22 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
                 <span className="fp-row-name">{req.from_username}</span>
                 <button className="fp-action-btn fp-accept-btn" onClick={() => handleAcceptRequest(req)} title="Accept">✓</button>
                 <button className="fp-action-btn fp-decline-btn" onClick={() => handleDeclineRequest(req)} title="Decline">✗</button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {outgoing_requests.length > 0 && (
+          <div className="fp-section">
+            <div className="fp-section-title">Pending ({outgoing_requests.length})</div>
+            {outgoing_requests.map(req => (
+              <div key={req.id} className="fp-row">
+                <span className="fp-row-name fp-row-name--muted">{req.to_username}</span>
+                <button
+                  className="fp-action-btn fp-decline-btn"
+                  onClick={() => handleCancelRequest(req.id)}
+                  title="Cancel request"
+                >✗</button>
               </div>
             ))}
           </div>

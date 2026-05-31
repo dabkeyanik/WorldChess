@@ -27,6 +27,7 @@ def _snapshot(user: User) -> dict:
     return {
         'friends': user_db.get_friends(user.id),
         'incoming_requests': user_db.get_pending_requests(user.id),
+        'outgoing_requests': user_db.get_outgoing_requests(user.id),
         'invites': user_db.get_pending_invites(user.id),
     }
 
@@ -105,6 +106,15 @@ async def accept_request(req_id: int, user: User = Depends(require_user)):
     _notify(req['from_id'])
     _notify(user.id)
     return req
+
+
+@router.delete('/request/{req_id}')
+async def cancel_request(req_id: int, user: User = Depends(require_user)):
+    try:
+        user_db.cancel_friend_request(req_id, user.id)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc))
+    return {'ok': True}
 
 
 @router.post('/request/{req_id}/decline')
