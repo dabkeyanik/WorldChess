@@ -16,15 +16,12 @@ interface LobbyScreenProps {
   playerId: string;
   playerColor: 'white' | 'black' | null;
   isSpectator: boolean;
-  isSearching: boolean;
   rejoinSession: { sess: GameSession; color: 'white' | 'black' } | null;
   onRejoin: () => void;
   onDismissRejoin: () => void;
   onCreateSession: () => void;
   onCreatePublicSession: () => void;
   onCreateBotGame: (difficulty: 'easy' | 'medium' | 'hard') => void;
-  onFindMatch: () => void;
-  onCancelMatch: () => void;
   onJoinSession: (sessionId: string) => void;
   onCancelSession: () => void;
   onReady: (country: string) => void;
@@ -103,15 +100,12 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
   session,
   playerColor,
   isSpectator,
-  isSearching,
   rejoinSession,
   onRejoin,
   onDismissRejoin,
   onCreateSession,
   onCreatePublicSession,
   onCreateBotGame,
-  onFindMatch,
-  onCancelMatch,
   onJoinSession,
   onCancelSession,
   onReady,
@@ -295,17 +289,6 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
               ▶ Play vs Bot
             </button>
 
-            {!isSearching ? (
-              <button className="btn btn-findmatch" onClick={onFindMatch}>
-                👥 Find Match
-              </button>
-            ) : (
-              <div className="searching-state">
-                <span className="qm-spinner" />
-                <span className="qm-label">Searching for opponent...</span>
-                <button className="btn btn-secondary qm-cancel" onClick={onCancelMatch}>Cancel</button>
-              </div>
-            )}
           </div>
 
           <div className="home-divider">OR</div>

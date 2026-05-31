@@ -45,9 +45,7 @@ const App: React.FC = () => {
 
   const [playerColor, setPlayerColor] = useState<'white' | 'black' | null>(null);
   const [isSpectator, setIsSpectator] = useState(false);
-  const [isSearching, setIsSearching] = useState(false);
   const [rejoinSession, setRejoinSession] = useState<{ sess: GameSession; color: 'white' | 'black' } | null>(null);
-  const [matchFoundSession, setMatchFoundSession] = useState<{ sess: GameSession; color: 'white' | 'black' } | null>(null);
   const [opponentLeftPopup, setOpponentLeftPopup] = useState(false);
   const [error, setError] = useState<string>('');
   const [notification, setNotification] = useState<string>('');
@@ -285,52 +283,6 @@ const App: React.FC = () => {
     }
   };
 
-  const _enterMatch = (sess: GameSession, color: 'white' | 'black') => {
-    setSession(sess);
-    setPlayerColor(color);
-    setIsSpectator(false);
-    setIsSearching(false);
-    setMatchFoundSession(null);
-    localStorage.setItem('worldchess_last_session', sess.session_id);
-    window.history.replaceState(null, '', `?session=${sess.session_id}`);
-  };
-
-  const handleFindMatch = async () => {
-    setError('');
-    try {
-      const result = await gameAPI.quickMatch(effectivePlayerId, authUser?.username ?? undefined);
-      if (result.matched && result.session_id) {
-        const newSession = await gameAPI.getSession(result.session_id, effectivePlayerId);
-        setMatchFoundSession({ sess: newSession, color: result.player_color as 'white' | 'black' });
-        setIsSearching(false);
-      } else {
-        setIsSearching(true);
-      }
-    } catch {
-      setError('Failed to join matchmaking queue');
-    }
-  };
-
-  const handleCancelMatch = async () => {
-    setIsSearching(false);
-    try { await gameAPI.cancelQueue(effectivePlayerId); } catch {}
-  };
-
-  useEffect(() => {
-    if (!isSearching) return;
-    const id = setInterval(async () => {
-      try {
-        const result = await gameAPI.quickMatchStatus(effectivePlayerId);
-        if (result.matched && result.session_id) {
-          const newSession = await gameAPI.getSession(result.session_id, effectivePlayerId);
-          setIsSearching(false);
-          setMatchFoundSession({ sess: newSession, color: result.player_color as 'white' | 'black' });
-        }
-      } catch {}
-    }, 2000);
-    return () => clearInterval(id);
-  }, [isSearching, effectivePlayerId]);
-
   const handleCreateSession = async () => {
     setError('');
     try {
@@ -476,22 +428,6 @@ const App: React.FC = () => {
   return (
     <div className="App" data-theme={pieceTheme}>
 
-      {/* ── Match found popup ──────────────────────────────────────── */}
-      {matchFoundSession && (
-        <div className="app-modal-overlay">
-          <div className="app-modal app-modal--match">
-            <p className="app-modal-title">⚔ Match Found!</p>
-            <p className="app-modal-body">
-              You are playing as <strong>{matchFoundSession.color}</strong>.
-            </p>
-            <div className="app-modal-actions">
-              <button className="app-modal-btn app-modal-btn--primary" onClick={() => _enterMatch(matchFoundSession.sess, matchFoundSession.color)}>
-                Enter Game
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* ── Opponent left popup ────────────────────────────────────── */}
       {opponentLeftPopup && (
@@ -554,15 +490,12 @@ const App: React.FC = () => {
           playerId={effectivePlayerId}
           playerColor={playerColor}
           isSpectator={isSpectator}
-          isSearching={isSearching}
           rejoinSession={rejoinSession}
           onRejoin={handleRejoin}
           onDismissRejoin={handleDeclineRejoin}
           onCreateSession={handleCreateSession}
           onCreatePublicSession={handleCreatePublicSession}
           onCreateBotGame={handleCreateBotGame}
-          onFindMatch={handleFindMatch}
-          onCancelMatch={handleCancelMatch}
           onJoinSession={handleJoinSession}
           onCancelSession={handleCancelSession}
           onReady={handleReady}
