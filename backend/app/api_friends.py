@@ -6,12 +6,15 @@ import json
 from fastapi import APIRouter, HTTPException, Depends, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
+from slowapi import Limiter
+from slowapi.util import get_remote_address
 
 from .auth import require_user, decode_token
 from .models.users import User
 from .state import friend_events, user_db
 
 router = APIRouter(prefix='/friends', tags=['friends'])
+limiter = Limiter(key_func=get_remote_address)
 
 
 def _notify(uid: str):
@@ -63,8 +66,9 @@ async def friends_stream(request: Request, token: str = ''):
     )
 
 
+@limiter.limit("20/minute")
 @router.get('/search')
-async def search(q: str, user: User = Depends(require_user)):
+async def search(request: Request, q: str, user: User = Depends(require_user)):
     if len(q) < 2:
         return {'users': []}
     if len(q) == 6 and q.upper().replace('-', '').isalnum():
@@ -80,8 +84,9 @@ class FriendRequestBody(BaseModel):
     target_id: str
 
 
+@limiter.limit("10/minute")
 @router.post('/request')
-async def send_request(body: FriendRequestBody, user: User = Depends(require_user)):
+async def send_request(request: Request, body: FriendRequestBody, user: User = Depends(require_user)):
     try:
         req = user_db.send_friend_request(user.id, body.target_id)
     except ValueError as exc:
@@ -123,8 +128,9 @@ class InviteBody(BaseModel):
     session_id: str
 
 
+@limiter.limit("10/minute")
 @router.post('/invite')
-async def send_invite(body: InviteBody, user: User = Depends(require_user)):
+async def send_invite(request: Request, body: InviteBody, user: User = Depends(require_user)):
     friends = user_db.get_friends(user.id)
     if not any(f['id'] == body.to_id for f in friends):
         raise HTTPException(403, 'Not friends with this player')

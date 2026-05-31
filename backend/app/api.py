@@ -156,6 +156,7 @@ def get_session(session_id: str, player_id: Optional[str] = None):
     return data
 
 
+@limiter.limit("30/minute")
 @router.post("/session/{session_id}/join")
 def join_session(session_id: str, body: JoinRequest):
     session = session_manager.get_session(session_id)
@@ -226,6 +227,7 @@ def start_session(session_id: str, body: StartRequest):
     return session.to_dict()
 
 
+@limiter.limit("60/minute")
 @router.post("/session/{session_id}/move")
 async def make_move(session_id: str, request: Request):
     # 'from' is a reserved keyword so we read the raw JSON body
@@ -512,6 +514,7 @@ class DrawRequest(BaseModel):
     action: str  # "offer", "accept", "decline"
 
 
+@limiter.limit("10/minute")
 @router.post("/session/{session_id}/draw")
 def draw_action(session_id: str, body: DrawRequest):
     session = session_manager.get_session(session_id)
