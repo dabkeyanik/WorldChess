@@ -659,21 +659,100 @@ def get_leaderboard():
     return {"leaderboard": _udb.get_leaderboard(50)}
 
 
-# ── ELO ───────────────────────────────────────────────────────────────────────
+# ── Glicko-2 ──────────────────────────────────────────────────────────────────
 
-def _elo_delta(my_elo: int, opp_elo: int, result: float) -> int:
-    k = 32 if my_elo < 2000 else 16
-    expected = 1 / (1 + 10 ** ((opp_elo - my_elo) / 400))
-    return round(k * (result - expected))
+import math as _math
+
+_G2_SCALE = 173.7178
+_G2_TAU   = 0.5   # volatility constraint; 0.3–1.2 recommended, 0.5 is typical
 
 
-def _apply_elo(session) -> None:
-    """Calculate and persist ELO changes for a finished ranked game."""
+def _g2_g(phi: float) -> float:
+    return 1 / _math.sqrt(1 + 3 * phi ** 2 / _math.pi ** 2)
+
+
+def _g2_E(mu: float, mu_j: float, phi_j: float) -> float:
+    return 1 / (1 + _math.exp(-_g2_g(phi_j) * (mu - mu_j)))
+
+
+def _glicko2_update(r: float, rd: float, sigma: float,
+                    r_opp: float, rd_opp: float, score: float):
+    """
+    Single-game Glicko-2 update (treating each game as its own rating period).
+
+    Parameters are in Glicko-1 scale (r≈1500, rd≈30–350).
+    Returns (new_r, new_rd, new_sigma).
+    """
+    # Convert to Glicko-2 internal scale
+    mu     = (r     - 1500) / _G2_SCALE
+    phi    = rd              / _G2_SCALE
+    mu_j   = (r_opp - 1500) / _G2_SCALE
+    phi_j  = rd_opp          / _G2_SCALE
+
+    g_j = _g2_g(phi_j)
+    E_j = _g2_E(mu, mu_j, phi_j)
+
+    # Estimated variance
+    v = 1 / (g_j ** 2 * E_j * (1 - E_j))
+
+    # Improvement delta
+    delta = v * g_j * (score - E_j)
+
+    # Update volatility via Illinois algorithm
+    a = _math.log(sigma ** 2)
+
+    def f(x: float) -> float:
+        ex   = _math.exp(x)
+        tmp  = phi ** 2 + v + ex
+        return (ex * (delta ** 2 - tmp)) / (2 * tmp ** 2) - (x - a) / (_G2_TAU ** 2)
+
+    A = a
+    if delta ** 2 > phi ** 2 + v:
+        B = _math.log(delta ** 2 - phi ** 2 - v)
+    else:
+        k = 1
+        while f(a - k * _G2_TAU) < 0:
+            k += 1
+        B = a - k * _G2_TAU
+
+    fA, fB = f(A), f(B)
+    for _ in range(100):
+        C  = A + (A - B) * fA / (fB - fA)
+        fC = f(C)
+        if fC * fB <= 0:
+            A, fA = B, fB
+        else:
+            fA /= 2
+        B, fB = C, fC
+        if abs(B - A) < 1e-6:
+            break
+
+    sigma_new = _math.exp(A / 2)
+
+    # New phi
+    phi_star  = _math.sqrt(phi ** 2 + sigma_new ** 2)
+    phi_new   = 1 / _math.sqrt(1 / phi_star ** 2 + 1 / v)
+
+    # New mu
+    mu_new = mu + phi_new ** 2 * g_j * (score - E_j)
+
+    # Convert back to Glicko-1 scale; enforce minimum RD of 30
+    return (
+        _G2_SCALE * mu_new + 1500,
+        max(_G2_SCALE * phi_new, 30.0),
+        sigma_new,
+    )
+
+
+def _apply_glicko2(session) -> None:
+    """Calculate and persist Glicko-2 rating changes for a finished ranked game."""
     if getattr(session, 'game_type', 'casual_choice') != 'ranked':
         return
     if getattr(session, 'elo_applied', False):
         return
     if not session.engine or not session.engine.game_over:
+        return
+    if session.bot_color:
         return
     white_uid = session.white_player_id
     black_uid = session.black_player_id
@@ -685,23 +764,49 @@ def _apply_elo(session) -> None:
         b = _udb.get_user_by_id(black_uid)
         if not w or not b:
             return
-        gs = session.engine.get_game_state()
+        gs  = session.engine.get_game_state()
         winner = gs.get('winner')
         if winner == 'white':
-            wr, br = 1.0, 0.0
+            w_score, b_score = 1.0, 0.0
         elif winner == 'black':
-            wr, br = 0.0, 1.0
+            w_score, b_score = 0.0, 1.0
         else:
-            wr, br = 0.5, 0.5
-        wd = _elo_delta(w.elo, b.elo, wr)
-        bd = _elo_delta(b.elo, w.elo, br)
-        _udb.update_elo(white_uid, max(100, w.elo + wd))
-        _udb.update_elo(black_uid, max(100, b.elo + bd))
-        session.white_elo_change = wd
-        session.black_elo_change = bd
+            w_score, b_score = 0.5, 0.5
+
+        w_r_before = w.glicko_rating
+        b_r_before = b.glicko_rating
+
+        w_r_new, w_rd_new, w_vol_new = _glicko2_update(
+            w.glicko_rating, w.glicko_rd, w.volatility,
+            b.glicko_rating, b.glicko_rd, w_score,
+        )
+        b_r_new, b_rd_new, b_vol_new = _glicko2_update(
+            b.glicko_rating, b.glicko_rd, b.volatility,
+            w.glicko_rating, w.glicko_rd, b_score,
+        )
+
+        _udb.update_glicko2(white_uid, w_r_new, w_rd_new, w_vol_new)
+        _udb.update_glicko2(black_uid, b_r_new, b_rd_new, b_vol_new)
+        _udb.record_game(
+            white_id=white_uid, black_id=black_uid,
+            white_username=getattr(session, 'white_username', None),
+            black_username=getattr(session, 'black_username', None),
+            result=winner or 'draw',
+            game_type='ranked',
+            white_before=w_r_before, black_before=b_r_before,
+            white_after=w_r_new,    black_after=b_r_new,
+            played_at=time.time(),  session_id=session.session_id,
+        )
+
+        session.white_elo_change = round(w_r_new - w_r_before)
+        session.black_elo_change = round(b_r_new - b_r_before)
         session.elo_applied = True
     except Exception:
         pass
+
+
+# Keep old name as alias so existing call-sites don't break
+_apply_elo = _apply_glicko2
 
 
 # ── Ban ───────────────────────────────────────────────────────────────────────

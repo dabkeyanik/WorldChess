@@ -8,7 +8,7 @@ import time
 import random
 import string
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
 import psycopg2
@@ -29,7 +29,10 @@ class User:
     friend_code: str
     last_seen: float
     created_at: float
-    elo: int = 1000
+    elo: int = 1000                  # kept for backwards compat
+    glicko_rating: float = 1500.0
+    glicko_rd: float = 350.0
+    volatility: float = 0.06
 
     def to_dict(self) -> dict:
         return {
@@ -39,6 +42,8 @@ class User:
             'friend_code': self.friend_code,
             'last_seen': self.last_seen,
             'elo': self.elo,
+            'glicko_rating': round(self.glicko_rating),
+            'glicko_rd': round(self.glicko_rd),
         }
 
 
@@ -98,13 +103,43 @@ class UserDatabase:
                     expires_at DOUBLE PRECISION NOT NULL
                 )
             ''')
+            # Glicko-2 columns (idempotent migrations)
             cur.execute('ALTER TABLE wc_users ADD COLUMN IF NOT EXISTS elo INTEGER NOT NULL DEFAULT 1000')
+            cur.execute('ALTER TABLE wc_users ADD COLUMN IF NOT EXISTS glicko_rating DOUBLE PRECISION NOT NULL DEFAULT 1500')
+            cur.execute('ALTER TABLE wc_users ADD COLUMN IF NOT EXISTS glicko_rd DOUBLE PRECISION NOT NULL DEFAULT 350')
+            cur.execute('ALTER TABLE wc_users ADD COLUMN IF NOT EXISTS glicko_volatility DOUBLE PRECISION NOT NULL DEFAULT 0.06')
+            # Permanent game history
+            cur.execute('''
+                CREATE TABLE IF NOT EXISTS wc_games (
+                    id SERIAL PRIMARY KEY,
+                    white_id TEXT NOT NULL,
+                    black_id TEXT NOT NULL,
+                    white_username TEXT,
+                    black_username TEXT,
+                    result TEXT NOT NULL,
+                    game_type TEXT NOT NULL DEFAULT 'ranked',
+                    white_rating_before DOUBLE PRECISION,
+                    black_rating_before DOUBLE PRECISION,
+                    white_rating_after DOUBLE PRECISION,
+                    black_rating_after DOUBLE PRECISION,
+                    white_rating_change DOUBLE PRECISION,
+                    black_rating_change DOUBLE PRECISION,
+                    played_at DOUBLE PRECISION NOT NULL,
+                    session_id TEXT
+                )
+            ''')
+            cur.execute('CREATE INDEX IF NOT EXISTS wc_games_white_idx ON wc_games(white_id)')
+            cur.execute('CREATE INDEX IF NOT EXISTS wc_games_black_idx ON wc_games(black_id)')
 
     def _user_from_row(self, row) -> 'User':
         return User(
             id=row['id'], username=row['username'], email=row['email'],
             friend_code=row['friend_code'], last_seen=row['last_seen'],
-            created_at=row['created_at'], elo=row.get('elo', 1000),
+            created_at=row['created_at'],
+            elo=row.get('elo', 1000),
+            glicko_rating=row.get('glicko_rating', 1500.0),
+            glicko_rd=row.get('glicko_rd', 350.0),
+            volatility=row.get('glicko_volatility', 0.06),
         )
 
     # ── Users ─────────────────────────────────────────────────────────────────
@@ -166,7 +201,8 @@ class UserDatabase:
     def get_friends(self, uid: str) -> list:
         with self._db() as cur:
             cur.execute('''
-                SELECT u.id, u.username, u.friend_code, u.last_seen, u.elo
+                SELECT u.id, u.username, u.friend_code, u.last_seen, u.elo,
+                       u.glicko_rating, u.glicko_rd
                 FROM wc_friend_requests fr
                 JOIN wc_users u ON (
                     CASE WHEN fr.from_id=%s THEN fr.to_id ELSE fr.from_id END = u.id
@@ -179,6 +215,7 @@ class UserDatabase:
             'id': r['id'], 'username': r['username'], 'friend_code': r['friend_code'],
             'last_seen': r['last_seen'], 'online': (now - r['last_seen']) < 180,
             'elo': r.get('elo', 1000),
+            'glicko_rating': round(r.get('glicko_rating', 1500)),
         } for r in rows]
 
     def get_pending_requests(self, uid: str) -> list:
@@ -220,7 +257,6 @@ class UserDatabase:
             )
             if cur.fetchone():
                 raise ValueError('Request already sent')
-            # Reverse pending → auto-accept
             cur.execute(
                 'SELECT * FROM wc_friend_requests WHERE from_id=%s AND to_id=%s AND status=%s',
                 (to_id, from_id, 'pending'),
@@ -311,21 +347,116 @@ class UserDatabase:
                 (time.time(),),
             )
 
-    # ── ELO ───────────────────────────────────────────────────────────────────
+    # ── Glicko-2 ratings ──────────────────────────────────────────────────────
 
-    def update_elo(self, uid: str, new_elo: int):
+    def update_glicko2(self, uid: str, rating: float, rd: float, volatility: float):
         with self._db() as cur:
-            cur.execute('UPDATE wc_users SET elo=%s WHERE id=%s', (new_elo, uid))
+            cur.execute(
+                'UPDATE wc_users SET glicko_rating=%s, glicko_rd=%s, glicko_volatility=%s WHERE id=%s',
+                (rating, rd, volatility, uid),
+            )
+
+    def record_game(self, white_id: str, black_id: str,
+                    white_username: Optional[str], black_username: Optional[str],
+                    result: str, game_type: str,
+                    white_before: float, black_before: float,
+                    white_after: float, black_after: float,
+                    played_at: float, session_id: Optional[str] = None):
+        with self._db() as cur:
+            cur.execute('''
+                INSERT INTO wc_games
+                  (white_id, black_id, white_username, black_username, result, game_type,
+                   white_rating_before, black_rating_before,
+                   white_rating_after, black_rating_after,
+                   white_rating_change, black_rating_change,
+                   played_at, session_id)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+            ''', (
+                white_id, black_id, white_username, black_username,
+                result, game_type,
+                white_before, black_before,
+                white_after, black_after,
+                white_after - white_before, black_after - black_before,
+                played_at, session_id,
+            ))
 
     def get_leaderboard(self, limit: int = 50) -> list:
         with self._db() as cur:
             cur.execute(
-                'SELECT id, username, elo FROM wc_users ORDER BY elo DESC LIMIT %s',
+                '''SELECT id, username, glicko_rating, glicko_rd
+                   FROM wc_users
+                   ORDER BY glicko_rating DESC LIMIT %s''',
                 (limit,),
             )
             rows = cur.fetchall()
-        return [{'rank': i + 1, 'id': r['id'], 'username': r['username'], 'elo': r['elo']}
-                for i, r in enumerate(rows)]
+        return [
+            {
+                'rank': i + 1,
+                'id': r['id'],
+                'username': r['username'],
+                'rating': round(r['glicko_rating']),
+                'rd': round(r['glicko_rd']),
+            }
+            for i, r in enumerate(rows)
+        ]
+
+    def get_game_history(self, uid: str, limit: int = 50) -> list:
+        """Return recent ranked games for a user, newest first."""
+        with self._db() as cur:
+            cur.execute('''
+                SELECT
+                    g.id,
+                    g.result,
+                    g.played_at,
+                    g.white_rating_before,
+                    g.black_rating_before,
+                    g.white_rating_after,
+                    g.black_rating_after,
+                    g.white_rating_change,
+                    g.black_rating_change,
+                    g.white_id,
+                    g.black_id,
+                    COALESCE(g.white_username, wu.username, g.white_id) AS white_username,
+                    COALESCE(g.black_username, bu.username, g.black_id) AS black_username
+                FROM wc_games g
+                LEFT JOIN wc_users wu ON wu.id = g.white_id
+                LEFT JOIN wc_users bu ON bu.id = g.black_id
+                WHERE g.white_id = %s OR g.black_id = %s
+                ORDER BY g.played_at DESC
+                LIMIT %s
+            ''', (uid, uid, limit))
+            rows = cur.fetchall()
+
+        results = []
+        for r in rows:
+            is_white = r['white_id'] == uid
+            opp_name   = r['black_username'] if is_white else r['white_username']
+            rating_before = r['white_rating_before'] if is_white else r['black_rating_before']
+            rating_after  = r['white_rating_after']  if is_white else r['black_rating_after']
+            change        = r['white_rating_change'] if is_white else r['black_rating_change']
+            raw_result    = r['result']
+            if raw_result == 'draw':
+                outcome = 'draw'
+            elif (raw_result == 'white' and is_white) or (raw_result == 'black' and not is_white):
+                outcome = 'win'
+            else:
+                outcome = 'loss'
+            results.append({
+                'id':            r['id'],
+                'opponent':      opp_name,
+                'outcome':       outcome,
+                'rating_before': round(rating_before) if rating_before else None,
+                'rating_after':  round(rating_after)  if rating_after  else None,
+                'change':        round(change)         if change        else None,
+                'played_at':     r['played_at'],
+                'color':         'white' if is_white else 'black',
+            })
+        return results
+
+    # legacy shim — still called by old code paths; safe to keep
+    def update_elo(self, uid: str, new_elo: int):
+        with self._db() as cur:
+            cur.execute('UPDATE wc_users SET elo=%s WHERE id=%s', (new_elo, uid))
 
 
 _FR_JOIN = '''

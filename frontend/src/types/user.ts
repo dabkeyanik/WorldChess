@@ -4,7 +4,9 @@ export interface User {
   email: string;
   friend_code: string;
   last_seen: number;
-  elo: number;
+  elo: number;           // legacy
+  glicko_rating?: number;
+  glicko_rd?: number;
 }
 
 export interface FriendEntry {
@@ -14,6 +16,7 @@ export interface FriendEntry {
   last_seen: number;
   online: boolean;
   elo?: number;
+  glicko_rating?: number;
 }
 
 export interface FriendRequest {

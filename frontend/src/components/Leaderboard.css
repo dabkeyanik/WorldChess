@@ -81,4 +81,25 @@
 .lb-row:nth-child(3) .lb-rank { color: #cd7f32; }
 
 .lb-username { flex: 1; color: #c0c5e8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lb-elo { color: #5b6fff; font-size: 17px; flex-shrink: 0; }
+
+.lb-col-header {
+  display: flex;
+  align-items: center;
+  padding: 4px 12px 8px;
+  border-bottom: 1px solid #252840;
+  margin-bottom: 4px;
+}
+.lb-rank-h, .lb-username-h, .lb-rating-h, .lb-rd-h {
+  font-family: 'VT323', monospace;
+  font-size: 11px;
+  letter-spacing: 2px;
+  color: #3a4080;
+  text-transform: uppercase;
+}
+.lb-rank-h   { width: 40px; flex-shrink: 0; }
+.lb-username-h { flex: 1; }
+.lb-rating-h { width: 56px; flex-shrink: 0; text-align: right; }
+.lb-rd-h     { width: 50px; flex-shrink: 0; text-align: right; }
+
+.lb-rating { color: #5b6fff; font-size: 17px; flex-shrink: 0; width: 56px; text-align: right; }
+.lb-rd     { color: #3a4080; font-size: 13px; flex-shrink: 0; width: 50px; text-align: right; }
