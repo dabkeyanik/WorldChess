@@ -16,6 +16,11 @@ interface LobbyScreenProps {
   playerId: string;
   playerColor: 'white' | 'black' | null;
   isSpectator: boolean;
+  isLoggedIn: boolean;
+  searchingQueue: 'ranked' | 'casual_random' | 'casual_choice' | null;
+  onJoinQueue: (type: 'ranked' | 'casual_random' | 'casual_choice') => void;
+  onLeaveQueue: () => void;
+  onShowLeaderboard: () => void;
   rejoinSession: { sess: GameSession; color: 'white' | 'black' } | null;
   onRejoin: () => void;
   onDismissRejoin: () => void;
@@ -100,6 +105,11 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
   session,
   playerColor,
   isSpectator,
+  isLoggedIn,
+  searchingQueue,
+  onJoinQueue,
+  onLeaveQueue,
+  onShowLeaderboard,
   rejoinSession,
   onRejoin,
   onDismissRejoin,
@@ -289,6 +299,50 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
               ▶ Play vs Bot
             </button>
 
+          </div>
+
+          {/* ── Queues ───────────────────────────────────────────── */}
+          <div className="queue-section">
+            {searchingQueue ? (
+              <div className="queue-searching">
+                <span className="queue-spinner" />
+                <span className="queue-searching-label">
+                  {searchingQueue === 'ranked' ? '⚔ Ranked' : searchingQueue === 'casual_random' ? '🎲 Casual Random' : '🌍 Casual Choice'} — Searching...
+                </span>
+                <button className="queue-cancel-btn" onClick={onLeaveQueue}>Cancel</button>
+              </div>
+            ) : (
+              <div className="queue-buttons">
+                <button
+                  className="queue-btn queue-btn--ranked"
+                  onClick={() => onJoinQueue('ranked')}
+                  disabled={!isLoggedIn}
+                  title={isLoggedIn ? undefined : 'Log in to play ranked'}
+                >
+                  <span className="qb-icon">⚔</span>
+                  <span className="qb-content">
+                    <span className="qb-name">Ranked</span>
+                    <span className="qb-desc">ELO · Ban 1 · Random country</span>
+                  </span>
+                  {!isLoggedIn && <span className="qb-lock">🔒</span>}
+                </button>
+                <button className="queue-btn queue-btn--casual-random" onClick={() => onJoinQueue('casual_random')}>
+                  <span className="qb-icon">🎲</span>
+                  <span className="qb-content">
+                    <span className="qb-name">Casual Random</span>
+                    <span className="qb-desc">No ELO · Ban 1 · Random country</span>
+                  </span>
+                </button>
+                <button className="queue-btn queue-btn--casual-choice" onClick={() => onJoinQueue('casual_choice')}>
+                  <span className="qb-icon">🌍</span>
+                  <span className="qb-content">
+                    <span className="qb-name">Casual Choice</span>
+                    <span className="qb-desc">No ELO · Pick your country</span>
+                  </span>
+                </button>
+                <button className="queue-lb-btn" onClick={onShowLeaderboard}>🏆 Leaderboard</button>
+              </div>
+            )}
           </div>
 
           <div className="home-divider">OR</div>

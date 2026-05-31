@@ -915,3 +915,55 @@
   border: 1px solid #7a3a00;
   padding: 1px 5px;
 }
+
+/* ── Queue ─────────────────────────────────────────────────────────────────── */
+.queue-section { margin: 12px 0; }
+.queue-buttons { display: flex; flex-direction: column; gap: 8px; }
+
+.queue-btn {
+  display: flex; align-items: center; gap: 12px;
+  padding: 12px 16px;
+  background: #12142a; border: 2px solid #2a2e50;
+  cursor: pointer; text-align: left;
+  transition: border-color 0.1s, background 0.1s;
+  width: 100%;
+}
+.queue-btn:hover:not(:disabled) { border-color: #5b6fff; background: #1a1c3a; }
+.queue-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.queue-btn--ranked { border-color: #5b6fff; }
+.queue-btn--ranked:hover:not(:disabled) { border-color: #8090ff; background: #151730; }
+
+.qb-icon { font-size: 22px; flex-shrink: 0; }
+.qb-content { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+.qb-name { font-family: 'VT323', monospace; font-size: 18px; letter-spacing: 1px; color: #c0c5e8; }
+.qb-desc { font-family: 'VT323', monospace; font-size: 13px; letter-spacing: 1px; color: #5a6090; }
+.qb-lock { font-size: 14px; }
+
+.queue-lb-btn {
+  font-family: 'VT323', monospace; font-size: 16px; letter-spacing: 1px;
+  padding: 8px; background: transparent; border: 1px solid #2a2e50;
+  color: #5a6090; cursor: pointer; width: 100%; text-align: center;
+  transition: color 0.1s, border-color 0.1s;
+}
+.queue-lb-btn:hover { color: #ffd700; border-color: #ffd700; }
+
+.queue-searching {
+  display: flex; align-items: center; gap: 12px;
+  padding: 12px 16px; border: 2px solid #5b6fff; background: #12142a;
+}
+.queue-spinner {
+  width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid #3a4080; border-top-color: #5b6fff;
+  animation: spin 0.8s linear infinite; flex-shrink: 0;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.queue-searching-label {
+  font-family: 'VT323', monospace; font-size: 16px; letter-spacing: 1px;
+  color: #a0a8d8; flex: 1;
+}
+.queue-cancel-btn {
+  font-family: 'VT323', monospace; font-size: 15px; letter-spacing: 1px;
+  padding: 4px 10px; background: transparent; border: 1px solid #3a4080;
+  color: #6870b0; cursor: pointer;
+}
+.queue-cancel-btn:hover { color: #ff3366; border-color: #ff3366; }

@@ -1,0 +1,123 @@
+.ban-phase {
+  max-width: 600px;
+  margin: 0 auto;
+  padding: 24px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.ban-title {
+  font-family: 'Press Start 2P', monospace;
+  font-size: 14px;
+  color: #5b6fff;
+  text-align: center;
+  letter-spacing: 2px;
+}
+
+.ban-subtitle {
+  font-family: 'VT323', monospace;
+  font-size: 16px;
+  color: #8890c8;
+  text-align: center;
+  letter-spacing: 1px;
+  line-height: 1.4;
+}
+
+.ban-players {
+  display: flex;
+  gap: 16px;
+  justify-content: center;
+}
+
+.ban-player {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.ban-player-label {
+  font-family: 'VT323', monospace;
+  font-size: 14px;
+  color: #6870b0;
+  letter-spacing: 1px;
+}
+
+.ban-pill {
+  font-family: 'VT323', monospace;
+  font-size: 15px;
+  letter-spacing: 1px;
+  padding: 4px 10px;
+  border: 2px solid;
+}
+
+.ban-pill--mine { color: #5bffb0; border-color: #5bffb0; background: #0d2a1a; }
+.ban-pill--opp { color: #ff6b6b; border-color: #ff6b6b; background: #2a0d0d; }
+.ban-pill--pending { color: #3a4080; border-color: #3a4080; background: #0d0f1a; }
+
+.ban-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 8px;
+}
+
+.ban-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 6px;
+  background: #12142a;
+  border: 2px solid #2a2e50;
+  cursor: pointer;
+  transition: border-color 0.1s, background 0.1s;
+}
+
+.ban-option:hover { border-color: #5b6fff; background: #1a1c3a; }
+.ban-option--selected { border-color: #ff6b6b; background: #2a0d0d; }
+
+.ban-option-emoji { font-size: 24px; }
+.ban-option-name {
+  font-family: 'VT323', monospace;
+  font-size: 13px;
+  letter-spacing: 1px;
+  color: #a0a8d8;
+  text-align: center;
+}
+
+.ban-submit-btn {
+  font-family: 'VT323', monospace;
+  font-size: 18px;
+  letter-spacing: 2px;
+  padding: 12px 24px;
+  background: #1a1c2c;
+  color: #ff6b6b;
+  border: 2px solid #ff6b6b;
+  box-shadow: 3px 3px 0 #7a1a1a;
+  cursor: pointer;
+  transition: transform 0.06s, box-shadow 0.06s;
+  width: 100%;
+  margin-top: 8px;
+}
+.ban-submit-btn:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 #7a1a1a;
+}
+.ban-submit-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.ban-error {
+  font-family: 'VT323', monospace;
+  font-size: 14px;
+  color: #ff3366;
+  text-align: center;
+  letter-spacing: 1px;
+}
+
+.ban-waiting {
+  font-family: 'VT323', monospace;
+  font-size: 16px;
+  color: #3a4080;
+  text-align: center;
+  letter-spacing: 1px;
+}

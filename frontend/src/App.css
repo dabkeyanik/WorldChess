@@ -108,6 +108,7 @@ body {
   letter-spacing: 1px;
   color: #a8b4ff;
 }
+.auth-elo { color: #5b6fff; font-size: 14px; }
 
 .auth-login-btn,
 .auth-logout-btn {

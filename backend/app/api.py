@@ -262,6 +262,9 @@ async def make_move(session_id: str, request: Request):
         move = Move(from_position, to_position, promotion_to=promotion_to)
 
         if session.engine.make_move(move):
+            if session.engine.game_over:
+                session.status = "finished"
+                _apply_elo(session)
             session.touch()
             now = time.time()
             if current_color == Color.WHITE:
@@ -503,6 +506,7 @@ def resign(session_id: str, body: ResignRequest):
     session.engine.game_over = True
     session.engine.winner = opponent
     session.status = "finished"
+    _apply_elo(session)
     session.touch()
     session_manager.save()
     notify_session(session_id)
@@ -558,6 +562,7 @@ def draw_action(request: Request, session_id: str, body: DrawRequest):
         session.engine.winner = None
         session.status = "finished"
         session.draw_offered_by = None
+        _apply_elo(session)
         session.touch()
         session_manager.save()
         notify_session(session_id)
@@ -648,6 +653,105 @@ def get_lobby():
     return {"sessions": session_manager.get_public_waiting_sessions()}
 
 
+@router.get("/leaderboard")
+def get_leaderboard():
+    from .state import user_db as _udb
+    return {"leaderboard": _udb.get_leaderboard(50)}
+
+
+# ── ELO ───────────────────────────────────────────────────────────────────────
+
+def _elo_delta(my_elo: int, opp_elo: int, result: float) -> int:
+    k = 32 if my_elo < 2000 else 16
+    expected = 1 / (1 + 10 ** ((opp_elo - my_elo) / 400))
+    return round(k * (result - expected))
+
+
+def _apply_elo(session) -> None:
+    """Calculate and persist ELO changes for a finished ranked game."""
+    if getattr(session, 'game_type', 'casual_choice') != 'ranked':
+        return
+    if getattr(session, 'elo_applied', False):
+        return
+    if not session.engine or not session.engine.game_over:
+        return
+    white_uid = session.white_player_id
+    black_uid = session.black_player_id
+    if not white_uid or not black_uid:
+        return
+    try:
+        from .state import user_db as _udb
+        w = _udb.get_user_by_id(white_uid)
+        b = _udb.get_user_by_id(black_uid)
+        if not w or not b:
+            return
+        gs = session.engine.get_game_state()
+        winner = gs.get('winner')
+        if winner == 'white':
+            wr, br = 1.0, 0.0
+        elif winner == 'black':
+            wr, br = 0.0, 1.0
+        else:
+            wr, br = 0.5, 0.5
+        wd = _elo_delta(w.elo, b.elo, wr)
+        bd = _elo_delta(b.elo, w.elo, br)
+        _udb.update_elo(white_uid, max(100, w.elo + wd))
+        _udb.update_elo(black_uid, max(100, b.elo + bd))
+        session.white_elo_change = wd
+        session.black_elo_change = bd
+        session.elo_applied = True
+    except Exception:
+        pass
+
+
+# ── Ban ───────────────────────────────────────────────────────────────────────
+
+class BanRequest(BaseModel):
+    player_color: str
+    country: str
+
+
+@router.post("/session/{session_id}/ban")
+def submit_ban(session_id: str, body: BanRequest):
+    session = session_manager.get_session(session_id)
+    if not session:
+        raise HTTPException(404, "Session not found")
+    if getattr(session, 'game_type', 'casual_choice') == 'casual_choice':
+        raise HTTPException(400, "This session does not use bans")
+    if session.status != 'waiting':
+        raise HTTPException(400, "Game already started")
+    try:
+        Country[body.country]
+    except KeyError:
+        raise HTTPException(400, "Invalid country")
+
+    if body.player_color == 'white':
+        session.white_ban = body.country
+    else:
+        session.black_ban = body.country
+
+    wb = getattr(session, 'white_ban', None)
+    bb = getattr(session, 'black_ban', None)
+    if wb and bb:
+        all_countries = list(Country)
+        banned = {Country[wb], Country[bb]}
+        available = [c for c in all_countries if c not in banned]
+        if len(available) < 2:
+            available = all_countries
+        w_country, b_country = _random.sample(available, 2)
+        session.white_country_choice = w_country.value
+        session.black_country_choice = b_country.value
+        session.white_ready = True
+        session.black_ready = True
+        if not session.start_game(w_country, b_country):
+            raise HTTPException(500, "Failed to start game")
+
+    session.touch()
+    session_manager.save()
+    notify_session(session_id)
+    return session.to_dict()
+
+
 
 _ABANDON_TIMEOUT = 300  # seconds (5 min) before an absent player forfeits
 
@@ -691,6 +795,7 @@ async def _auto_concede_loop():
                     from .models.types import Color
                     session.engine.winner = Color.WHITE if winner_color == "white" else Color.BLACK
                     session.status = "finished"
+                    _apply_elo(session)
                     session_manager.save()
                     notify_session(session.session_id)
         except Exception:

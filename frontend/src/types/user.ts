@@ -4,6 +4,7 @@ export interface User {
   email: string;
   friend_code: string;
   last_seen: number;
+  elo: number;
 }
 
 export interface FriendEntry {
@@ -12,6 +13,7 @@ export interface FriendEntry {
   friend_code: string;
   last_seen: number;
   online: boolean;
+  elo?: number;
 }
 
 export interface FriendRequest {

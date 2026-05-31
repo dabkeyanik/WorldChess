@@ -59,6 +59,11 @@ export interface GameSession {
   black_username: string | null;
   white_last_active: number | null;
   black_last_active: number | null;
+  game_type: 'ranked' | 'casual_random' | 'casual_choice';
+  white_ban: string | null;
+  black_ban: string | null;
+  white_elo_change: number | null;
+  black_elo_change: number | null;
 }
 
 export enum Square {

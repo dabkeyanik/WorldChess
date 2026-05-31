@@ -1,0 +1,55 @@
+import React, { useEffect, useState } from 'react';
+import { gameAPI } from '../utils/api';
+import './Leaderboard.css';
+
+interface LeaderboardEntry {
+  rank: number;
+  id: string;
+  username: string;
+  elo: number;
+}
+
+interface LeaderboardProps {
+  currentUserId?: string;
+  onClose: () => void;
+}
+
+const Leaderboard: React.FC<LeaderboardProps> = ({ currentUserId, onClose }) => {
+  const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    gameAPI.getLeaderboard()
+      .then(setEntries)
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, []);
+
+  return (
+    <div className="lb-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
+      <div className="lb-modal">
+        <div className="lb-header">
+          <h2 className="lb-title">Leaderboard</h2>
+          <button className="lb-close" onClick={onClose}>✕</button>
+        </div>
+        {loading ? (
+          <p className="lb-loading">Loading...</p>
+        ) : entries.length === 0 ? (
+          <p className="lb-empty">No ranked games played yet.</p>
+        ) : (
+          <div className="lb-list">
+            {entries.map(e => (
+              <div key={e.id} className={`lb-row${e.id === currentUserId ? ' lb-row--me' : ''}`}>
+                <span className="lb-rank">#{e.rank}</span>
+                <span className="lb-username">{e.username}{e.id === currentUserId ? ' ★' : ''}</span>
+                <span className="lb-elo">{e.elo}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export default Leaderboard;
