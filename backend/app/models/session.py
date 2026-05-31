@@ -47,6 +47,11 @@ class GameSession:
         self.elo_applied: bool = False
         self.white_elo_change: Optional[int] = None
         self.black_elo_change: Optional[int] = None
+        # Glicko-2 snapshots taken at game start for in-game projection display
+        self.white_glicko_rating: Optional[float] = None
+        self.white_glicko_rd: Optional[float] = None
+        self.black_glicko_rating: Optional[float] = None
+        self.black_glicko_rd: Optional[float] = None
 
     def touch(self) -> None:
         self.last_activity = time.time()
@@ -108,6 +113,10 @@ class GameSession:
             "black_ban": getattr(self, 'black_ban', None),
             "white_elo_change": getattr(self, 'white_elo_change', None),
             "black_elo_change": getattr(self, 'black_elo_change', None),
+            "white_glicko_rating": getattr(self, 'white_glicko_rating', None),
+            "white_glicko_rd": getattr(self, 'white_glicko_rd', None),
+            "black_glicko_rating": getattr(self, 'black_glicko_rating', None),
+            "black_glicko_rd": getattr(self, 'black_glicko_rd', None),
         }
 
 
