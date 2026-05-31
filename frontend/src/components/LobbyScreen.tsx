@@ -538,7 +538,26 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
           )}
 
           {isSpectator && (
-            <p className="waiting-text">You are spectating. Waiting for players to start.</p>
+            <div className="spectator-status">
+              <p className="waiting-text">👁 Spectating — waiting for players to start</p>
+              <div className="spectator-players">
+                {(['white', 'black'] as const).map(color => {
+                  const choice = color === 'white' ? session.white_country_choice : session.black_country_choice;
+                  const ready = color === 'white' ? session.white_ready : session.black_ready;
+                  const desc = choice && COUNTRY_DESCRIPTIONS[choice];
+                  return (
+                    <div key={color} className="spectator-player-row">
+                      <span>{color === 'white' ? '⬜' : '⬛'}</span>
+                      {ready && desc
+                        ? <span className="sp-country">{desc.emoji} {desc.name} — Ready</span>
+                        : ready
+                        ? <span className="sp-country">Ready</span>
+                        : <span className="sp-waiting">Choosing...</span>}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           )}
         </div>
       )}

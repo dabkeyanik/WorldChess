@@ -631,9 +631,24 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
           <div className="game-status-header">
             <h2>World Chess</h2>
           </div>
-          <p>White: {gameState.white_country}</p>
-          <p>Black: {gameState.black_country}</p>
-          <p>Move #{gameState.move_count}</p>
+
+          {/* Player rows */}
+          {(['white', 'black'] as const).map(color => {
+            const country = color === 'white' ? gameState.white_country : gameState.black_country;
+            const username = color === 'white' ? session.white_username : session.black_username;
+            const desc = COUNTRY_DESCRIPTIONS[country];
+            const isActive = gameState.current_player === color && !gameState.game_over;
+            return (
+              <div key={color} className={`gs-player-row${isActive ? ' gs-player-row--active' : ''}`}>
+                <span className="gs-color-dot" style={{ background: color === 'white' ? '#e8eaff' : '#1a1c2c', border: '2px solid #5b6fff' }} />
+                <span className="gs-player-name">{username ?? (color === 'white' ? 'White' : 'Black')}</span>
+                <span className="gs-country">{desc ? `${desc.emoji} ${desc.name}` : country}</span>
+              </div>
+            );
+          })}
+
+          <p className="gs-move-count">Move #{gameState.move_count}</p>
+
           {isSpectator
             ? <p className="spectating-label">👁 Spectating</p>
             : <p>You are: <strong>{playerColor?.toUpperCase() || 'Unknown'}</strong></p>
@@ -655,8 +670,13 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
                 </button>
               )}
             </div>
-          ) : isSpectator ? null
-            : botThinking ? (
+          ) : isSpectator ? (
+            !gameState.game_over && (
+              <p className="waiting">
+                {gameState.current_player === 'white' ? '⬜ White' : '⬛ Black'}'s turn
+              </p>
+            )
+          ) : botThinking ? (
             <p className="waiting">🤖 Bot is thinking...</p>
           ) : isCurrentPlayer ? (
             <p className="your-turn">Your turn!</p>
