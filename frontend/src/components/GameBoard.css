@@ -255,6 +255,40 @@
 
 .game-status p { margin: 4px 0; font-size: 13px; color: #8890c8; }
 
+.gs-player-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  margin: 3px 0;
+  border: 1px solid transparent;
+  border-radius: 2px;
+}
+.gs-player-row--active {
+  border-color: #5b6fff;
+  background: rgba(91, 111, 255, 0.08);
+}
+.gs-color-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.gs-player-name {
+  font-size: 12px;
+  color: #a0a8d8;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gs-country {
+  font-size: 12px;
+  color: #6870b0;
+  white-space: nowrap;
+}
+.gs-move-count { margin: 6px 0 4px; font-size: 13px; color: #8890c8; }
+
 .spectating-label {
   font-family: 'VT323', monospace;
   font-size: 15px;

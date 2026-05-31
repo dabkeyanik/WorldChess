@@ -287,6 +287,14 @@
   font-family: 'VT323', monospace;
   font-size: 16px; letter-spacing: 1px; text-align: center; color: #3a4080; margin: 14px 0;
 }
+.spectator-players { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.spectator-player-row {
+  display: flex; align-items: center; gap: 8px;
+  font-family: 'VT323', monospace; font-size: 16px; letter-spacing: 1px;
+  padding: 6px 10px; border: 1px solid #2a2e50; background: #12142a;
+}
+.sp-country { color: #a0a8d8; }
+.sp-waiting { color: #3a4080; }
 
 .error-message {
   background: #2d0f1a;
