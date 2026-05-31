@@ -38,5 +38,6 @@ export interface GameInvite {
 export interface FriendsData {
   friends: FriendEntry[];
   incoming_requests: FriendRequest[];
+  outgoing_requests: FriendRequest[];
   invites: GameInvite[];
 }

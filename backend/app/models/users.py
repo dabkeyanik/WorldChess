@@ -183,6 +183,21 @@ class UserDatabase:
             rows = cur.fetchall()
         return [dict(r) for r in rows]
 
+    def get_outgoing_requests(self, uid: str) -> list:
+        with self._db() as cur:
+            cur.execute(_FR_JOIN + 'WHERE fr.from_id=%s AND fr.status=%s', (uid, 'pending'))
+            rows = cur.fetchall()
+        return [dict(r) for r in rows]
+
+    def cancel_friend_request(self, req_id: int, from_id: str):
+        with self._db() as cur:
+            cur.execute(
+                'DELETE FROM wc_friend_requests WHERE id=%s AND from_id=%s AND status=%s',
+                (req_id, from_id, 'pending'),
+            )
+            if cur.rowcount == 0:
+                raise ValueError('Request not found')
+
     def send_friend_request(self, from_id: str, to_id: str) -> dict:
         if from_id == to_id:
             raise ValueError('Cannot add yourself')

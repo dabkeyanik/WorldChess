@@ -24,6 +24,10 @@ export const friendsApi = {
     await api.post(`/friends/request/${reqId}/decline`, {}, auth(token));
   },
 
+  async cancelRequest(reqId: number, token: string): Promise<void> {
+    await api.delete(`/friends/request/${reqId}`, auth(token));
+  },
+
   async removeFriend(otherId: string, token: string): Promise<void> {
     await api.delete(`/friends/friend/${otherId}`, auth(token));
   },
