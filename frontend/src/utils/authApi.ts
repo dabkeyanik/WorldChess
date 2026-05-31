@@ -45,7 +45,23 @@ export const authApi = {
     return res.data;
   },
 
+  async getMyGames(token: string): Promise<GameHistoryEntry[]> {
+    const res = await api.get('/auth/me/games', { headers: { Authorization: `Bearer ${token}` } });
+    return res.data.games;
+  },
+
   async logout(): Promise<void> {
     await supabase.auth.signOut();
   },
 };
+
+export interface GameHistoryEntry {
+  id: number;
+  opponent: string;
+  outcome: 'win' | 'loss' | 'draw';
+  rating_before: number | null;
+  rating_after: number | null;
+  change: number | null;
+  played_at: number;
+  color: 'white' | 'black';
+}

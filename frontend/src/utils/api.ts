@@ -150,7 +150,7 @@ class GameAPI {
     await this.api.post(`/session/${sessionId}/ban`, { player_color: playerColor, country });
   }
 
-  async getLeaderboard(): Promise<{ rank: number; id: string; username: string; elo: number }[]> {
+  async getLeaderboard(): Promise<{ rank: number; id: string; username: string; rating: number; rd: number }[]> {
     const res = await this.api.get('/leaderboard');
     return res.data.leaderboard;
   }

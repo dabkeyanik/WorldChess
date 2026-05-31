@@ -13,6 +13,7 @@ import GameBoard from './components/GameBoard';
 import LobbyScreen from './components/LobbyScreen';
 import BanPhase from './components/BanPhase';
 import Leaderboard from './components/Leaderboard';
+import GameHistory from './components/GameHistory';
 import AuthScreen from './components/AuthScreen';
 import UsernameScreen from './components/UsernameScreen';
 import FriendsPanel from './components/FriendsPanel';
@@ -43,6 +44,7 @@ const App: React.FC = () => {
 
   // Friends state
   const [showFriendsPanel, setShowFriendsPanel] = useState(false);
+  const [showGameHistory, setShowGameHistory] = useState(false);
   const [friendsData, setFriendsData] = useState<FriendsData>(EMPTY_FRIENDS);
 
   const [playerColor, setPlayerColor] = useState<'white' | 'black' | null>(null);
@@ -498,7 +500,14 @@ const App: React.FC = () => {
                   👥
                   {friendsBadge > 0 && <span className="header-badge">{friendsBadge}</span>}
                 </button>
-                <span className="auth-username">{authUser.username} <span className="auth-elo">({authUser.elo ?? 1000})</span></span>
+                <button
+                  className="fp-toggle-btn"
+                  onClick={() => setShowGameHistory(v => !v)}
+                  title="Game history"
+                >
+                  📋
+                </button>
+                <span className="auth-username">{authUser.username} <span className="auth-elo">{authUser.glicko_rating ? Math.round(authUser.glicko_rating) : (authUser.elo ?? 1500)}</span></span>
                 <button className="auth-logout-btn" onClick={handleLogout}>Logout</button>
               </>
             ) : (
@@ -577,6 +586,10 @@ const App: React.FC = () => {
           onSessionUpdate={setSession}
           onGoHome={handleGoHome}
         />
+      )}
+
+      {showGameHistory && authToken && (
+        <GameHistory token={authToken} onClose={() => setShowGameHistory(false)} />
       )}
 
       {showLeaderboard && (

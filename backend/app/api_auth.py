@@ -51,3 +51,12 @@ async def me(payload: dict = Depends(get_token_payload)):
 async def heartbeat(user: User = Depends(require_user)):
     user_db.update_last_seen(user.id)
     return {'ok': True}
+
+
+@router.get('/me/games')
+async def my_games(payload: dict = Depends(get_token_payload)):
+    uid = payload['sub']
+    user = user_db.get_user_by_id(uid)
+    if not user:
+        raise HTTPException(404, 'Profile not found')
+    return {'games': user_db.get_game_history(uid, limit=50)}

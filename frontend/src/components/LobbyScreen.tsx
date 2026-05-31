@@ -322,7 +322,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   <span className="qb-icon">⚔</span>
                   <span className="qb-content">
                     <span className="qb-name">Ranked</span>
-                    <span className="qb-desc">ELO · Ban 1 · Random country</span>
+                    <span className="qb-desc">Rated · Ban 1 · Random country</span>
                   </span>
                   {!isLoggedIn && <span className="qb-lock">🔒</span>}
                 </button>
@@ -330,14 +330,14 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   <span className="qb-icon">🎲</span>
                   <span className="qb-content">
                     <span className="qb-name">Casual Random</span>
-                    <span className="qb-desc">No ELO · Ban 1 · Random country</span>
+                    <span className="qb-desc">Unrated · Ban 1 · Random country</span>
                   </span>
                 </button>
                 <button className="queue-btn queue-btn--casual-choice" onClick={() => onJoinQueue('casual_choice')}>
                   <span className="qb-icon">🌍</span>
                   <span className="qb-content">
                     <span className="qb-name">Casual Choice</span>
-                    <span className="qb-desc">No ELO · Pick your country</span>
+                    <span className="qb-desc">Unrated · Pick your country</span>
                   </span>
                 </button>
                 <button className="queue-lb-btn" onClick={onShowLeaderboard}>🏆 Leaderboard</button>

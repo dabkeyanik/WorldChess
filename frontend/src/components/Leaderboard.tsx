@@ -6,7 +6,8 @@ interface LeaderboardEntry {
   rank: number;
   id: string;
   username: string;
-  elo: number;
+  rating: number;
+  rd: number;
 }
 
 interface LeaderboardProps {
@@ -37,15 +38,24 @@ const Leaderboard: React.FC<LeaderboardProps> = ({ currentUserId, onClose }) => 
         ) : entries.length === 0 ? (
           <p className="lb-empty">No ranked games played yet.</p>
         ) : (
-          <div className="lb-list">
-            {entries.map(e => (
-              <div key={e.id} className={`lb-row${e.id === currentUserId ? ' lb-row--me' : ''}`}>
-                <span className="lb-rank">#{e.rank}</span>
-                <span className="lb-username">{e.username}{e.id === currentUserId ? ' ★' : ''}</span>
-                <span className="lb-elo">{e.elo}</span>
-              </div>
-            ))}
-          </div>
+          <>
+            <div className="lb-col-header">
+              <span className="lb-rank-h">#</span>
+              <span className="lb-username-h">Player</span>
+              <span className="lb-rating-h">Rating</span>
+              <span className="lb-rd-h">±RD</span>
+            </div>
+            <div className="lb-list">
+              {entries.map(e => (
+                <div key={e.id} className={`lb-row${e.id === currentUserId ? ' lb-row--me' : ''}`}>
+                  <span className="lb-rank">#{e.rank}</span>
+                  <span className="lb-username">{e.username}{e.id === currentUserId ? ' ★' : ''}</span>
+                  <span className="lb-rating">{e.rating}</span>
+                  <span className="lb-rd">±{e.rd}</span>
+                </div>
+              ))}
+            </div>
+          </>
         )}
       </div>
     </div>
