@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
-from .auth import require_user, decode_token
+from .auth import require_user
 from .models.users import User
 from .state import friend_events, user_db, sse_tickets
 
