@@ -204,6 +204,7 @@ class FranceRules(CountryRules):
         super().__init__(country, color)
         self.move_count = 0
         self.queen_killed_at_move = 15
+        self.queen_removed = False
 
     _KNIGHT_OFFSETS = [(1,2),(1,-2),(-1,2),(-1,-2),(2,1),(2,-1),(-2,1),(-2,-1)]
 
@@ -223,9 +224,6 @@ class FranceRules(CountryRules):
             return moves
 
         moves = board.get_legal_moves(piece)
-
-        if piece.type == PieceType.QUEEN and self.move_count >= self.queen_killed_at_move:
-            return []
 
         if piece.type == PieceType.PAWN:
             direction = -1 if piece.color == Color.BLACK else 1
@@ -251,11 +249,12 @@ class FranceRules(CountryRules):
 
         self.move_count += 1
 
-        if self.move_count >= self.queen_killed_at_move:
+        if not self.queen_removed and self.move_count >= self.queen_killed_at_move:
             for p in board.get_all_pieces(self.color):
                 if p.type == PieceType.QUEEN:
                     board.remove_piece(p.position)
                     result["captures"].append(p)
+            self.queen_removed = True
 
         return result
 
