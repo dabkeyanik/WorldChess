@@ -845,9 +845,9 @@
 .piece-white.px-napoleon    { color: #fbbf24; }
 .piece-black.px-napoleon    { color: #78350f; }
 
-/* Russia Tsar — imperial crimson */
-.piece-white.px-tsar        { color: #fca5a5; }
-.piece-black.px-tsar        { color: #7f1d1d; }
+/* Russia king — imperial crimson */
+.piece-white.px-russia-king { color: #fca5a5; }
+.piece-black.px-russia-king { color: #7f1d1d; }
 
 /* UK King — royal purple */
 .piece-white.px-uk-king     { color: #e9d5ff; }
@@ -974,7 +974,7 @@
 
 /* 3D special pieces — toned to wood palette so they don't clash */
 [data-piece-theme="3d"] .piece-white.px-napoleon    { color: #d4a030; }
-[data-piece-theme="3d"] .piece-white.px-tsar        { color: #c85830; }
+[data-piece-theme="3d"] .piece-white.px-russia-king { color: #c85830; }
 [data-piece-theme="3d"] .piece-white.px-uk-king     { color: #9870b0; }
 [data-piece-theme="3d"] .piece-white.px-pope        { color: #d0b040; }
 [data-piece-theme="3d"] .piece-white.px-tank        { color: #7a9840; }
@@ -986,7 +986,7 @@
 [data-piece-theme="3d"] .piece-white.px-shielded    { color: #4878b8; }
 [data-piece-theme="3d"] .piece-white.px-ndongo-queen{ color: #b050a0; }
 [data-piece-theme="3d"] .piece-black.px-napoleon    { color: #7a4808; }
-[data-piece-theme="3d"] .piece-black.px-tsar        { color: #6a1808; }
+[data-piece-theme="3d"] .piece-black.px-russia-king { color: #6a1808; }
 [data-piece-theme="3d"] .piece-black.px-uk-king     { color: #3a1860; }
 [data-piece-theme="3d"] .piece-black.px-tank        { color: #183808; }
 [data-piece-theme="3d"] .piece-black.px-explosion   { color: #5a2808; }
@@ -1025,7 +1025,7 @@
 
 /* Retro special pieces use NES palette accent colours */
 [data-piece-theme="retro"] .piece-white.px-napoleon    { color: #f8d000; }  /* NES yellow */
-[data-piece-theme="retro"] .piece-white.px-tsar        { color: #f83800; }  /* NES red */
+[data-piece-theme="retro"] .piece-white.px-russia-king { color: #f83800; }  /* NES red */
 [data-piece-theme="retro"] .piece-white.px-uk-king     { color: #a800f8; }  /* NES magenta */
 [data-piece-theme="retro"] .piece-white.px-pope        { color: #f8e800; }  /* NES bright yellow */
 [data-piece-theme="retro"] .piece-white.px-tank        { color: #00c800; }  /* NES green */
@@ -1037,7 +1037,7 @@
 [data-piece-theme="retro"] .piece-white.px-shielded    { color: #0080f8; }  /* NES blue */
 [data-piece-theme="retro"] .piece-white.px-ndongo-queen{ color: #f800f8; }  /* NES magenta */
 [data-piece-theme="retro"] .piece-black.px-napoleon    { color: #704000; }
-[data-piece-theme="retro"] .piece-black.px-tsar        { color: #700000; }
+[data-piece-theme="retro"] .piece-black.px-russia-king { color: #700000; }
 [data-piece-theme="retro"] .piece-black.px-uk-king     { color: #380070; }
 [data-piece-theme="retro"] .piece-black.px-tank        { color: #004000; }
 [data-piece-theme="retro"] .piece-black.px-explosion   { color: #702000; }
