@@ -293,21 +293,13 @@ class TestIndia:
         result = eng.make_move(make("a4", "c6"))
         assert not result, "Single attacker cannot capture India's knight"
 
-    def test_same_knight_cant_move_twice(self):
-        """The same India knight cannot move two turns in a row."""
-        eng = engine(Country.INDIA, Country.UK)
-        apply(eng, "b1", "c3")   # India knight moves
-        apply(eng, "e7", "e5")
-        result = eng.make_move(make("c3", "d5"))   # same knight again
-        assert not result, "India knight that just moved cannot move immediately again"
-
-    def test_different_knight_can_move(self):
-        """A different India knight can move even after the first one moved."""
+    def test_knight_can_move_twice_in_a_row(self):
+        """India knights have no move restriction — same knight can move consecutively."""
         eng = engine(Country.INDIA, Country.UK)
         apply(eng, "b1", "c3")
         apply(eng, "e7", "e5")
-        apply(eng, "g1", "f3")   # different knight — allowed
-        assert eng.board.get_piece(pos("f3")).type == PieceType.KNIGHT
+        result = eng.make_move(make("c3", "d5"))
+        assert result, "India knight should be free to move again immediately"
 
 
 # ── VATICAN CITY ─────────────────────────────────────────────────────────────
