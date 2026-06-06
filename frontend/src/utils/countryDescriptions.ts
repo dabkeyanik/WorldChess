@@ -58,7 +58,6 @@ export const COUNTRY_DESCRIPTIONS: Record<string, CountryDescription> = {
     rules: [
       'Bishops replaced with extra pawns at the start',
       'Indian knights are protected — the opponent needs at least 2 of their pieces attacking the same square simultaneously to capture one; a lone attacker cannot take it',
-      'A knight that moved last turn cannot move again this turn (each knight alternates independently)',
     ],
   },
   VATICAN_CITY: {

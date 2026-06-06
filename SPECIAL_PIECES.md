@@ -52,7 +52,7 @@
 
 | Piece | Replaces | Special Behaviour |
 |-------|----------|-------------------|
-| **Knight** | — | Requires **2 attacking pieces simultaneously** to be captured; a lone attacker is rejected. Also: a knight that moved last turn **cannot move again** this turn (each knight alternates independently) |
+| **Knight** | — | Requires **2 attacking pieces simultaneously** to be captured; a lone attacker is rejected |
 | **Pawn** (×2) | Bishop | Extra pawns placed at c1/f1 (replacing bishops) |
 
 ---
