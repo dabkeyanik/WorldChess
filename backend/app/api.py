@@ -54,9 +54,16 @@ class StartRequest(BaseModel):
     black_country: str
 
 
+def _verify_player(session, player_color: str, player_id: str):
+    expected = session.white_player_id if player_color == "white" else session.black_player_id
+    if player_id != expected:
+        raise HTTPException(status_code=403, detail="Not your action")
+
+
 class CartelBossRequest(BaseModel):
     player_color: str
     position: str
+    player_id: str
 
 
 @router.get("/health")
@@ -302,6 +309,7 @@ def set_cartel_boss(session_id: str, body: CartelBossRequest):
     session = session_manager.get_session(session_id)
     if not session or not session.engine:
         raise HTTPException(status_code=404, detail="Session not found")
+    _verify_player(session, body.player_color, body.player_id)
     try:
         color = Color.WHITE if body.player_color == "white" else Color.BLACK
         rules = session.engine.white_rules if color == Color.WHITE else session.engine.black_rules
@@ -326,6 +334,7 @@ def set_cartel_boss(session_id: str, body: CartelBossRequest):
 class CountryChoiceRequest(BaseModel):
     player_color: str
     country: str
+    player_id: str
 
 
 @router.post("/session/{session_id}/country")
@@ -333,6 +342,7 @@ def set_country_choice(session_id: str, body: CountryChoiceRequest):
     session = session_manager.get_session(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
+    _verify_player(session, body.player_color, body.player_id)
     try:
         Country[body.country]  # validate
     except KeyError:
@@ -350,10 +360,12 @@ def set_country_choice(session_id: str, body: CountryChoiceRequest):
 class ReadyRequest(BaseModel):
     player_color: str
     country: str  # specific country name or "RANDOM"
+    player_id: str
 
 
 class UnreadyRequest(BaseModel):
     player_color: str
+    player_id: str
 
 
 def _resolve_countries(white_choice: str, black_choice: str):
@@ -379,6 +391,7 @@ def set_ready(session_id: str, body: ReadyRequest):
         raise HTTPException(status_code=404, detail="Session not found")
     if not session.white_player_id or not session.black_player_id:
         raise HTTPException(status_code=400, detail="Both players must be connected first")
+    _verify_player(session, body.player_color, body.player_id)
 
     # Validate and store this player's country choice atomically with ready
     if body.country != "RANDOM":
@@ -430,6 +443,7 @@ def set_unready(session_id: str, body: UnreadyRequest):
     session = session_manager.get_session(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
+    _verify_player(session, body.player_color, body.player_id)
     if body.player_color == "white":
         session.white_ready = False
     else:
@@ -442,6 +456,7 @@ def set_unready(session_id: str, body: UnreadyRequest):
 
 class RematchRequest(BaseModel):
     player_color: str
+    player_id: str
 
 
 @router.post("/session/{session_id}/rematch")
@@ -451,6 +466,7 @@ def rematch(session_id: str, body: RematchRequest):
         raise HTTPException(status_code=404, detail="Session not found")
     if not session.engine or not session.engine.game_over:
         raise HTTPException(status_code=400, detail="Game is not finished")
+    _verify_player(session, body.player_color, body.player_id)
 
     player_color = body.player_color
     existing_id = getattr(session, 'rematch_session_id', None)
@@ -493,11 +509,17 @@ def rematch(session_id: str, body: RematchRequest):
     return {"rematch_session_id": new_session.session_id, "rematch_requested_by": None}
 
 
+class DeclineRematchRequest(BaseModel):
+    player_color: str
+    player_id: str
+
+
 @router.post("/session/{session_id}/rematch/decline")
-def decline_rematch(session_id: str):
+def decline_rematch(session_id: str, body: DeclineRematchRequest):
     session = session_manager.get_session(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
+    _verify_player(session, body.player_color, body.player_id)
     session.rematch_declined = True
     session.rematch_requested_by = None
     session.touch()
@@ -508,6 +530,7 @@ def decline_rematch(session_id: str):
 
 class ResignRequest(BaseModel):
     player_color: str
+    player_id: str
 
 
 @router.post("/session/{session_id}/resign")
@@ -517,6 +540,7 @@ def resign(session_id: str, body: ResignRequest):
         raise HTTPException(status_code=404, detail="Session not found")
     if session.engine.game_over:
         raise HTTPException(status_code=400, detail="Game is already over")
+    _verify_player(session, body.player_color, body.player_id)
     color = Color.WHITE if body.player_color == "white" else Color.BLACK
     opponent = Color.BLACK if color == Color.WHITE else Color.WHITE
     session.engine.game_over = True
@@ -532,6 +556,7 @@ def resign(session_id: str, body: ResignRequest):
 class DrawRequest(BaseModel):
     player_color: str
     action: str  # "offer", "accept", "decline"
+    player_id: str
 
 
 @limiter.limit("10/minute")
@@ -542,6 +567,7 @@ def draw_action(request: Request, session_id: str, body: DrawRequest):
         raise HTTPException(status_code=404, detail="Session not found")
     if session.engine.game_over:
         raise HTTPException(status_code=400, detail="Game is already over")
+    _verify_player(session, body.player_color, body.player_id)
     if body.action == "offer":
         session.draw_offered_by = body.player_color
         session.touch()

@@ -351,7 +351,7 @@ const App: React.FC = () => {
   const handleRematch = async () => {
     if (!session || !playerColor) return;
     try {
-      const result = await gameAPI.requestRematch(session.session_id, playerColor);
+      const result = await gameAPI.requestRematch(session.session_id, playerColor, effectivePlayerId);
       if (result.rematch_session_id) {
         await handleJoinSession(result.rematch_session_id);
       }
@@ -363,14 +363,14 @@ const App: React.FC = () => {
 
   const handleDeclineRematch = async () => {
     if (!session) return;
-    try { await gameAPI.declineRematch(session.session_id); }
+    try { await gameAPI.declineRematch(session.session_id, playerColor!, effectivePlayerId); }
     catch (err) { console.error(err); }
   };
 
   const handleReady = async (country: string) => {
     if (!session || !playerColor) return;
     try {
-      const updated = await gameAPI.setReady(session.session_id, playerColor, country);
+      const updated = await gameAPI.setReady(session.session_id, playerColor, country, effectivePlayerId);
       setSession(updated);
     } catch (err: any) {
       const detail = err?.response?.data?.detail;
@@ -380,7 +380,7 @@ const App: React.FC = () => {
 
   const handleUnready = async () => {
     if (!session || !playerColor) return;
-    try { await gameAPI.setUnready(session.session_id, playerColor); }
+    try { await gameAPI.setUnready(session.session_id, playerColor, effectivePlayerId); }
     catch (err) { console.error(err); }
   };
 

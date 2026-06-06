@@ -219,7 +219,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   const handleCartelBossSelect = async (pos: string) => {
     if (!playerColor) return;
     try {
-      const updated = await gameAPI.setCartelBoss(session.session_id, playerColor, pos);
+      const updated = await gameAPI.setCartelBoss(session.session_id, playerColor, pos, playerId);
       setGameState(updated);
     } catch {
       setError('Failed to set cartel boss');
@@ -383,7 +383,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     setResignConfirming(false);
     if (!playerColor) return;
     try {
-      const newGameState = await gameAPI.resign(session.session_id, playerColor);
+      const newGameState = await gameAPI.resign(session.session_id, playerColor, playerId);
       setGameState(newGameState);
       setGameEnded(true);
     } catch (err) {
@@ -395,7 +395,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   const handleDrawAction = async (action: 'offer' | 'accept' | 'decline') => {
     if (!playerColor) return;
     try {
-      const updated = await gameAPI.drawAction(session.session_id, playerColor, action);
+      const updated = await gameAPI.drawAction(session.session_id, playerColor, action, playerId);
       onSessionUpdate(updated);
       if (action === 'accept') {
         setGameState(updated.game_state);
