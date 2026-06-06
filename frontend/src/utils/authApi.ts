@@ -50,6 +50,11 @@ export const authApi = {
     return res.data.games;
   },
 
+  async getSseTicket(token: string): Promise<string> {
+    const res = await api.post('/friends/sse-ticket', {}, { headers: { Authorization: `Bearer ${token}` } });
+    return res.data.ticket;
+  },
+
   async logout(): Promise<void> {
     await supabase.auth.signOut();
   },

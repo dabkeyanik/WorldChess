@@ -124,10 +124,15 @@ const App: React.FC = () => {
   // Friends SSE stream
   useEffect(() => {
     if (!authToken) return;
-    const es = new EventSource(`/api/friends/stream?token=${encodeURIComponent(authToken)}`);
-    es.onmessage = e => setFriendsData(JSON.parse(e.data));
-    es.onerror = () => { if (es.readyState === EventSource.CLOSED) es.close(); };
-    return () => es.close();
+    let es: EventSource | null = null;
+    let cancelled = false;
+    authApi.getSseTicket(authToken).then(ticket => {
+      if (cancelled) return;
+      es = new EventSource(`/api/friends/stream?ticket=${ticket}`);
+      es.onmessage = e => setFriendsData(JSON.parse(e.data));
+      es.onerror = () => { if (es?.readyState === EventSource.CLOSED) es.close(); };
+    }).catch(() => {});
+    return () => { cancelled = true; es?.close(); };
   }, [authToken]);
 
   // Session rejoin — runs after auth is initialized so effectivePlayerId is correct

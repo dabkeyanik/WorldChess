@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+import time
+import uuid
 
 from fastapi import APIRouter, HTTPException, Depends, Request
 from fastapi.responses import StreamingResponse
@@ -11,7 +13,7 @@ from slowapi.util import get_remote_address
 
 from .auth import require_user, decode_token
 from .models.users import User
-from .state import friend_events, user_db
+from .state import friend_events, user_db, sse_tickets
 
 router = APIRouter(prefix='/friends', tags=['friends'])
 limiter = Limiter(key_func=get_remote_address)
@@ -32,12 +34,19 @@ def _snapshot(user: User) -> dict:
     }
 
 
+@router.post('/sse-ticket')
+async def get_sse_ticket(user: User = Depends(require_user)):
+    ticket = str(uuid.uuid4())
+    sse_tickets[ticket] = {'uid': user.id, 'expires': time.time() + 30}
+    return {'ticket': ticket}
+
+
 @router.get('/stream')
-async def friends_stream(request: Request, token: str = ''):
-    payload = decode_token(token) if token else None
-    if not payload:
-        raise HTTPException(401, 'Invalid token')
-    user = user_db.get_user_by_id(payload['sub'])
+async def friends_stream(request: Request, ticket: str = ''):
+    entry = sse_tickets.pop(ticket, None)
+    if not entry or time.time() > entry['expires']:
+        raise HTTPException(401, 'Invalid or expired ticket')
+    user = user_db.get_user_by_id(entry['uid'])
     if not user:
         raise HTTPException(401, 'User not found')
     uid = user.id

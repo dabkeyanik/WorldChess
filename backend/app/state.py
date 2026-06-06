@@ -21,6 +21,9 @@ if not _database_url:
 user_db = UserDatabase(dsn=_database_url)
 friend_events: dict[str, asyncio.Event] = {}
 
+# Short-lived SSE tickets: ticket_uuid -> {uid, expires}
+sse_tickets: dict[str, dict] = {}
+
 # Matchmaking queues — player_id -> entry dict
 # entry: { joined_at, matched, session_id, player_color, username }
 ranked_queue: dict[str, dict] = {}
