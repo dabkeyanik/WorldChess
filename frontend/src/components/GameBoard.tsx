@@ -175,7 +175,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     const country = piece.color === 'white' ? gameState.white_country : gameState.black_country;
     if (country === 'USA'          && piece.type === 'rook')   return 'px-tank';
     if (country === 'FRANCE'       && piece.type === 'king')   return 'px-napoleon';
-    if (country === 'RUSSIA'       && piece.type === 'king')   return 'px-tsar';
+    if (country === 'RUSSIA'       && piece.type === 'king')   return 'px-russia-king';
     if (country === 'VATICAN_CITY' && piece.type === 'king')   return 'px-pope';
     if (country === 'UK'           && piece.type === 'king')   return 'px-uk-king';
     if (country === 'GERMANY'      && piece.type === 'knight') return 'px-explosion';
