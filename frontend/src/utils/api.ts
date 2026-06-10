@@ -147,8 +147,8 @@ class GameAPI {
     await this.api.delete(`/queue/${queueType}`, { params: { player_id: playerId } });
   }
 
-  async submitBan(sessionId: string, playerColor: string, country: string): Promise<void> {
-    await this.api.post(`/session/${sessionId}/ban`, { player_color: playerColor, country });
+  async submitBan(sessionId: string, playerColor: string, country: string, playerId: string): Promise<void> {
+    await this.api.post(`/session/${sessionId}/ban`, { player_color: playerColor, country, player_id: playerId });
   }
 
   async getLeaderboard(): Promise<{ rank: number; id: string; username: string; rating: number; rd: number }[]> {

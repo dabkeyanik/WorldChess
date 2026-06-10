@@ -331,11 +331,10 @@ async def pick_move(
     if winning:
         return winning
 
-    phase, adjusted_depth = _phase_depth(engine, depth)
-    print(f"[bot] phase={phase} depth={adjusted_depth} (requested={depth})")
+    _, adjusted_depth = _phase_depth(engine, depth)
 
     # Layer 2 — iterative-deepening minimax (runs in thread, won't block event loop)
-    loop = asyncio.get_event_loop()
+    loop = asyncio.get_running_loop()
     best_move: Optional[Move] = await loop.run_in_executor(
         _executor, _run_search, engine, bot_color, adjusted_depth
     )

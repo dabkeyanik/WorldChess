@@ -202,7 +202,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
         (country === 'JEFF'         && piece.type === 'queen')  ||
         (country === 'JAPAN'        && piece.type === 'bishop')) return '💥';
 
-    if (country === 'COLOMBIA' && piece.type === 'pawn' && piece.position === bossPos && piece.color === playerColor) return '👑';
+    if (country === 'COLOMBIA' && piece.position === bossPos && piece.color === playerColor) return '👑';
 
     if (country === 'USA' && piece.type === 'rook') return '🛡';
 
@@ -256,24 +256,11 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
             (movingPiece.color === 'black' && square.endsWith(australiaBlack ? '8' : '1')));
 
         if (isPromotion) {
-          // If boss is dead, pawns reach the back rank but don't promote — just send the move normally
-          if (isColombiaPlayer && myCartelBossDead) {
-            try {
-              const newGameState = await gameAPI.makeMove(session.session_id, selectedSquare, square, undefined, playerId);
-              setGameState(newGameState);
-              setSelectedSquare(null);
-              setLegalMoves([]);
-              setError('');
-              if (newGameState.game_over) setGameEnded(true);
-            } catch (err) {
-              setError('Failed to make move');
-              console.error(err);
-            }
-            return;
-          }
-          // Cartel boss always auto-promotes to queen
-          const isCartelBossMove = isColombiaPlayer && myCartelBoss === selectedSquare;
-          if (isCartelBossMove) {
+          // Boss reaching its specific target square auto-converts to queen (no dialog needed)
+          const isBossReachingTarget = isColombiaPlayer &&
+            myCartelBoss === selectedSquare &&
+            square === myCartelBossTarget;
+          if (isBossReachingTarget) {
             try {
               const newGameState = await gameAPI.makeMove(session.session_id, selectedSquare, square, 'queen', playerId);
               setGameState(newGameState);
@@ -287,6 +274,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
             }
             return;
           }
+          // All other promotions (including Colombia pawns, dead boss, boss reaching non-target rank)
           setPromotionPending({ from: selectedSquare, to: square });
           setSelectedSquare(null);
           setLegalMoves([]);

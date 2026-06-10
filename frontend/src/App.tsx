@@ -560,6 +560,7 @@ const App: React.FC = () => {
           <BanPhase
             session={session!}
             playerColor={playerColor!}
+            playerId={effectivePlayerId}
           />
         ) : (
           <LobbyScreen
