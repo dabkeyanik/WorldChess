@@ -394,7 +394,16 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       type="text"
                       placeholder="Paste session ID or link"
                       value={sessionIdInput}
-                      onChange={e => setSessionIdInput(e.target.value.trim())}
+                      onChange={e => {
+                        const raw = e.target.value.trim();
+                        try {
+                          const url = new URL(raw);
+                          const fromParam = url.searchParams.get('session');
+                          setSessionIdInput(fromParam ?? raw);
+                        } catch {
+                          setSessionIdInput(raw);
+                        }
+                      }}
                       onKeyDown={e => e.key === 'Enter' && sessionIdInput && onJoinSession(sessionIdInput)}
                     />
                     <button

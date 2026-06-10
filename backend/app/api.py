@@ -14,14 +14,9 @@ from slowapi import Limiter
 from slowapi.util import get_remote_address
 from .models.types import Country, Color, Position, Move, PieceType
 from .models.session import GameSession
-from .models.users import UserDatabase
-from .state import session_manager, session_events
-from . import bot as _bot
 
-try:
-    _user_db = UserDatabase()
-except Exception:
-    _user_db = None
+from .state import session_manager, session_events, user_db as _user_db
+from . import bot as _bot
 
 
 def _resolve_username(player_id: str) -> str:
@@ -30,13 +25,12 @@ def _resolve_username(player_id: str) -> str:
         return "Bot"
     if player_id.startswith("player_"):
         return "Guest " + player_id[7:12].upper()
-    if _user_db:
-        try:
-            user = _user_db.get_user_by_id(player_id)
-            if user:
-                return user.username
-        except Exception:
-            pass
+    try:
+        user = _user_db.get_user_by_id(player_id)
+        if user:
+            return user.username
+    except Exception:
+        pass
     return "Guest " + player_id[:5].upper()
 
 router = APIRouter()
@@ -199,6 +193,7 @@ def join_session(request: Request, session_id: str, body: JoinRequest):
     # Session is full — join as spectator
     session.add_spectator(body.player_id)
     session.touch()
+    session_manager.save()
     return {"session_id": session_id, "player_color": "spectator"}
 
 
@@ -856,6 +851,7 @@ _apply_elo = _apply_glicko2
 class BanRequest(BaseModel):
     player_color: str
     country: str
+    player_id: str
 
 
 @router.post("/session/{session_id}/ban")
@@ -867,6 +863,7 @@ def submit_ban(session_id: str, body: BanRequest):
         raise HTTPException(400, "This session does not use bans")
     if session.status != 'waiting':
         raise HTTPException(400, "Game already started")
+    _verify_player(session, body.player_color, body.player_id)
     try:
         Country[body.country]
     except KeyError:

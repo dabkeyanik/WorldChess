@@ -7,9 +7,10 @@ import './BanPhase.css';
 interface BanPhaseProps {
   session: GameSession;
   playerColor: 'white' | 'black';
+  playerId: string;
 }
 
-const BanPhase: React.FC<BanPhaseProps> = ({ session, playerColor }) => {
+const BanPhase: React.FC<BanPhaseProps> = ({ session, playerColor, playerId }) => {
   const [countries, setCountries] = useState<string[]>([]);
   const [selected, setSelected] = useState('');
 
@@ -29,7 +30,7 @@ const BanPhase: React.FC<BanPhaseProps> = ({ session, playerColor }) => {
     setLoading(true);
     setError('');
     try {
-      await gameAPI.submitBan(session.session_id, playerColor, selected);
+      await gameAPI.submitBan(session.session_id, playerColor, selected, playerId);
       setSubmitted(true);
     } catch (err: any) {
       setError(err?.response?.data?.detail ?? 'Failed to submit ban');
