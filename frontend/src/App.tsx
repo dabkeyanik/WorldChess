@@ -478,6 +478,20 @@ const App: React.FC = () => {
     setRejoinSession(null);
   };
 
+  // Auto-dismiss notification banner after 4s
+  useEffect(() => {
+    if (!notification) return;
+    const t = setTimeout(() => setNotification(''), 4000);
+    return () => clearTimeout(t);
+  }, [notification]);
+
+  // Auto-dismiss lobby error after 6s
+  useEffect(() => {
+    if (!error) return;
+    const t = setTimeout(() => setError(''), 6000);
+    return () => clearTimeout(t);
+  }, [error]);
+
   // ── Derived ─────────────────────────────────────────────────────────────────
 
   const friendsBadge = friendsData.incoming_requests.length + friendsData.invites.length;

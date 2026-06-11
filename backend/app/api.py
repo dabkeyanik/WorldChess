@@ -481,6 +481,7 @@ def rematch(session_id: str, body: RematchRequest):
         session.rematch_session_id = new_session.session_id
         session.touch()
         session_manager.save()
+        notify_session(session_id)
         return {"rematch_session_id": new_session.session_id, "rematch_requested_by": None}
 
     requested_by = getattr(session, 'rematch_requested_by', None)
@@ -692,8 +693,7 @@ def get_lobby():
 
 @router.get("/leaderboard")
 def get_leaderboard():
-    from .state import user_db as _udb
-    return {"leaderboard": _udb.get_leaderboard(50)}
+    return {"leaderboard": _user_db.get_leaderboard(50)}
 
 
 # ── Glicko-2 ──────────────────────────────────────────────────────────────────

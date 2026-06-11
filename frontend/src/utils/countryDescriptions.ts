@@ -136,6 +136,7 @@ export const COUNTRY_DESCRIPTIONS: Record<string, CountryDescription> = {
       'You then pick any piece (except your queen and king) as the secret Cartel Boss',
       'If the Boss reaches the target square it immediately becomes a queen',
       'Both the target square and the Boss\'s identity are hidden from your opponent',
+      'If the Boss is captured before reaching the target, the cartel mechanic is permanently disabled for the rest of the game',
     ],
   },
 };
