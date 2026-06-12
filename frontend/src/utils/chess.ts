@@ -26,7 +26,7 @@ export function coordinatesToNotation(file: number, rank: number): string {
   return `${indexToFile(file)}${indexToRank(rank)}`;
 }
 
-export type PieceTheme = 'pixel' | 'retro' | 'classic' | '3d';
+export type PieceTheme = 'pixel' | 'retro' | 'classic' | '3d' | 'images';
 
 const SYMBOLS: Record<PieceTheme, Record<string, Record<string, string>>> = {
   pixel: {
@@ -45,8 +45,18 @@ const SYMBOLS: Record<PieceTheme, Record<string, Record<string, string>>> = {
     white: { pawn: '♙', rook: '♖', knight: '♘', bishop: '♗', queen: '♕', king: '♔' },
     black: { pawn: '♟', rook: '♜', knight: '♞', bishop: '♝', queen: '♛', king: '♚' },
   },
+  images: {
+    white: { pawn: '♙', rook: '♖', knight: '♘', bishop: '♗', queen: '♕', king: '♔' },
+    black: { pawn: '♟', rook: '♜', knight: '♞', bishop: '♝', queen: '♛', king: '♚' },
+  },
 };
 
 export function getPieceSymbol(type: string, color: string, theme: PieceTheme = 'pixel'): string {
   return SYMBOLS[theme]?.[color]?.[type] ?? SYMBOLS.pixel[color]?.[type] ?? '?';
+}
+
+// 'images' theme: pieces are rendered from PNGs in public/pieces/, named
+// e.g. white-king.png, black-pawn.png. Drop your own files there to use them.
+export function getPieceImageSrc(type: string, color: string): string {
+  return `/pieces/${color}-${type}.png`;
 }
