@@ -184,6 +184,20 @@
 
 .piece { cursor: grab; line-height: 1; }
 
+.piece-img {
+  width: 80%;
+  height: 80%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.cap-piece-img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  vertical-align: middle;
+}
+
 .piece-white {
   color: #e8eaff;
   filter:

@@ -16,7 +16,7 @@ function _g2project(r: number, rd: number, rOpp: number, rdOpp: number, score: n
 }
 import { GameSession, GameState, GamePiece, HistoryEntry } from '../types/game';
 import { gameAPI } from '../utils/api';
-import { notationToCoordinates, coordinatesToNotation, getPieceSymbol, PieceTheme } from '../utils/chess';
+import { notationToCoordinates, coordinatesToNotation, getPieceSymbol, getPieceImageSrc, PieceTheme } from '../utils/chess';
 import { COUNTRY_DESCRIPTIONS } from '../utils/countryDescriptions';
 import './GameBoard.css';
 
@@ -27,13 +27,14 @@ interface GameBoardProps {
   isSpectator: boolean;
   botColor: 'white' | 'black' | null;
   pieceTheme: PieceTheme;
+  customPieceImages?: Record<string, string>;
   onRematch: () => void;
   onDeclineRematch: () => void;
   onSessionUpdate: (updated: GameSession) => void;
   onGoHome: () => void;
 }
 
-const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, isSpectator, botColor, pieceTheme, onRematch, onDeclineRematch, onSessionUpdate, onGoHome }) => {
+const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, isSpectator, botColor, pieceTheme, customPieceImages, onRematch, onDeclineRematch, onSessionUpdate, onGoHome }) => {
   const [gameState, setGameState] = useState<GameState | null>(session.game_state);
   const [selectedSquare, setSelectedSquare] = useState<string | null>(null);
   const [legalMoves, setLegalMoves] = useState<string[]>([]);
@@ -214,6 +215,31 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     }
 
     return null;
+  };
+
+  const renderPieceContent = (type: string, color: string, extraClass?: string) => {
+    if (pieceTheme === 'images') {
+      const src = customPieceImages?.[`${color}-${type}`] ?? getPieceImageSrc(type, color);
+      return (
+        <>
+          <img
+            src={src}
+            alt={`${color} ${type}`}
+            className={`piece-img${extraClass ? ` ${extraClass}` : ''}`}
+            draggable={false}
+            onError={(e) => {
+              e.currentTarget.style.display = 'none';
+              const fallback = e.currentTarget.nextElementSibling as HTMLElement | null;
+              if (fallback) fallback.style.display = '';
+            }}
+          />
+          <span className="piece-img-fallback" style={{ display: 'none' }}>
+            {getPieceSymbol(type, color, 'pixel')}
+          </span>
+        </>
+      );
+    }
+    return getPieceSymbol(type, color, pieceTheme);
   };
 
   const handleCartelBossSelect = async (pos: string) => {
@@ -480,7 +506,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
               className={`piece piece-${piece.color} ${getPieceSpecialClass(piece)}`}
               data-piece={`${piece.color}-${piece.type}`}
             >
-              {getPieceSymbol(piece.type, piece.color, pieceTheme)}
+              {renderPieceContent(piece.type, piece.color)}
             </span>
           )}
           {overlay && <span className="piece-badge">{overlay}</span>}
@@ -802,7 +828,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
         <div className="captured-bar">
           <div className="cap-pieces">
             {topBar.map((p, i) => (
-              <span key={i} className={`cap-piece piece-${p.color}`}>{getPieceSymbol(p.type, p.color, pieceTheme)}</span>
+              <span key={i} className={`cap-piece piece-${p.color}`}>{renderPieceContent(p.type, p.color, 'cap-piece-img')}</span>
             ))}
           </div>
           <div className={`clock${topActive ? ' clock-active' : ''}${topClock < 60 && botColor !== (isFlipped ? 'white' : 'black') ? ' clock-low' : ''}`}>
@@ -813,7 +839,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
         <div className="captured-bar">
           <div className="cap-pieces">
             {bottomBar.map((p, i) => (
-              <span key={i} className={`cap-piece piece-${p.color}`}>{getPieceSymbol(p.type, p.color, pieceTheme)}</span>
+              <span key={i} className={`cap-piece piece-${p.color}`}>{renderPieceContent(p.type, p.color, 'cap-piece-img')}</span>
             ))}
           </div>
           <div className={`clock${bottomActive ? ' clock-active' : ''}${bottomClock < 60 && botColor !== (isFlipped ? 'black' : 'white') ? ' clock-low' : ''}`}>

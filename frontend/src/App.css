@@ -135,6 +135,42 @@ body {
   margin: 10px 0 2px;
 }
 
+.piece-upload-bar {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 2px;
+  font-family: 'VT323', monospace;
+}
+
+.piece-upload-btn,
+.piece-upload-clear {
+  background: #12142a;
+  border: 2px solid #3a4080;
+  color: #e8eaff;
+  font-family: 'VT323', monospace;
+  font-size: 13px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  padding: 6px 10px;
+  cursor: pointer;
+  box-shadow: 2px 2px 0 #0a0c18;
+}
+
+.piece-upload-btn:hover,
+.piece-upload-clear:hover {
+  border-color: #5b6fff;
+  transform: translate(-1px,-1px);
+  box-shadow: 3px 3px 0 #0a0c18;
+}
+
+.piece-upload-count {
+  color: #6870b0;
+  font-size: 13px;
+  letter-spacing: 1px;
+}
+
 .piece-theme-btn {
   display: flex;
   flex-direction: column;
@@ -200,6 +236,12 @@ body {
     drop-shadow(0 -2px 0 #382800)
     drop-shadow(2px 0 0 #382800)
     drop-shadow(-2px 0 0 #382800);
+}
+
+.ptb-icon {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
 }
 
 .ptb-label {

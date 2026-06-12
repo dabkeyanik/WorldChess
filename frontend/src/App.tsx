@@ -1,6 +1,6 @@
 /**Main App component */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import './App.css';
 import { GameSession } from './types/game';
 import { User, FriendsData } from './types/user';
@@ -8,7 +8,8 @@ import { gameAPI } from './utils/api';
 import { authApi } from './utils/authApi';
 import { friendsApi } from './utils/friendsApi';
 import { supabase } from './utils/supabase';
-import { getPieceSymbol, PieceTheme } from './utils/chess';
+import { getPieceSymbol, getPieceImageSrc, PieceTheme } from './utils/chess';
+import { matchPieceFilename, saveCustomPieceImages, loadCustomPieceImages, clearCustomPieceImages } from './utils/pieceImageStore';
 import GameBoard from './components/GameBoard';
 import LobbyScreen from './components/LobbyScreen';
 import BanPhase from './components/BanPhase';
@@ -58,6 +59,8 @@ const App: React.FC = () => {
   const [pieceTheme, setPieceTheme] = useState<PieceTheme>(
     () => (localStorage.getItem('wc_piece_theme') as PieceTheme) || 'pixel'
   );
+  const [customPieceImages, setCustomPieceImages] = useState<Record<string, string>>({});
+  const pieceFolderInputRef = useRef<HTMLInputElement>(null);
 
   // Effective player ID: registered account ID when logged in, guest ID otherwise
   const effectivePlayerId = authUser ? authUser.id : guestId;
@@ -65,6 +68,48 @@ const App: React.FC = () => {
   const handlePieceTheme = (t: PieceTheme) => {
     setPieceTheme(t);
     localStorage.setItem('wc_piece_theme', t);
+  };
+
+  // Load any previously-uploaded custom piece images from IndexedDB
+  useEffect(() => {
+    loadCustomPieceImages().then(blobs => {
+      const urls: Record<string, string> = {};
+      for (const [key, blob] of Object.entries(blobs)) {
+        urls[key] = URL.createObjectURL(blob);
+      }
+      setCustomPieceImages(urls);
+    });
+  }, []);
+
+  const handlePieceFolderUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const fileList = e.target.files;
+    if (!fileList || fileList.length === 0) return;
+
+    const matched: Record<string, Blob> = {};
+    const urls: Record<string, string> = { ...customPieceImages };
+    for (const file of Array.from(fileList)) {
+      const key = matchPieceFilename(file.name);
+      if (key) {
+        matched[key] = file;
+        urls[key] = URL.createObjectURL(file);
+      }
+    }
+
+    if (Object.keys(matched).length === 0) {
+      setNotification('No matching piece images found. Name files like white-king.png, black-pawn.png, etc.');
+      e.target.value = '';
+      return;
+    }
+
+    await saveCustomPieceImages(matched);
+    setCustomPieceImages(urls);
+    setNotification(`Loaded ${Object.keys(matched).length} of 12 piece image(s).`);
+    e.target.value = '';
+  };
+
+  const handleClearPieceImages = async () => {
+    await clearCustomPieceImages();
+    setCustomPieceImages({});
   };
 
   // Body background per theme
@@ -80,6 +125,9 @@ const App: React.FC = () => {
       '3d':    ['#0e0903',
                 'repeating-linear-gradient(100deg,rgba(180,120,20,0.04) 0px,rgba(180,120,20,0.04) 1px,transparent 1px,transparent 14px)',
                 'auto'],
+      images:  ['#0d0f1a',
+                'linear-gradient(rgba(58,64,128,0.07) 1px,transparent 1px),linear-gradient(90deg,rgba(58,64,128,0.07) 1px,transparent 1px)',
+                '16px 16px'],
     };
     const [color, image, size] = bg[pieceTheme] ?? bg.pixel;
     document.body.style.backgroundColor = color;
@@ -545,18 +593,46 @@ const App: React.FC = () => {
           </div>
         </div>
         <div className="piece-theme-bar">
-          {(['pixel', 'retro', 'classic', '3d'] as PieceTheme[]).map(t => (
+          {(['pixel', 'retro', 'classic', '3d', 'images'] as PieceTheme[]).map(t => (
             <button
               key={t}
               className={`piece-theme-btn${pieceTheme === t ? ' active' : ''} ptb-${t}`}
               onClick={() => handlePieceTheme(t)}
               title={t.charAt(0).toUpperCase() + t.slice(1)}
             >
-              <span>{getPieceSymbol('king', 'white', t)}</span>
+              {t === 'images' ? (
+                <img src={customPieceImages['white-king'] ?? getPieceImageSrc('king', 'white')} alt="" className="ptb-icon" />
+              ) : (
+                <span>{getPieceSymbol('king', 'white', t)}</span>
+              )}
               <span className="ptb-label">{t}</span>
             </button>
           ))}
         </div>
+        {pieceTheme === 'images' && (
+          <div className="piece-upload-bar">
+            <input
+              ref={pieceFolderInputRef}
+              type="file"
+              multiple
+              accept="image/*"
+              style={{ display: 'none' }}
+              onChange={handlePieceFolderUpload}
+              {...{ webkitdirectory: 'true', directory: 'true' }}
+            />
+            <button className="piece-upload-btn" onClick={() => pieceFolderInputRef.current?.click()}>
+              Upload Piece Folder
+            </button>
+            {Object.keys(customPieceImages).length > 0 && (
+              <>
+                <span className="piece-upload-count">{Object.keys(customPieceImages).length}/12 loaded</span>
+                <button className="piece-upload-clear" onClick={handleClearPieceImages}>
+                  Clear
+                </button>
+              </>
+            )}
+          </div>
+        )}
       </header>
 
       {notification && <div className="notification-message">{notification}</div>}
@@ -609,6 +685,7 @@ const App: React.FC = () => {
           isSpectator={isSpectator}
           botColor={(session.bot_color as 'white' | 'black' | null) ?? null}
           pieceTheme={pieceTheme}
+          customPieceImages={customPieceImages}
           onRematch={handleRematch}
           onDeclineRematch={handleDeclineRematch}
           onSessionUpdate={setSession}
