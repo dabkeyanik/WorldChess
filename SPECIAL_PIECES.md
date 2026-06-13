@@ -44,7 +44,6 @@
 |-------|----------|-------------------|
 | **Pawn** | — | Can **retreat** any number of squares along its file (cannot capture backward) |
 | **Queen** | — | **Nesting doll** — when captured it respawns near the back rank as a rook; capture that rook → respawns as a bishop → knight → pawn |
-| *(Gulag)* | — | When any regular piece is captured it enters the **Gulag** (off-board). Capture an opponent piece of the same type to revive it at or near its original square |
 
 ---
 

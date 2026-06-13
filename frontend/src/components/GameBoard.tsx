@@ -123,9 +123,6 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     (playerColor === 'white' && gameState?.white_country === 'RUSSIA') ||
     (playerColor === 'black' && gameState?.black_country === 'RUSSIA');
 
-  const myGulag     = playerColor === 'white' ? gameState?.white_gulag      : gameState?.black_gulag;
-  const myGulagType = playerColor === 'white' ? gameState?.white_gulag_type : gameState?.black_gulag_type;
-
   const isColombiaPlayer =
     (playerColor === 'white' && gameState?.white_country === 'COLOMBIA') ||
     (playerColor === 'black' && gameState?.black_country === 'COLOMBIA');
@@ -478,8 +475,6 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       const isSelected = viewingIndex === null && selectedSquare === notation;
       const isLegal = viewingIndex === null && legalMoves.includes(notation);
       const isLight = (file + rank) % 2 === 0;
-      // Gulag piece is off-board — no square on the board should be highlighted as frozen
-      const isGulag = false;
       // Target square — only visible to the owning Colombia player
       const isTarget = isColombiaPlayer && notation === myCartelBossTarget;
       const isPoisoned = piece !== undefined && (gameState.poisoned_squares ?? []).includes(notation);
@@ -496,7 +491,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
           key={notation}
           className={`square ${isLight ? 'light' : 'dark'} ${isSelected ? 'selected' : ''} ${
             isLegal ? 'legal-move' : ''
-          } ${isGulag ? 'gulag-piece' : ''} ${isPoisoned ? 'poisoned-piece' : ''} ${isCartelBoss ? 'cartel-boss' : ''} ${isTarget ? 'target-square' : ''}`}
+          } ${isPoisoned ? 'poisoned-piece' : ''} ${isCartelBoss ? 'cartel-boss' : ''} ${isTarget ? 'target-square' : ''}`}
           onClick={() => handleSquareClick(notation)}
         >
           {showRank && <span className="coord-rank">{rank + 1}</span>}
@@ -758,11 +753,6 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
               )}
               <button className="btn-resign" onClick={handleResign}>🏳 Resign</button>
             </div>
-          )}
-          {isRussiaPlayer && (
-            <p style={{ marginTop: '8px' }}>
-              Gulag: <strong>{myGulagType ? `${myGulagType} → ${myGulag}` : 'empty'}</strong>
-            </p>
           )}
           {isColombiaPlayer && myCartelBossTarget && (
             <p style={{ marginTop: '8px' }}>

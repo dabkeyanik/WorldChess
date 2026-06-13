@@ -94,7 +94,7 @@ Required environment variables on Render:
 | UK | No queen; pawns attack directly in front |
 | France | Pawns can en passant from anywhere; queen is removed at move 15 |
 | Germany | Sacrifice opposite-color bishop; knights explode on capture (1-tile radius) |
-| Russia | Pawns can retreat; gulag mechanic — one piece guards, if captured it returns |
+| Russia | Pawns can retreat; nesting doll queen — respawns as rook → bishop → knight → pawn |
 | India | Knights need 2+ attackers to capture; can't move two turns in a row; bishops replaced by pawns |
 | Vatican City | Knights replaced by bishops; king (pope) moves 1–2 squares any direction; no pawns in front of bishops |
 | Saudi Arabia | Bishops explode on capture; rooks replaced by knights |
