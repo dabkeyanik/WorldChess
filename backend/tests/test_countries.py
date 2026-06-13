@@ -260,47 +260,6 @@ class TestRussia:
         pawn = eng.board.get_piece(pos("e2"))
         assert pawn is not None and pawn.color == Color.WHITE and pawn.type == PieceType.PAWN
 
-    def test_gulag_auto_fills_on_capture(self):
-        """When a Russian piece is captured it automatically enters the gulag."""
-        eng = engine(Country.RUSSIA, Country.UK)
-        # Place a black knight at b3 so it can jump to a1 (Russia's rook square)
-        clear(eng.board, "b3")
-        place(eng.board, PieceType.KNIGHT, Color.BLACK, "b3")
-
-        apply(eng, "a2", "a3")         # white filler
-        apply(eng, "b3", "a1")         # black captures white rook on a1
-
-        assert eng.white_rules.gulag_piece is not None, "Gulag should be set after capture"
-        assert eng.white_rules.gulag_piece.type == PieceType.ROOK
-        assert eng.white_rules.gulag_original_pos.to_notation() == "a1"
-
-    def test_gulag_release_on_matching_capture(self):
-        """Russia capturing an opponent piece matching the gulag type revives the gulag piece."""
-        eng = engine(Country.RUSSIA, Country.UK)
-
-        # Black captures white rook on a1 → rook enters gulag
-        clear(eng.board, "b3")
-        place(eng.board, PieceType.KNIGHT, Color.BLACK, "b3")
-        apply(eng, "a2", "a3")          # white filler
-        apply(eng, "b3", "a1")          # black captures white rook → gulag = rook at a1
-
-        # Place a black rook diagonally ahead of the a3 pawn so white can capture it
-        place(eng.board, PieceType.ROOK, Color.BLACK, "b4")
-        apply(eng, "a3", "b4")          # white pawn captures black rook (rook type == gulag type)
-
-        assert eng.white_rules.gulag_piece is None, "Gulag must clear after matching capture"
-        # a1 is occupied by the capturing black knight; the rook revives at the nearest empty square
-        revived = next(
-            (eng.board.get_piece(Position(f, r))
-             for r in range(8) for f in range(8)
-             if eng.board.get_piece(Position(f, r)) and
-             eng.board.get_piece(Position(f, r)).type == PieceType.ROOK and
-             eng.board.get_piece(Position(f, r)).color == Color.WHITE and
-             eng.board.get_piece(Position(f, r)).has_moved),
-            None,
-        )
-        assert revived is not None, "Revived rook must appear on the board near a1"
-
 
 # ── INDIA ────────────────────────────────────────────────────────────────────
 

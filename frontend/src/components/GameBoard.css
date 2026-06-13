@@ -139,11 +139,6 @@
 
 .square.legal-move { background-color: #7fc97f !important; }
 
-.square.gulag-piece {
-  outline: 3px solid #ff3366 !important;
-  outline-offset: -3px;
-}
-
 .square.cartel-boss { background-color: rgba(255,179,0,0.45) !important; }
 .square.cartel-boss .piece {
   filter: drop-shadow(0 0 7px #ffb300) drop-shadow(0 0 3px #ffde59);
@@ -767,7 +762,7 @@
 
 .boss-captured-text { font-size: 16px; font-weight: normal; line-height: 1.5; }
 
-/* ── Russia gulag picker ─────────────────────────────────────────────────── */
+/* ── Cartel boss / Colombia picker modal ─────────────────────────────────── */
 
 .gulag-picker-modal { max-width: 460px; padding: 28px 32px; }
 .gulag-picker-modal h2 {
@@ -779,30 +774,6 @@
   font-size: 13px; color: #6870b0; margin-bottom: 14px; line-height: 1.4;
 }
 
-.gulag-mini-board {
-  display: inline-block;
-  border: 3px solid #0d0f1a;
-  overflow: visible;
-  box-shadow: 4px 4px 0 #0a0c18;
-  position: relative;
-}
-
-.gulag-board-row { display: flex; align-items: center; }
-.gulag-sq {
-  width: 46px; height: 46px;
-  display: flex; align-items: center; justify-content: center; position: relative;
-}
-.gulag-sq.light { background-color: #f0d9b5; }
-.gulag-sq.dark  { background-color: #b58863; }
-.gulag-sq.selectable { cursor: pointer; }
-.gulag-sq.selectable:hover {
-  outline: 3px solid #ff3366; outline-offset: -3px; z-index: 1;
-}
-.gulag-sq.king-sq { opacity: 0.4; cursor: not-allowed; }
-.gulag-piece { font-size: 30px; line-height: 1; user-select: none; pointer-events: none; }
-.gulag-rank-label { font-family: 'VT323', monospace; font-size: 12px; color: #3a4080; width: 14px; text-align: center; flex-shrink: 0; }
-.gulag-file-labels { display: flex; margin-top: 2px; }
-.gulag-file-labels span { font-family: 'VT323', monospace; font-size: 12px; width: 46px; text-align: center; color: #3a4080; }
 .gulag-hint { font-family: 'VT323', monospace; font-size: 13px; color: #3a4080; margin-top: 10px; margin-bottom: 0; letter-spacing: 1px; }
 
 /* ── Cartel boss picker ──────────────────────────────────────────────────── */

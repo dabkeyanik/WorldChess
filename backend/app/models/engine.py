@@ -304,10 +304,6 @@ class GameEngine:
             "move_count": len(self.move_history),
             "game_over": self.game_over,
             "winner": self.winner.value if self.winner else None,
-            "white_gulag": None,
-            "black_gulag": None,
-            "white_gulag_type": None,
-            "black_gulag_type": None,
             "white_cartel_boss": None,
             "black_cartel_boss": None,
             "white_cartel_boss_dead": False,
@@ -320,15 +316,6 @@ class GameEngine:
             "white_time": round(white_time, 1),
             "black_time": round(black_time, 1),
         }
-
-        # Expose gulag info for Russia players
-        for rules, pos_key, type_key in (
-            (self.white_rules, "white_gulag", "white_gulag_type"),
-            (self.black_rules, "black_gulag", "black_gulag_type"),
-        ):
-            if hasattr(rules, "gulag_piece") and rules.gulag_piece:
-                state[pos_key] = rules.gulag_piece.position.to_notation()
-                state[type_key] = rules.gulag_piece.type.value
 
         # Expose cartel boss info for Colombia players
         for rules, boss_key, dead_key, sel_key, target_key in (

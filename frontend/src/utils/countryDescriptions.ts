@@ -48,7 +48,6 @@ export const COUNTRY_DESCRIPTIONS: Record<string, CountryDescription> = {
     emoji: '🇷🇺',
     rules: [
       'Pawns can move backward along their file any number of squares (cannot capture backward)',
-      'Gulag: when one of your pieces is captured, it enters the Gulag. Capture an opponent piece of the same type (e.g. rook for rook) to revive it at or near the square where it was lost',
       'Nesting doll queen: when your queen is captured it respawns near your back rank as a rook. Capture that rook and it respawns as a bishop, then a knight, then a pawn',
     ],
   },
