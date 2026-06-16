@@ -169,18 +169,38 @@ const App: React.FC = () => {
     return () => clearInterval(iv);
   }, [authToken]);
 
-  // Friends SSE stream
+  // Friends SSE stream — reconnects automatically with a new ticket on close
   useEffect(() => {
     if (!authToken) return;
     let es: EventSource | null = null;
     let cancelled = false;
-    authApi.getSseTicket(authToken).then(ticket => {
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let retries = 0;
+
+    const connect = (token: string) => {
       if (cancelled) return;
-      es = new EventSource(`/api/friends/stream?ticket=${ticket}`);
-      es.onmessage = e => setFriendsData(JSON.parse(e.data));
-      es.onerror = () => { if (es?.readyState === EventSource.CLOSED) es.close(); };
-    }).catch(() => {});
-    return () => { cancelled = true; es?.close(); };
+      authApi.getSseTicket(token).then(ticket => {
+        if (cancelled) return;
+        es = new EventSource(`/api/friends/stream?ticket=${ticket}`);
+        es.onmessage = e => { retries = 0; setFriendsData(JSON.parse(e.data)); };
+        es.onerror = () => {
+          if (cancelled) return;
+          if (es?.readyState === EventSource.CLOSED) {
+            es?.close();
+            retries += 1;
+            const delay = Math.min(1000 * Math.pow(2, retries), 30000);
+            retryTimer = setTimeout(() => connect(token), delay);
+          }
+        };
+      }).catch(() => {});
+    };
+
+    connect(authToken);
+    return () => {
+      cancelled = true;
+      es?.close();
+      if (retryTimer) clearTimeout(retryTimer);
+    };
   }, [authToken]);
 
   // Session rejoin — runs after auth is initialized so effectivePlayerId is correct
@@ -222,40 +242,62 @@ const App: React.FC = () => {
     authApi.me(authToken).then(setAuthUser).catch(() => {});
   }, [session?.white_elo_change, session?.black_elo_change]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Subscribe to server-sent session updates
+  // Subscribe to server-sent session updates — retries up to 5× before giving up
   useEffect(() => {
     if (!session?.session_id) return;
-    const es = new EventSource(
-      `/api/session/${session.session_id}/stream?player_id=${effectivePlayerId}`
-    );
-    es.onmessage = async (e) => {
-      const updated: GameSession = JSON.parse(e.data);
-      setSession(updated);
-      if (updated.rematch_session_id && !isSpectator) {
-        es.close();
-        await handleJoinSession(updated.rematch_session_id);
-      }
-    };
-    es.addEventListener('cancelled', () => {
-      es.close();
-      setSession(null);
-      setPlayerColor(null);
-      setIsSpectator(false);
-      setScreen('lobby');
-      localStorage.removeItem('worldchess_last_session');
-      window.history.replaceState(null, '', '/');
-      setOpponentLeftPopup(true);
-    });
-    es.onerror = () => {
-      if (es.readyState === EventSource.CLOSED) {
+    let es: EventSource | null = null;
+    let cancelled = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let retries = 0;
+    const sessionId = session.session_id;
+
+    const connect = () => {
+      if (cancelled) return;
+      es = new EventSource(`/api/session/${sessionId}/stream?player_id=${effectivePlayerId}`);
+      es.onmessage = async (e) => {
+        retries = 0;
+        const updated: GameSession = JSON.parse(e.data);
+        setSession(updated);
+        if (updated.rematch_session_id && !isSpectator) {
+          es?.close();
+          await handleJoinSession(updated.rematch_session_id);
+        }
+      };
+      es.addEventListener('cancelled', () => {
+        cancelled = true;
+        es?.close();
         setSession(null);
         setPlayerColor(null);
         setIsSpectator(false);
         setScreen('lobby');
-        setError('Session lost (server restarted). Please create a new game.');
-      }
+        localStorage.removeItem('worldchess_last_session');
+        window.history.replaceState(null, '', '/');
+        setOpponentLeftPopup(true);
+      });
+      es.onerror = () => {
+        if (cancelled) return;
+        if (es?.readyState === EventSource.CLOSED) {
+          es?.close();
+          retries += 1;
+          if (retries >= 5) {
+            setSession(null);
+            setPlayerColor(null);
+            setIsSpectator(false);
+            setScreen('lobby');
+            setError('Connection lost. Please create a new game.');
+          } else {
+            retryTimer = setTimeout(connect, 1500 * retries);
+          }
+        }
+      };
     };
-    return () => es.close();
+
+    connect();
+    return () => {
+      cancelled = true;
+      es?.close();
+      if (retryTimer) clearTimeout(retryTimer);
+    };
   }, [session?.session_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Heartbeat — keeps abandon timer alive; fires immediately then every 30s
@@ -659,6 +701,7 @@ const App: React.FC = () => {
             playerColor={playerColor}
             isSpectator={isSpectator}
             isLoggedIn={!!authUser}
+            authLoading={!authInitialized}
             searchingQueue={searchingQueue}
             onJoinQueue={handleJoinQueue}
             onLeaveQueue={handleLeaveQueue}

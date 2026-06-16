@@ -16,7 +16,7 @@ from .api import router, limiter, _auto_concede_loop
 from .api_auth import router as auth_router
 from .api_friends import router as friends_router
 from .api_queue import router as queue_router
-from .state import session_manager, session_events, user_db
+from .state import session_manager, user_db
 
 log = logging.getLogger(__name__)
 
@@ -35,11 +35,9 @@ async def _cleanup_loop() -> None:
     while True:
         await asyncio.sleep(CLEANUP_INTERVAL)
         try:
-            removed = session_manager.cleanup(
+            session_manager.cleanup(
                 waiting_ttl=WAITING_TTL, active_ttl=ACTIVE_TTL, finished_ttl=FINISHED_TTL
             )
-            for sid in removed:
-                session_events.pop(sid, None)
             user_db.cleanup_expired_invites()
         except Exception:
             log.exception("Error during session cleanup")

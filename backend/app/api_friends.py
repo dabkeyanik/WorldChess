@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import time
 import uuid
 
 from fastapi import APIRouter, HTTPException, Depends, Request
@@ -13,16 +12,18 @@ from slowapi.util import get_remote_address
 
 from .auth import require_user
 from .models.users import User
-from .state import friend_events, user_db, sse_tickets
+from .state import user_db, redis_sync, redis_async
 
 router = APIRouter(prefix='/friends', tags=['friends'])
 limiter = Limiter(key_func=get_remote_address)
 
+_TICKET_TTL = 30   # seconds
+_FRIENDS_CHANNEL = "notify:friends:{uid}"
+
 
 def _notify(uid: str):
-    ev = friend_events.get(uid)
-    if ev:
-        ev.set()
+    """Push a friends-update event to any active SSE subscriber for this user."""
+    redis_sync.publish(_FRIENDS_CHANNEL.format(uid=uid), "1")
 
 
 def _snapshot(user: User) -> dict:
@@ -34,41 +35,59 @@ def _snapshot(user: User) -> dict:
     }
 
 
+async def _pubsub_wait(ps, timeout: float):
+    """Poll a Redis PubSub handle until a message arrives or timeout elapses."""
+    deadline = asyncio.get_event_loop().time() + timeout
+    while asyncio.get_event_loop().time() < deadline:
+        msg = await ps.get_message(ignore_subscribe_messages=True, timeout=0.0)
+        if msg:
+            return msg
+        remaining = deadline - asyncio.get_event_loop().time()
+        await asyncio.sleep(min(0.05, max(remaining, 0)))
+    return None
+
+
 @router.post('/sse-ticket')
 async def get_sse_ticket(user: User = Depends(require_user)):
+    """Issue a short-lived ticket (stored in Redis) that authorises one SSE connection."""
     ticket = str(uuid.uuid4())
-    sse_tickets[ticket] = {'uid': user.id, 'expires': time.time() + 30}
+    redis_sync.setex(
+        f"sse_ticket:{ticket}",
+        _TICKET_TTL,
+        json.dumps({'uid': user.id}),
+    )
     return {'ticket': ticket}
 
 
 @router.get('/stream')
 async def friends_stream(request: Request, ticket: str = ''):
-    entry = sse_tickets.pop(ticket, None)
-    if not entry or time.time() > entry['expires']:
+    raw = redis_sync.getdel(f"sse_ticket:{ticket}")
+    if not raw:
         raise HTTPException(401, 'Invalid or expired ticket')
+    entry = json.loads(raw)
     user = user_db.get_user_by_id(entry['uid'])
     if not user:
         raise HTTPException(401, 'User not found')
     uid = user.id
+    channel = _FRIENDS_CHANNEL.format(uid=uid)
 
     async def gen():
-        ev = asyncio.Event()
-        friend_events[uid] = ev
-        try:
-            yield f'data: {json.dumps(_snapshot(user))}\n\n'
-            while True:
-                if await request.is_disconnected():
-                    break
-                try:
-                    await asyncio.wait_for(ev.wait(), timeout=30)
-                    ev.clear()
+        async with redis_async.pubsub() as ps:
+            await ps.subscribe(channel)
+            try:
+                yield f'data: {json.dumps(_snapshot(user))}\n\n'
+                while True:
+                    if await request.is_disconnected():
+                        break
+                    msg = await _pubsub_wait(ps, timeout=30)
+                    if msg is None:
+                        yield ': keepalive\n\n'
+                        continue
                     fresh = user_db.get_user_by_id(uid)
                     if fresh:
                         yield f'data: {json.dumps(_snapshot(fresh))}\n\n'
-                except asyncio.TimeoutError:
-                    yield ': keepalive\n\n'
-        finally:
-            friend_events.pop(uid, None)
+            finally:
+                await ps.unsubscribe(channel)
 
     return StreamingResponse(
         gen(), media_type='text/event-stream',

@@ -24,16 +24,16 @@ COPY backend/ ./
 # Copy built frontend two levels up (same relative position as local dev)
 COPY --from=frontend-builder /app/frontend/dist /app/frontend/dist
 
-# Production defaults — override via environment variables
+# Production defaults — override via environment variables at runtime
 ENV DEV=0
 ENV PORT=8000
-ENV WORKERS=1
+ENV WORKERS=4
 ENV ALLOWED_ORIGINS=*
-ENV SESSIONS_FILE=/data/sessions.pkl
-ENV SUPABASE_JWT_SECRET=changeme-set-in-render
-# DATABASE_URL must be set at runtime (Render env var) — no default here
+# Required at runtime (set in Render / Railway / Fly.io dashboard):
+#   DATABASE_URL        — Supabase Postgres connection string
+#   REDIS_URL           — Redis connection string (e.g. rediss://... for Upstash)
+#   SUPABASE_JWT_SECRET — Supabase JWT secret (project settings → API → JWT secret)
 
-VOLUME ["/data"]
 EXPOSE 8000
 
 CMD ["python", "run.py"]
