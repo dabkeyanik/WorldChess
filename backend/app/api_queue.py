@@ -1,5 +1,13 @@
-"""Matchmaking queues: ranked, casual_random, casual_choice."""
+"""Matchmaking queues: ranked, casual_random, casual_choice.
 
+Queue state lives in Redis hashes (`queue:ranked`, etc.).
+A Lua script atomically evicts stale entries, then either matches the caller
+with the longest-waiting opponent or enqueues them.  When a match is found the
+caller's Python creates the session and drops a short-lived Redis key for the
+opponent so their next status-poll can pick it up.
+"""
+
+import json
 import time
 from typing import Optional
 
@@ -9,135 +17,224 @@ from slowapi import Limiter
 from slowapi.util import get_remote_address
 
 from .auth import decode_token
-from .state import (
-    session_manager, session_events,
-    ranked_queue, casual_random_queue, casual_choice_queue, queue_lock,
-)
+from .state import session_manager, redis_sync
 
 router = APIRouter(prefix='/queue', tags=['queue'])
 limiter = Limiter(key_func=get_remote_address)
 
-_QUEUE_TTL = 120
+_QUEUE_TTL = 120  # seconds before an unmatched entry is evicted
+_MATCH_KEY_TTL = 120  # seconds the match-result key lives in Redis
 
-QUEUES = {
-    'ranked': ranked_queue,
-    'casual_random': casual_random_queue,
-    'casual_choice': casual_choice_queue,
+QUEUE_KEYS = {
+    'ranked':        'queue:ranked',
+    'casual_random': 'queue:casual_random',
+    'casual_choice': 'queue:casual_choice',
 }
 
+# ---------------------------------------------------------------------------
+# Lua script — atomic enqueue-or-match
+# ---------------------------------------------------------------------------
+# Returns a JSON string: {"match": false} or
+# {"match": true, "other_pid": "...", "other_username": "...",
+#  "my_joined_at": 0.0, "other_joined_at": 0.0}
+# ---------------------------------------------------------------------------
+_LUA_ENQUEUE_OR_MATCH = """
+local key      = KEYS[1]
+local pid      = ARGV[1]
+local entry    = ARGV[2]
+local cutoff   = tonumber(ARGV[3])
+
+-- 1. Evict stale entries
+local all = redis.call('HGETALL', key)
+for i = 1, #all, 2 do
+    local e = cjson.decode(all[i+1])
+    if e['joined_at'] < cutoff then
+        redis.call('HDEL', key, all[i])
+    end
+end
+
+-- 2. Find oldest unmatched opponent
+local all2 = redis.call('HGETALL', key)
+local best_pid   = nil
+local best_time  = math.huge
+local best_entry = nil
+for i = 1, #all2, 2 do
+    local p = all2[i]
+    if p ~= pid then
+        local e = cjson.decode(all2[i+1])
+        if e['joined_at'] < best_time then
+            best_time  = e['joined_at']
+            best_pid   = p
+            best_entry = all2[i+1]
+        end
+    end
+end
+
+if best_pid then
+    -- Match: remove both atomically
+    local my_raw = redis.call('HGET', key, pid)
+    local my_e   = cjson.decode(my_raw or entry)
+    local other_e = cjson.decode(best_entry)
+    redis.call('HDEL', key, pid)
+    redis.call('HDEL', key, best_pid)
+    return cjson.encode({
+        match          = true,
+        other_pid      = best_pid,
+        other_username = other_e['username'],
+        my_joined_at   = my_e['joined_at'],
+        other_joined_at = other_e['joined_at']
+    })
+end
+
+-- 3. Enqueue (upsert so re-joins don't reset their position)
+if not redis.call('HEXISTS', key, pid) then
+    redis.call('HSET', key, pid, entry)
+end
+return cjson.encode({match = false})
+"""
+
+_enqueue_script = redis_sync.register_script(_LUA_ENQUEUE_OR_MATCH)
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def _match_key(queue_type: str, player_id: str) -> str:
+    return f"queue_match:{queue_type}:{player_id}"
+
+
+def _entry_json(username: str) -> str:
+    return json.dumps({"joined_at": time.time(), "username": username})
+
+
+def _ttl_cutoff() -> str:
+    return str(time.time() - _QUEUE_TTL)
+
+
+def _try_match(queue_type: str, pid: str, username: str):
+    """Run the Lua script; if a match is found create the session and store
+    result keys for both players.  Returns a FastAPI-ready dict or None."""
+    result = json.loads(
+        _enqueue_script(
+            keys=[QUEUE_KEYS[queue_type]],
+            args=[pid, _entry_json(username), _ttl_cutoff()],
+        )
+    )
+    if not result.get("match"):
+        return None
+
+    other_pid      = result["other_pid"]
+    other_username = result.get("other_username") or other_pid[:8]
+    my_jat         = result["my_joined_at"]
+    other_jat      = result["other_joined_at"]
+
+    # Whoever joined first plays white
+    if my_jat <= other_jat:
+        white_pid, black_pid = pid, other_pid
+        white_user, black_user = username, other_username
+        my_color, their_color = "white", "black"
+    else:
+        white_pid, black_pid = other_pid, pid
+        white_user, black_user = other_username, username
+        my_color, their_color = "black", "white"
+
+    session = session_manager.create_session()
+    session.game_type      = queue_type
+    session.white_player_id = white_pid
+    session.black_player_id = black_pid
+    session.white_username  = white_user
+    session.black_username  = black_user
+    session.touch()
+    session_manager.save(session.session_id)
+
+    # Store result for the opponent (they may be polling /status)
+    redis_sync.setex(
+        _match_key(queue_type, other_pid),
+        _MATCH_KEY_TTL,
+        json.dumps({"session_id": session.session_id, "player_color": their_color}),
+    )
+
+    return {"matched": True, "session_id": session.session_id, "player_color": my_color}
+
+
+# ---------------------------------------------------------------------------
+# Request body
+# ---------------------------------------------------------------------------
 
 class JoinQueueBody(BaseModel):
     player_id: str
     username: Optional[str] = None
 
 
-def _notify_session(session_id: str):
-    ev = session_events.get(session_id)
-    if ev:
-        ev.set()
-
-
-def _evict_stale(queue: dict):
-    cutoff = time.time() - _QUEUE_TTL
-    stale = [pid for pid, e in queue.items()
-             if not e.get('matched') and e['joined_at'] < cutoff]
-    for pid in stale:
-        queue.pop(pid, None)
-
-
-def _try_match(queue: dict, pid: str, entry: dict, game_type: str):
-    waiting = [(p, e) for p, e in queue.items()
-               if not e.get('matched') and p != pid]
-    if not waiting:
-        return None
-    other_pid, other_entry = min(waiting, key=lambda x: x[1]['joined_at'])
-
-    white_pid, black_pid = (
-        (pid, other_pid) if entry['joined_at'] <= other_entry['joined_at']
-        else (other_pid, pid)
-    )
-    white_entry = entry if white_pid == pid else other_entry
-    black_entry = other_entry if white_pid == pid else entry
-
-    session = session_manager.create_session()
-    session.game_type = game_type
-    session.white_player_id = white_pid
-    session.black_player_id = black_pid
-    session.white_username = white_entry.get('username') or white_pid[:8]
-    session.black_username = black_entry.get('username') or black_pid[:8]
-    session.touch()
-    session_manager.save()
-    _notify_session(session.session_id)
-
-    my_color = 'white' if pid == white_pid else 'black'
-    their_color = 'black' if my_color == 'white' else 'white'
-
-    queue[other_pid] = {**other_entry, 'matched': True,
-                        'session_id': session.session_id, 'player_color': their_color}
-    queue.pop(pid, None)
-
-    return {'matched': True, 'session_id': session.session_id, 'player_color': my_color}
-
+# ---------------------------------------------------------------------------
+# Routes
+# ---------------------------------------------------------------------------
 
 @router.post('/{queue_type}')
 @limiter.limit('30/minute')
 def join_queue(request: Request, queue_type: str, body: JoinQueueBody):
-    if queue_type not in QUEUES:
+    if queue_type not in QUEUE_KEYS:
         raise HTTPException(400, 'Invalid queue type')
 
     if queue_type == 'ranked':
-        auth = request.headers.get('Authorization', '')
-        token = auth.removeprefix('Bearer ').strip()
+        token = request.headers.get('Authorization', '').removeprefix('Bearer ').strip()
         if not token or not decode_token(token):
             raise HTTPException(401, 'Ranked queue requires a logged-in account')
 
-    queue = QUEUES[queue_type]
-    pid = body.player_id
+    pid      = body.player_id
+    username = (body.username or '').strip() or pid[:8]
 
-    with queue_lock:
-        _evict_stale(queue)
-        entry = queue.get(pid)
-        if entry and entry.get('matched'):
-            queue.pop(pid, None)
-            return {'matched': True, 'session_id': entry['session_id'],
-                    'player_color': entry['player_color']}
-        if not entry:
-            queue[pid] = {
-                'joined_at': time.time(), 'matched': False,
-                'session_id': None, 'player_color': None,
-                'username': (body.username or '').strip() or pid[:8],
-            }
-            entry = queue[pid]
-        result = _try_match(queue, pid, entry, queue_type)
-        if result:
-            return result
-        return {'matched': False}
+    # Check if this player already has a pending match result
+    key = _match_key(queue_type, pid)
+    raw = redis_sync.get(key)
+    if raw:
+        redis_sync.delete(key)
+        data = json.loads(raw)
+        return {"matched": True, **data}
+
+    result = _try_match(queue_type, pid, username)
+    if result:
+        return result
+    return {"matched": False}
 
 
 @router.get('/{queue_type}/status')
 def queue_status(queue_type: str, player_id: str):
-    if queue_type not in QUEUES:
+    if queue_type not in QUEUE_KEYS:
         raise HTTPException(400, 'Invalid queue type')
-    queue = QUEUES[queue_type]
-    with queue_lock:
-        _evict_stale(queue)
-        entry = queue.get(player_id)
-        if not entry:
-            return {'in_queue': False, 'matched': False}
-        if entry.get('matched'):
-            queue.pop(player_id, None)
-            return {'in_queue': True, 'matched': True,
-                    'session_id': entry['session_id'], 'player_color': entry['player_color']}
-        result = _try_match(queue, player_id, entry, queue_type)
-        if result:
-            return {**result, 'in_queue': True}
-        return {'in_queue': True, 'matched': False}
+
+    pid = player_id
+
+    # Fast path: match result already stored by the other player's join call
+    key = _match_key(queue_type, pid)
+    raw = redis_sync.get(key)
+    if raw:
+        redis_sync.delete(key)
+        data = json.loads(raw)
+        return {"in_queue": True, "matched": True, **data}
+
+    # Check we're still in the queue, then try to match
+    in_queue = redis_sync.hexists(QUEUE_KEYS[queue_type], pid)
+    if not in_queue:
+        return {"in_queue": False, "matched": False}
+
+    # Re-use same logic: enqueue is a no-op if already present
+    username = pid[:8]
+    raw_entry = redis_sync.hget(QUEUE_KEYS[queue_type], pid)
+    if raw_entry:
+        username = json.loads(raw_entry).get("username", pid[:8])
+
+    result = _try_match(queue_type, pid, username)
+    if result:
+        return {"in_queue": True, **result}
+    return {"in_queue": True, "matched": False}
 
 
 @router.delete('/{queue_type}')
 def leave_queue(queue_type: str, player_id: str):
-    if queue_type not in QUEUES:
+    if queue_type not in QUEUE_KEYS:
         raise HTTPException(400, 'Invalid queue type')
-    with queue_lock:
-        QUEUES[queue_type].pop(player_id, None)
+    redis_sync.hdel(QUEUE_KEYS[queue_type], player_id)
+    redis_sync.delete(_match_key(queue_type, player_id))
     return {'ok': True}

@@ -10,7 +10,14 @@
       "Bash(pip3 install *)",
       "Bash(python3 -m venv /tmp/pptx_venv)",
       "Bash(/tmp/pptx_venv/bin/pip install *)",
-      "Bash(/tmp/pptx_venv/bin/python3 /tmp/make_deck.py)"
+      "Bash(/tmp/pptx_venv/bin/python3 /tmp/make_deck.py)",
+      "Bash(python3 -)",
+      "Bash(venv/bin/python -c \"import redis, redis.asyncio; print\\('redis OK', redis.__version__\\)\")",
+      "Bash(venv/bin/python -c ' *)",
+      "Bash(venv/bin/python -m pytest tests/ -x -q)",
+      "Bash(git -C /Users/abhinavarunkumar/Documents/GitHub/WorldChess diff --name-only HEAD)",
+      "Bash(git -C /Users/abhinavarunkumar/Documents/GitHub/WorldChess status --short)",
+      "Bash(python3 -c \"import redis; help\\(redis.Redis.set\\)\")"
     ],
     "additionalDirectories": [
       "/tmp",

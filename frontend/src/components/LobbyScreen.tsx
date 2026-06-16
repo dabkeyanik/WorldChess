@@ -17,6 +17,7 @@ interface LobbyScreenProps {
   playerColor: 'white' | 'black' | null;
   isSpectator: boolean;
   isLoggedIn: boolean;
+  authLoading: boolean;
   searchingQueue: 'ranked' | 'casual_random' | 'casual_choice' | null;
   onJoinQueue: (type: 'ranked' | 'casual_random' | 'casual_choice') => void;
   onLeaveQueue: () => void;
@@ -106,6 +107,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
   playerColor,
   isSpectator,
   isLoggedIn,
+  authLoading,
   searchingQueue,
   onJoinQueue,
   onLeaveQueue,
@@ -316,15 +318,15 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 <button
                   className="queue-btn queue-btn--ranked"
                   onClick={() => onJoinQueue('ranked')}
-                  disabled={!isLoggedIn}
-                  title={isLoggedIn ? undefined : 'Log in to play ranked'}
+                  disabled={authLoading || !isLoggedIn}
+                  title={(!authLoading && !isLoggedIn) ? 'Log in to play ranked' : undefined}
                 >
                   <span className="qb-icon">⚔</span>
                   <span className="qb-content">
                     <span className="qb-name">Ranked</span>
                     <span className="qb-desc">Rated · Ban 1 · Random country</span>
                   </span>
-                  {!isLoggedIn && <span className="qb-lock">🔒</span>}
+                  {!authLoading && !isLoggedIn && <span className="qb-lock">🔒</span>}
                 </button>
                 <button className="queue-btn queue-btn--casual-random" onClick={() => onJoinQueue('casual_random')}>
                   <span className="qb-icon">🎲</span>

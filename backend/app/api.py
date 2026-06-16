@@ -15,7 +15,7 @@ from slowapi.util import get_remote_address
 from .models.types import Country, Color, Position, Move, PieceType
 from .models.session import GameSession
 
-from .state import session_manager, session_events, user_db as _user_db
+from .state import session_manager, redis_sync, redis_async, user_db as _user_db
 from . import bot as _bot
 
 
@@ -71,8 +71,8 @@ def get_countries():
     return {"countries": [c.value for c in Country]}
 
 
-@router.post("/session")
 @limiter.limit("20/minute")
+@router.post("/session")
 async def create_session(request: Request):
     public = False
     try:
@@ -82,14 +82,25 @@ async def create_session(request: Request):
         pass
     session = session_manager.create_session()
     session.public = public
-    session_manager.save()
+    session_manager.save(session.session_id)
     return {"session_id": session.session_id, "status": session.status}
 
 
 def notify_session(session_id: str):
-    event = session_events.get(session_id)
-    if event:
-        event.set()
+    """Publish an update event to all SSE subscribers for this session."""
+    redis_sync.publish(f"notify:session:{session_id}", "1")
+
+
+async def _pubsub_wait(ps, timeout: float):
+    """Poll a Redis PubSub handle until a message arrives or timeout elapses."""
+    deadline = asyncio.get_event_loop().time() + timeout
+    while asyncio.get_event_loop().time() < deadline:
+        msg = await ps.get_message(ignore_subscribe_messages=True, timeout=0.0)
+        if msg:
+            return msg
+        remaining = deadline - asyncio.get_event_loop().time()
+        await asyncio.sleep(min(0.05, max(remaining, 0)))
+    return None
 
 
 @router.get("/session/{session_id}/stream")
@@ -97,39 +108,39 @@ async def stream_session(session_id: str, player_id: Optional[str] = None):
     if not session_manager.get_session(session_id):
         raise HTTPException(status_code=404, detail="Session not found")
 
-    event = session_events.setdefault(session_id, asyncio.Event())
+    channel = f"notify:session:{session_id}"
 
     async def generator():
-        try:
-            while True:
-                try:
-                    await asyncio.wait_for(event.wait(), timeout=25)
-                except asyncio.TimeoutError:
-                    yield ": ping\n\n"
-                    continue
-                event.clear()
-                session = session_manager.get_session(session_id)
-                if not session:
-                    yield "event: cancelled\ndata: {}\n\n"
-                    break
-                data = session.to_dict()
-                gs = data.get("game_state")
-                if gs:
-                    if player_id == session.white_player_id:
-                        gs["black_cartel_boss"] = None
-                        gs["black_cartel_boss_target"] = None
-                    elif player_id == session.black_player_id:
-                        gs["white_cartel_boss"] = None
-                        gs["white_cartel_boss_target"] = None
-                    else:
-                        gs["white_cartel_boss"] = None
-                        gs["black_cartel_boss"] = None
-                        gs["white_cartel_boss_target"] = None
-                        gs["black_cartel_boss_target"] = None
-                yield f"data: {json.dumps(data)}\n\n"
-        finally:
-            if not session_manager.get_session(session_id):
-                session_events.pop(session_id, None)
+        async with redis_async.pubsub() as ps:
+            await ps.subscribe(channel)
+            try:
+                while True:
+                    msg = await _pubsub_wait(ps, timeout=25)
+                    if msg is None:
+                        yield ": ping\n\n"
+                        continue
+                    # Reload from Postgres so cross-worker updates are always fresh
+                    session = await asyncio.to_thread(session_manager.reload_from_db, session_id)
+                    if not session:
+                        yield "event: cancelled\ndata: {}\n\n"
+                        break
+                    data = session.to_dict()
+                    gs = data.get("game_state")
+                    if gs:
+                        if player_id == session.white_player_id:
+                            gs["black_cartel_boss"] = None
+                            gs["black_cartel_boss_target"] = None
+                        elif player_id == session.black_player_id:
+                            gs["white_cartel_boss"] = None
+                            gs["white_cartel_boss_target"] = None
+                        else:
+                            gs["white_cartel_boss"] = None
+                            gs["black_cartel_boss"] = None
+                            gs["white_cartel_boss_target"] = None
+                            gs["black_cartel_boss_target"] = None
+                    yield f"data: {json.dumps(data)}\n\n"
+            finally:
+                await ps.unsubscribe(channel)
 
     return StreamingResponse(generator(), media_type="text/event-stream")
 
@@ -187,13 +198,13 @@ def join_session(request: Request, session_id: str, body: JoinRequest):
                         session.black_glicko_rd = u.glicko_rd
                 except Exception:
                     pass
-        session_manager.save()
+        session_manager.save(session_id)
         notify_session(session_id)
         return {"session_id": session_id, "player_color": player_color}
     # Session is full — join as spectator
     session.add_spectator(body.player_id)
     session.touch()
-    session_manager.save()
+    session_manager.save(session_id)
     return {"session_id": session_id, "player_color": "spectator"}
 
 
@@ -204,8 +215,9 @@ class JoinBotRequest(BaseModel):
     difficulty: str = "medium"
 
 
+@limiter.limit("5/minute")
 @router.post("/session/{session_id}/join-bot")
-def join_bot(session_id: str, body: JoinBotRequest = JoinBotRequest()):
+def join_bot(request: Request, session_id: str, body: JoinBotRequest = JoinBotRequest()):
     session = session_manager.get_session(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -222,13 +234,14 @@ def join_bot(session_id: str, body: JoinBotRequest = JoinBotRequest()):
         session.white_username = f"Bot ({diff_label})"
     session.bot_depth = _DIFFICULTY_DEPTH.get(body.difficulty, 3)
     session.touch()
-    session_manager.save()
+    session_manager.save(session_id)
     notify_session(session_id)
     return {"bot_color": session.bot_color}
 
 
+@limiter.limit("10/minute")
 @router.post("/session/{session_id}/start")
-def start_session(session_id: str, body: StartRequest):
+def start_session(request: Request, session_id: str, body: StartRequest):
     session = session_manager.get_session(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -240,7 +253,7 @@ def start_session(session_id: str, body: StartRequest):
     if not session.start_game(white_country_enum, black_country_enum):
         raise HTTPException(status_code=400, detail="Cannot start game")
     session.touch()
-    session_manager.save()
+    session_manager.save(session_id)
     notify_session(session_id)
     return session.to_dict()
 
@@ -289,7 +302,7 @@ async def make_move(session_id: str, request: Request):
                 session.white_last_active = now
             else:
                 session.black_last_active = now
-            session_manager.save()
+            session_manager.save(session_id)
             notify_session(session_id)
             return session.engine.get_game_state()
         raise HTTPException(status_code=400, detail="Invalid move")
@@ -299,8 +312,9 @@ async def make_move(session_id: str, request: Request):
         raise HTTPException(status_code=400, detail=str(e))
 
 
+@limiter.limit("5/minute")
 @router.post("/session/{session_id}/cartel-boss")
-def set_cartel_boss(session_id: str, body: CartelBossRequest):
+def set_cartel_boss(request: Request, session_id: str, body: CartelBossRequest):
     session = session_manager.get_session(session_id)
     if not session or not session.engine:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -317,7 +331,7 @@ def set_cartel_boss(session_id: str, body: CartelBossRequest):
             raise HTTPException(status_code=400, detail="Must be a non-royal piece of your color")
         rules.set_cartel_boss(piece)
         session.touch()
-        session_manager.save()
+        session_manager.save(session_id)
         notify_session(session_id)
         return session.engine.get_game_state()
     except HTTPException:
@@ -332,8 +346,9 @@ class CountryChoiceRequest(BaseModel):
     player_id: str
 
 
+@limiter.limit("20/minute")
 @router.post("/session/{session_id}/country")
-def set_country_choice(session_id: str, body: CountryChoiceRequest):
+def set_country_choice(request: Request, session_id: str, body: CountryChoiceRequest):
     session = session_manager.get_session(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -347,7 +362,7 @@ def set_country_choice(session_id: str, body: CountryChoiceRequest):
     else:
         session.black_country_choice = body.country
     session.touch()
-    session_manager.save()
+    session_manager.save(session_id)
     notify_session(session_id)
     return {"ok": True}
 
@@ -379,8 +394,9 @@ def _resolve_countries(white_choice: str, black_choice: str):
     return w, b
 
 
+@limiter.limit("20/minute")
 @router.post("/session/{session_id}/ready")
-def set_ready(session_id: str, body: ReadyRequest):
+def set_ready(request: Request, session_id: str, body: ReadyRequest):
     session = session_manager.get_session(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -421,20 +437,21 @@ def set_ready(session_id: str, body: ReadyRequest):
             session.white_ready = False
             session.black_ready = False
             session.touch()
-            session_manager.save()
+            session_manager.save(session_id)
             notify_session(session_id)
             raise HTTPException(status_code=400, detail=str(e))
         if not session.start_game(w, b):
             raise HTTPException(status_code=400, detail="Failed to start game")
 
     session.touch()
-    session_manager.save()
+    session_manager.save(session_id)
     notify_session(session_id)
     return session.to_dict()
 
 
+@limiter.limit("20/minute")
 @router.post("/session/{session_id}/unready")
-def set_unready(session_id: str, body: UnreadyRequest):
+def set_unready(request: Request, session_id: str, body: UnreadyRequest):
     session = session_manager.get_session(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -444,7 +461,7 @@ def set_unready(session_id: str, body: UnreadyRequest):
     else:
         session.black_ready = False
     session.touch()
-    session_manager.save()
+    session_manager.save(session_id)
     notify_session(session_id)
     return {"ok": True}
 
@@ -454,8 +471,9 @@ class RematchRequest(BaseModel):
     player_id: str
 
 
+@limiter.limit("5/minute")
 @router.post("/session/{session_id}/rematch")
-def rematch(session_id: str, body: RematchRequest):
+def rematch(request: Request, session_id: str, body: RematchRequest):
     session = session_manager.get_session(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -478,9 +496,10 @@ def rematch(session_id: str, body: RematchRequest):
         new_session.bot_color = bot_color
         new_session.bot_depth = getattr(session, 'bot_depth', 3)
         session_manager.sessions[new_session.session_id] = new_session
+        session_manager.save(new_session.session_id)
         session.rematch_session_id = new_session.session_id
         session.touch()
-        session_manager.save()
+        session_manager.save(session_id)
         notify_session(session_id)
         return {"rematch_session_id": new_session.session_id, "rematch_requested_by": None}
 
@@ -488,7 +507,7 @@ def rematch(session_id: str, body: RematchRequest):
     if requested_by is None or requested_by == player_color:
         session.rematch_requested_by = player_color
         session.touch()
-        session_manager.save()
+        session_manager.save(session_id)
         notify_session(session_id)
         return {"rematch_session_id": None, "rematch_requested_by": player_color}
 
@@ -497,10 +516,11 @@ def rematch(session_id: str, body: RematchRequest):
     new_session.white_player_id = session.black_player_id
     new_session.black_player_id = session.white_player_id
     session_manager.sessions[new_session.session_id] = new_session
+    session_manager.save(new_session.session_id)
     session.rematch_session_id = new_session.session_id
     session.rematch_requested_by = None
     session.touch()
-    session_manager.save()
+    session_manager.save(session_id)
     notify_session(session_id)
     return {"rematch_session_id": new_session.session_id, "rematch_requested_by": None}
 
@@ -510,8 +530,9 @@ class DeclineRematchRequest(BaseModel):
     player_id: str
 
 
+@limiter.limit("5/minute")
 @router.post("/session/{session_id}/rematch/decline")
-def decline_rematch(session_id: str, body: DeclineRematchRequest):
+def decline_rematch(request: Request, session_id: str, body: DeclineRematchRequest):
     session = session_manager.get_session(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -519,7 +540,7 @@ def decline_rematch(session_id: str, body: DeclineRematchRequest):
     session.rematch_declined = True
     session.rematch_requested_by = None
     session.touch()
-    session_manager.save()
+    session_manager.save(session_id)
     notify_session(session_id)
     return {"ok": True}
 
@@ -529,8 +550,9 @@ class ResignRequest(BaseModel):
     player_id: str
 
 
+@limiter.limit("5/minute")
 @router.post("/session/{session_id}/resign")
-def resign(session_id: str, body: ResignRequest):
+def resign(request: Request, session_id: str, body: ResignRequest):
     session = session_manager.get_session(session_id)
     if not session or not session.engine:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -544,7 +566,7 @@ def resign(session_id: str, body: ResignRequest):
     session.status = "finished"
     _apply_elo(session)
     session.touch()
-    session_manager.save()
+    session_manager.save(session_id)
     notify_session(session_id)
     return session.engine.get_game_state()
 
@@ -588,7 +610,7 @@ def draw_action(request: Request, session_id: str, body: DrawRequest):
                 # Bot is winning or equal — decline
                 session.draw_offered_by = None
 
-        session_manager.save()
+        session_manager.save(session_id)
         notify_session(session_id)
         return session.to_dict()
     elif body.action == "accept":
@@ -602,13 +624,13 @@ def draw_action(request: Request, session_id: str, body: DrawRequest):
         session.draw_offered_by = None
         _apply_elo(session)
         session.touch()
-        session_manager.save()
+        session_manager.save(session_id)
         notify_session(session_id)
         return session.to_dict()
     elif body.action == "decline":
         session.draw_offered_by = None
         session.touch()
-        session_manager.save()
+        session_manager.save(session_id)
         notify_session(session_id)
         return session.to_dict()
     else:
@@ -619,8 +641,9 @@ class BotMoveRequest(BaseModel):
     bot_color: str  # "white" or "black"
 
 
+@limiter.limit("60/minute")
 @router.post("/session/{session_id}/bot-move")
-async def bot_move(session_id: str, body: BotMoveRequest):
+async def bot_move(request: Request, session_id: str, body: BotMoveRequest):
     session = session_manager.get_session(session_id)
     if not session or not session.engine:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -665,7 +688,7 @@ async def bot_move(session_id: str, body: BotMoveRequest):
         raise HTTPException(status_code=500, detail="Bot returned an illegal move")
 
     session.touch()
-    session_manager.save()
+    session_manager.save(session_id)
     notify_session(session_id)
     return session.engine.get_game_state()
 
@@ -681,7 +704,6 @@ def cancel_session(session_id: str, player_id: Optional[str] = None):
     if player_id and session.white_player_id and session.white_player_id != player_id:
         raise HTTPException(status_code=403, detail="Only the session creator can cancel")
     session_manager.delete_session(session_id)
-    session_events.pop(session_id, None)
     return {"ok": True}
 
 
@@ -891,7 +913,7 @@ def submit_ban(session_id: str, body: BanRequest):
             raise HTTPException(500, "Failed to start game")
 
     session.touch()
-    session_manager.save()
+    session_manager.save(session_id)
     notify_session(session_id)
     return session.to_dict()
 
@@ -904,8 +926,9 @@ class HeartbeatRequest(BaseModel):
     player_id: str
 
 
+@limiter.limit("5/minute")
 @router.post("/session/{session_id}/heartbeat")
-def session_heartbeat(session_id: str, body: HeartbeatRequest):
+def session_heartbeat(request: Request, session_id: str, body: HeartbeatRequest):
     session = session_manager.get_session(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -914,23 +937,30 @@ def session_heartbeat(session_id: str, body: HeartbeatRequest):
         session.white_last_active = now
     elif session.black_player_id == body.player_id:
         session.black_last_active = now
+    session_manager.save(session_id)
     return {"ok": True}
 
 
 async def _auto_concede_loop():
-    """Background task: forfeit a player who has been absent for 2 minutes in a live game."""
+    """Background task: forfeit a player who has been absent for 5 minutes in a live game."""
     while True:
         await asyncio.sleep(30)
+        # Use a Redis lock so only one worker processes concedes per cycle.
+        acquired = await asyncio.to_thread(
+            lambda: redis_sync.set("leader:concede_loop", "1", nx=True, ex=35)
+        )
+        if not acquired:
+            continue
         try:
             now = time.time()
-            for session in list(session_manager.sessions.values()):
-                if session.status != "playing" or session.bot_color:
+            sessions = await asyncio.to_thread(session_manager.get_active_playing_sessions)
+            for session in sessions:
+                if session.status != "playing" or getattr(session, 'bot_color', None):
                     continue
                 white_gone = now - getattr(session, 'white_last_active', now) > _ABANDON_TIMEOUT
                 black_gone = now - getattr(session, 'black_last_active', now) > _ABANDON_TIMEOUT
                 if not white_gone and not black_gone:
                     continue
-                # Both gone — just leave it; likely a server restart edge case
                 if white_gone and black_gone:
                     continue
                 winner_color = "black" if white_gone else "white"
@@ -940,10 +970,12 @@ async def _auto_concede_loop():
                     session.engine.winner = Color.WHITE if winner_color == "white" else Color.BLACK
                     session.status = "finished"
                     _apply_elo(session)
-                    session_manager.save()
+                    session_manager.save(session.session_id)
                     notify_session(session.session_id)
         except Exception:
             pass
+        finally:
+            await asyncio.to_thread(redis_sync.delete, "leader:concede_loop")
 
 
 @router.get("/session/{session_id}/legal-moves/{piece_pos}")

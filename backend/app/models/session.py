@@ -1,33 +1,45 @@
 """
-Game session management for multiplayer
+Game session management for multiplayer.
+
+Sessions are held in memory for fast access and written through to a
+Postgres table (game_sessions) for persistence across restarts and
+across multiple uvicorn workers.
 """
 
-import uuid
-import time
-import pickle
-import os
+import json
 import logging
-from typing import Dict, List, Optional
-from .types import Country, Color
-from .engine import GameEngine
+import pickle
 import random
+import time
+import uuid
+from typing import Dict, List, Optional
+
+import psycopg2
+from psycopg2 import Binary
+
+from .types import Country
+from .engine import GameEngine
 
 log = logging.getLogger(__name__)
 
 
+# ---------------------------------------------------------------------------
+# GameSession
+# ---------------------------------------------------------------------------
+
 class GameSession:
-    """Manages a single game session"""
+    """Manages a single game session."""
 
     def __init__(self, session_id: Optional[str] = None):
         self.session_id = session_id or str(uuid.uuid4())
         self.white_player_id: Optional[str] = None
         self.black_player_id: Optional[str] = None
         self.engine: Optional[GameEngine] = None
-        self.status = "waiting"  # waiting, playing, finished
+        self.status = "waiting"  # waiting | playing | finished
         self.last_activity: float = time.time()
         self.spectators: set = set()
         self.rematch_session_id: Optional[str] = None
-        self.rematch_requested_by: Optional[str] = None  # "white" or "black"
+        self.rematch_requested_by: Optional[str] = None
         self.rematch_declined: bool = False
         self.white_country_choice: Optional[str] = None
         self.black_country_choice: Optional[str] = None
@@ -41,13 +53,12 @@ class GameSession:
         self.black_username: Optional[str] = None
         self.white_last_active: float = time.time()
         self.black_last_active: float = time.time()
-        self.game_type: str = 'casual_choice'  # 'ranked', 'casual_random', 'casual_choice'
+        self.game_type: str = 'casual_choice'
         self.white_ban: Optional[str] = None
         self.black_ban: Optional[str] = None
         self.elo_applied: bool = False
         self.white_elo_change: Optional[int] = None
         self.black_elo_change: Optional[int] = None
-        # Glicko-2 snapshots taken at game start for in-game projection display
         self.white_glicko_rating: Optional[float] = None
         self.white_glicko_rd: Optional[float] = None
         self.black_glicko_rating: Optional[float] = None
@@ -60,9 +71,8 @@ class GameSession:
         self.spectators.add(player_id)
 
     def add_player(self, player_id: str) -> bool:
-        """Add a player to the session, returns False if full with different players"""
         if self.white_player_id == player_id or self.black_player_id == player_id:
-            return True  # existing player rejoining
+            return True
         if self.white_player_id is None:
             self.white_player_id = player_id
             return True
@@ -72,7 +82,6 @@ class GameSession:
         return False
 
     def start_game(self, white_country: Country, black_country: Country) -> bool:
-        """Start the game with given countries"""
         if not self.white_player_id or not self.black_player_id:
             return False
         try:
@@ -83,8 +92,7 @@ class GameSession:
             return False
 
     def spin_country(self) -> Country:
-        countries = list(Country)
-        return random.choice(countries)
+        return random.choice(list(Country))
 
     def to_dict(self) -> Dict:
         return {
@@ -93,104 +101,324 @@ class GameSession:
             "black_player_id": self.black_player_id,
             "status": self.status,
             "game_state": self.engine.get_game_state() if self.engine else None,
-            "rematch_session_id": getattr(self, 'rematch_session_id', None),
-            "rematch_requested_by": getattr(self, 'rematch_requested_by', None),
-            "rematch_declined": getattr(self, 'rematch_declined', False),
-            "white_country_choice": getattr(self, 'white_country_choice', None),
-            "black_country_choice": getattr(self, 'black_country_choice', None),
-            "white_ready": getattr(self, 'white_ready', False),
-            "black_ready": getattr(self, 'black_ready', False),
-            "draw_offered_by": getattr(self, 'draw_offered_by', None),
-            "bot_color": getattr(self, 'bot_color', None),
-            "bot_depth": getattr(self, 'bot_depth', 3),
-            "public": getattr(self, 'public', False),
-            "white_username": getattr(self, 'white_username', None),
-            "black_username": getattr(self, 'black_username', None),
-            "white_last_active": getattr(self, 'white_last_active', None),
-            "black_last_active": getattr(self, 'black_last_active', None),
-            "game_type": getattr(self, 'game_type', 'casual_choice'),
-            "white_ban": getattr(self, 'white_ban', None),
-            "black_ban": getattr(self, 'black_ban', None),
-            "white_elo_change": getattr(self, 'white_elo_change', None),
-            "black_elo_change": getattr(self, 'black_elo_change', None),
-            "white_glicko_rating": getattr(self, 'white_glicko_rating', None),
-            "white_glicko_rd": getattr(self, 'white_glicko_rd', None),
-            "black_glicko_rating": getattr(self, 'black_glicko_rating', None),
-            "black_glicko_rd": getattr(self, 'black_glicko_rd', None),
+            "rematch_session_id": self.rematch_session_id,
+            "rematch_requested_by": self.rematch_requested_by,
+            "rematch_declined": self.rematch_declined,
+            "white_country_choice": self.white_country_choice,
+            "black_country_choice": self.black_country_choice,
+            "white_ready": self.white_ready,
+            "black_ready": self.black_ready,
+            "draw_offered_by": self.draw_offered_by,
+            "bot_color": self.bot_color,
+            "bot_depth": self.bot_depth,
+            "public": self.public,
+            "white_username": self.white_username,
+            "black_username": self.black_username,
+            "white_last_active": self.white_last_active,
+            "black_last_active": self.black_last_active,
+            "game_type": self.game_type,
+            "white_ban": self.white_ban,
+            "black_ban": self.black_ban,
+            "white_elo_change": self.white_elo_change,
+            "black_elo_change": self.black_elo_change,
+            "white_glicko_rating": self.white_glicko_rating,
+            "white_glicko_rd": self.white_glicko_rd,
+            "black_glicko_rating": self.black_glicko_rating,
+            "black_glicko_rd": self.black_glicko_rd,
         }
 
 
+# ---------------------------------------------------------------------------
+# Serialisation helpers
+# ---------------------------------------------------------------------------
+
+def _meta_dict(s: GameSession) -> dict:
+    """Return all JSON-serialisable session fields (everything except the engine)."""
+    return {
+        "session_id": s.session_id,
+        "white_player_id": s.white_player_id,
+        "black_player_id": s.black_player_id,
+        "status": s.status,
+        "last_activity": s.last_activity,
+        "spectators": list(s.spectators),
+        "rematch_session_id": s.rematch_session_id,
+        "rematch_requested_by": s.rematch_requested_by,
+        "rematch_declined": s.rematch_declined,
+        "white_country_choice": s.white_country_choice,
+        "black_country_choice": s.black_country_choice,
+        "white_ready": s.white_ready,
+        "black_ready": s.black_ready,
+        "draw_offered_by": s.draw_offered_by,
+        "bot_color": s.bot_color,
+        "bot_depth": s.bot_depth,
+        "public": s.public,
+        "white_username": s.white_username,
+        "black_username": s.black_username,
+        "white_last_active": s.white_last_active,
+        "black_last_active": s.black_last_active,
+        "game_type": s.game_type,
+        "white_ban": s.white_ban,
+        "black_ban": s.black_ban,
+        "elo_applied": s.elo_applied,
+        "white_elo_change": s.white_elo_change,
+        "black_elo_change": s.black_elo_change,
+        "white_glicko_rating": s.white_glicko_rating,
+        "white_glicko_rd": s.white_glicko_rd,
+        "black_glicko_rating": s.black_glicko_rating,
+        "black_glicko_rd": s.black_glicko_rd,
+    }
+
+
+def _session_from_row(meta: dict, engine_bytes: Optional[bytes]) -> GameSession:
+    """Reconstruct a GameSession from a Postgres row."""
+    s = GameSession.__new__(GameSession)
+    for k, v in meta.items():
+        setattr(s, k, v)
+    s.spectators = set(meta.get("spectators", []))
+    s.engine = pickle.loads(engine_bytes) if engine_bytes else None
+    return s
+
+
+# ---------------------------------------------------------------------------
+# SessionManager
+# ---------------------------------------------------------------------------
+
+_CREATE_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS game_sessions (
+    session_id   TEXT PRIMARY KEY,
+    meta         JSONB        NOT NULL,
+    engine_state BYTEA,
+    updated_at   TIMESTAMPTZ  DEFAULT NOW()
+);
+"""
+
+
 class SessionManager:
-    """Manages multiple game sessions with optional disk persistence."""
+    """In-memory session cache with Postgres write-through persistence."""
 
-    def __init__(self, persistence_path: Optional[str] = None):
+    def __init__(self, dsn: Optional[str] = None):
         self.sessions: Dict[str, GameSession] = {}
-        self._path = persistence_path
-        if self._path:
-            self._load()
+        self._dsn = dsn
+        self._conn = None
+        if dsn:
+            self._ensure_table()
+            self._load_all()
 
-    # ── persistence ───────────────────────────────────────────────────────────
+    # ── Postgres connection ────────────────────────────────────────────────
 
-    def _load(self) -> None:
-        if not self._path or not os.path.exists(self._path):
-            return
+    def _get_conn(self):
+        """Return a live psycopg2 connection, reconnecting if necessary."""
         try:
-            with open(self._path, 'rb') as f:
-                self.sessions = pickle.load(f)
-            log.info("Loaded %d session(s) from %s", len(self.sessions), self._path)
-        except Exception as e:
-            log.warning("Could not load sessions from %s (%s) — starting fresh", self._path, e)
-            self.sessions = {}
+            if self._conn and not self._conn.closed:
+                # Quick liveness check
+                self._conn.cursor().execute("SELECT 1")
+                return self._conn
+        except Exception:
+            pass
+        self._conn = psycopg2.connect(self._dsn)
+        self._conn.autocommit = True
+        return self._conn
 
-    def save(self) -> None:
-        """Atomically persist all sessions to disk."""
-        if not self._path:
-            return
+    def _ensure_table(self) -> None:
         try:
-            tmp = self._path + '.tmp'
-            with open(tmp, 'wb') as f:
-                pickle.dump(self.sessions, f, protocol=pickle.HIGHEST_PROTOCOL)
-            os.replace(tmp, self._path)
+            conn = self._get_conn()
+            with conn.cursor() as cur:
+                cur.execute(_CREATE_TABLE_SQL)
         except Exception as e:
-            log.error("Failed to save sessions to %s: %s", self._path, e)
+            log.error("Failed to create game_sessions table: %s", e)
 
-    # ── session operations ────────────────────────────────────────────────────
+    # ── Load ───────────────────────────────────────────────────────────────
+
+    def _load_all(self) -> None:
+        """Load all persisted sessions into memory on startup."""
+        try:
+            conn = self._get_conn()
+            with conn.cursor() as cur:
+                cur.execute("SELECT meta, engine_state FROM game_sessions")
+                rows = cur.fetchall()
+            for meta_raw, engine_bytes in rows:
+                try:
+                    meta = meta_raw if isinstance(meta_raw, dict) else json.loads(meta_raw)
+                    s = _session_from_row(meta, engine_bytes)
+                    self.sessions[s.session_id] = s
+                except Exception as e:
+                    log.warning("Skipping unloadable session: %s", e)
+            log.info("Loaded %d session(s) from Postgres", len(self.sessions))
+        except Exception as e:
+            log.error("Could not load sessions from Postgres: %s", e)
+
+    def _load_one(self, session_id: str) -> Optional[GameSession]:
+        """Fetch a single session from Postgres and cache it locally."""
+        if not self._dsn:
+            return None
+        try:
+            conn = self._get_conn()
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT meta, engine_state FROM game_sessions WHERE session_id = %s",
+                    (session_id,),
+                )
+                row = cur.fetchone()
+            if not row:
+                return None
+            meta_raw, engine_bytes = row
+            meta = meta_raw if isinstance(meta_raw, dict) else json.loads(meta_raw)
+            s = _session_from_row(meta, engine_bytes)
+            self.sessions[session_id] = s
+            return s
+        except Exception as e:
+            log.error("Failed to load session %s from Postgres: %s", session_id, e)
+            return None
+
+    # ── Persistence ────────────────────────────────────────────────────────
+
+    def _upsert(self, s: GameSession) -> None:
+        """Write one session to Postgres (called within an active connection)."""
+        try:
+            meta_json = json.dumps(_meta_dict(s))
+            engine_bytes = Binary(pickle.dumps(s.engine)) if s.engine else None
+            conn = self._get_conn()
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO game_sessions (session_id, meta, engine_state, updated_at)
+                    VALUES (%s, %s::jsonb, %s, NOW())
+                    ON CONFLICT (session_id) DO UPDATE
+                        SET meta         = EXCLUDED.meta,
+                            engine_state = EXCLUDED.engine_state,
+                            updated_at   = NOW()
+                    """,
+                    (s.session_id, meta_json, engine_bytes),
+                )
+        except Exception as e:
+            log.error("Failed to persist session %s: %s", s.session_id, e)
+
+    def save(self, session_id: Optional[str] = None) -> None:
+        """Persist session(s) to Postgres.
+
+        Pass a session_id to save only that session (fast path used by most
+        endpoint handlers).  Omit to save every active session (used by
+        cleanup and legacy call sites).
+        """
+        if not self._dsn:
+            return
+        if session_id:
+            s = self.sessions.get(session_id)
+            if s:
+                self._upsert(s)
+        else:
+            for s in self.sessions.values():
+                self._upsert(s)
+
+    def _delete_from_db(self, session_id: str) -> None:
+        try:
+            conn = self._get_conn()
+            with conn.cursor() as cur:
+                cur.execute(
+                    "DELETE FROM game_sessions WHERE session_id = %s",
+                    (session_id,),
+                )
+        except Exception as e:
+            log.error("Failed to delete session %s from Postgres: %s", session_id, e)
+
+    # ── Session operations ─────────────────────────────────────────────────
 
     def get_public_waiting_sessions(self) -> List[dict]:
-        """Return minimal info for public sessions open to a second player."""
-        result = []
-        for sid, s in self.sessions.items():
+        if self._dsn:
+            try:
+                conn = self._get_conn()
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        SELECT meta->>'session_id', (meta->>'last_activity')::float
+                        FROM game_sessions
+                        WHERE meta->>'status' = 'waiting'
+                          AND meta->>'public' = 'true'
+                          AND meta->>'white_player_id' IS NOT NULL
+                          AND meta->>'black_player_id' IS NULL
+                          AND meta->>'bot_color' IS NULL
+                        ORDER BY (meta->>'last_activity')::float DESC
+                        LIMIT 50
+                        """
+                    )
+                    rows = cur.fetchall()
+                return [{"session_id": sid, "created_at": ts} for sid, ts in rows]
+            except Exception as e:
+                log.error("Failed to query public sessions from Postgres: %s", e)
+        return [
+            {"session_id": sid, "created_at": s.last_activity}
+            for sid, s in self.sessions.items()
             if (s.status == "waiting"
-                    and getattr(s, 'public', False)
-                    and s.white_player_id
-                    and not s.black_player_id
-                    and not getattr(s, 'bot_color', None)):
-                result.append({"session_id": sid, "created_at": s.last_activity})
-        return result
+                and getattr(s, "public", False)
+                and s.white_player_id
+                and not s.black_player_id
+                and not getattr(s, "bot_color", None))
+        ]
+
+    def get_active_playing_sessions(self) -> List["GameSession"]:
+        """Return all non-bot playing sessions, preferring in-memory for freshness."""
+        if not self._dsn:
+            return [s for s in self.sessions.values()
+                    if s.status == "playing" and not getattr(s, "bot_color", None)]
+        try:
+            conn = self._get_conn()
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT meta, engine_state FROM game_sessions
+                    WHERE meta->>'status' = 'playing'
+                      AND meta->>'bot_color' IS NULL
+                    """
+                )
+                rows = cur.fetchall()
+            result = []
+            for meta_raw, engine_bytes in rows:
+                try:
+                    meta = meta_raw if isinstance(meta_raw, dict) else json.loads(meta_raw)
+                    sid = meta["session_id"]
+                    if sid in self.sessions:
+                        result.append(self.sessions[sid])
+                    else:
+                        s = _session_from_row(meta, engine_bytes)
+                        self.sessions[sid] = s
+                        result.append(s)
+                except Exception as e:
+                    log.warning("Skipping session in concede check: %s", e)
+            return result
+        except Exception as e:
+            log.error("Failed to query active sessions: %s", e)
+            return list(self.sessions.values())
+
+    def reload_from_db(self, session_id: str) -> Optional["GameSession"]:
+        """Force-reload a session from Postgres, replacing the in-memory cache entry."""
+        return self._load_one(session_id)
 
     def create_session(self) -> GameSession:
-        session = GameSession()
-        self.sessions[session.session_id] = session
-        self.save()
-        return session
+        s = GameSession()
+        self.sessions[s.session_id] = s
+        self._upsert(s)
+        return s
 
     def get_session(self, session_id: str) -> Optional[GameSession]:
-        return self.sessions.get(session_id)
+        s = self.sessions.get(session_id)
+        if s is None:
+            s = self._load_one(session_id)
+        return s
 
     def delete_session(self, session_id: str) -> bool:
-        if session_id in self.sessions:
+        existed = session_id in self.sessions
+        if existed:
             del self.sessions[session_id]
-            self.save()
-            return True
-        return False
+        self._delete_from_db(session_id)
+        return existed
 
-    def cleanup(self, waiting_ttl: int = 1800, active_ttl: int = 7200, finished_ttl: int = 3600) -> List[str]:
-        """Remove stale sessions and persist. Returns the list of removed session IDs.
-
-        waiting_ttl:  seconds before an unstarted session expires (default 30 min)
-        active_ttl:   seconds before a playing session expires (default 2 h)
-        finished_ttl: seconds before a finished session expires (default 1 h)
-        """
+    def cleanup(
+        self,
+        waiting_ttl: int = 1800,
+        active_ttl: int = 7200,
+        finished_ttl: int = 3600,
+    ) -> List[str]:
+        """Remove stale sessions from memory and Postgres."""
         now = time.time()
         ttl_map = {"waiting": waiting_ttl, "playing": active_ttl, "finished": finished_ttl}
         stale = [
@@ -200,6 +428,14 @@ class SessionManager:
         for sid in stale:
             del self.sessions[sid]
         if stale:
-            log.info("Cleaned up %d stale session(s): %s", len(stale), stale)
-            self.save()
+            log.info("Cleaned up %d stale session(s)", len(stale))
+            try:
+                conn = self._get_conn()
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "DELETE FROM game_sessions WHERE session_id = ANY(%s)",
+                        (stale,),
+                    )
+            except Exception as e:
+                log.error("Failed to delete stale sessions from Postgres: %s", e)
         return stale
