@@ -112,6 +112,13 @@
   margin: 0;
 }
 
+.auth-overlay { background:rgba(2,6,18,.8); backdrop-filter:blur(9px); }
+.auth-modal { max-width:420px; padding:34px; border:1px solid rgba(143,162,255,.24); border-radius:20px; box-shadow:0 32px 90px rgba(0,0,0,.5); background:#10182d; }
+.auth-title { font:780 26px/1.1 Inter,ui-sans-serif,system-ui,sans-serif; letter-spacing:-.03em; text-shadow:none; color:#f1f5f9; }
+.auth-close,.auth-tab,.auth-form input,.auth-error,.auth-info,.auth-submit { font-family:Inter,ui-sans-serif,system-ui,sans-serif; letter-spacing:0; }
+.auth-tabs { padding:4px; border:0; border-radius:10px; background:#0a1122; }.auth-tab{border-radius:7px;font-size:14px}.auth-tab.active{background:#26366f;color:#eef1ff}
+.auth-form input { padding:13px 14px; border:1px solid rgba(143,162,255,.22); border-radius:9px; box-shadow:none; font-size:14px; }.auth-submit{border:0;border-radius:9px;box-shadow:none;background:#71d0a7;color:#07130e;font-size:14px;font-weight:800}
+
 .auth-submit {
   font-family: 'VT323', monospace;
   font-size: 20px;
@@ -175,3 +182,9 @@
   text-align: center;
   margin-top: 14px;
 }
+
+/* Final single-theme control overrides */
+.auth-submit { font-family:Inter,ui-sans-serif,system-ui,sans-serif; font-size:14px; font-weight:800; letter-spacing:0; border:0; border-radius:9px; box-shadow:none; background:#71d0a7; color:#07130e; }
+.auth-submit:hover:not(:disabled){transform:translateY(-1px);box-shadow:none;color:#07130e}
+.auth-google-btn { border:0; border-radius:9px; font-family:Inter,ui-sans-serif,system-ui,sans-serif; font-size:14px; letter-spacing:0; }
+.auth-divider,.auth-guest-note { font-family:Inter,ui-sans-serif,system-ui,sans-serif; letter-spacing:0; font-size:12px; }
