@@ -4,6 +4,7 @@ API routes for the World Chess backend
 
 import random as _random
 import time
+import logging
 
 import asyncio, json
 from fastapi import APIRouter, HTTPException, Request
@@ -18,6 +19,8 @@ from .models.session import GameSession
 from .state import session_manager, redis_sync, redis_async, user_db as _user_db
 from . import bot as _bot
 
+log = logging.getLogger(__name__)
+
 
 def _resolve_username(player_id: str) -> str:
     """Return display name for a player ID: registered username, Guest XXXXX, or Bot."""
@@ -30,7 +33,7 @@ def _resolve_username(player_id: str) -> str:
         if user:
             return user.username
     except Exception:
-        pass
+        log.exception("Failed to resolve username for player %s", player_id)
     return "Guest " + player_id[:5].upper()
 
 router = APIRouter()
@@ -38,14 +41,23 @@ limiter = Limiter(key_func=get_remote_address)
 BOT_PLAYER_ID = "worldchess_bot"
 
 
+def _finalize_engine_result(session) -> bool:
+    """Keep the session lifecycle in sync with an engine-ended game."""
+    if not session.engine:
+        return False
+    # get_game_state also performs authoritative clock-expiry detection.
+    session.engine.get_game_state()
+    if not session.engine.game_over or session.status == "finished":
+        return False
+    session.status = "finished"
+    session.touch()
+    _apply_elo(session)
+    return True
+
+
 class JoinRequest(BaseModel):
     player_id: str
     username: Optional[str] = None
-
-
-class StartRequest(BaseModel):
-    white_country: str
-    black_country: str
 
 
 def _verify_player(session, player_color: str, player_id: str):
@@ -79,6 +91,7 @@ async def create_session(request: Request):
         body = await request.json()
         public = bool(body.get('public', False))
     except Exception:
+        # An empty body is valid for private sessions.
         pass
     session = session_manager.create_session()
     session.public = public
@@ -124,6 +137,8 @@ async def stream_session(session_id: str, player_id: Optional[str] = None):
                     if not session:
                         yield "event: cancelled\ndata: {}\n\n"
                         break
+                    if _finalize_engine_result(session):
+                        session_manager.save(session_id)
                     data = session.to_dict()
                     gs = data.get("game_state")
                     if gs:
@@ -150,6 +165,9 @@ def get_session(session_id: str, player_id: Optional[str] = None):
     session = session_manager.get_session(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
+    if _finalize_engine_result(session):
+        session_manager.save(session_id)
+        notify_session(session_id)
     data = session.to_dict()
     # Redact the opponent's cartel boss and target to preserve secrecy
     gs = data.get("game_state")
@@ -241,21 +259,10 @@ def join_bot(request: Request, session_id: str, body: JoinBotRequest = JoinBotRe
 
 @limiter.limit("10/minute")
 @router.post("/session/{session_id}/start")
-def start_session(request: Request, session_id: str, body: StartRequest):
-    session = session_manager.get_session(session_id)
-    if not session:
-        raise HTTPException(status_code=404, detail="Session not found")
-    try:
-        white_country_enum = Country[body.white_country]
-        black_country_enum = Country[body.black_country]
-    except KeyError:
-        raise HTTPException(status_code=400, detail="Invalid country")
-    if not session.start_game(white_country_enum, black_country_enum):
-        raise HTTPException(status_code=400, detail="Cannot start game")
-    session.touch()
-    session_manager.save(session_id)
-    notify_session(session_id)
-    return session.to_dict()
+def start_session(request: Request, session_id: str):
+    # Legacy endpoint used to let any caller bypass the ready flow and reset a
+    # live game. All starts now go through /ready (or the ranked ban phase).
+    raise HTTPException(status_code=410, detail="Use the player ready flow to start games")
 
 
 @limiter.limit("60/minute")
@@ -352,6 +359,8 @@ def set_country_choice(request: Request, session_id: str, body: CountryChoiceReq
     session = session_manager.get_session(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
+    if session.status != "waiting":
+        raise HTTPException(status_code=409, detail="Game has already started")
     _verify_player(session, body.player_color, body.player_id)
     try:
         Country[body.country]  # validate
@@ -400,6 +409,8 @@ def set_ready(request: Request, session_id: str, body: ReadyRequest):
     session = session_manager.get_session(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
+    if session.status != "waiting" or session.engine is not None:
+        raise HTTPException(status_code=409, detail="Game has already started")
     if not session.white_player_id or not session.black_player_id:
         raise HTTPException(status_code=400, detail="Both players must be connected first")
     _verify_player(session, body.player_color, body.player_id)
@@ -455,6 +466,8 @@ def set_unready(request: Request, session_id: str, body: UnreadyRequest):
     session = session_manager.get_session(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
+    if session.status != "waiting" or session.engine is not None:
+        raise HTTPException(status_code=409, detail="Game has already started")
     _verify_player(session, body.player_color, body.player_id)
     if body.player_color == "white":
         session.white_ready = False
@@ -687,6 +700,9 @@ async def bot_move(request: Request, session_id: str, body: BotMoveRequest):
     if not session.engine.make_move(move):
         raise HTTPException(status_code=500, detail="Bot returned an illegal move")
 
+    if session.engine.game_over:
+        session.status = "finished"
+        _apply_elo(session)
     session.touch()
     session_manager.save(session_id)
     notify_session(session_id)
@@ -861,7 +877,7 @@ def _apply_glicko2(session) -> None:
         session.black_elo_change = round(b_r_new - b_r_before)
         session.elo_applied = True
     except Exception:
-        pass
+        log.exception("Failed to apply rating result for session %s", session.session_id)
 
 
 # Keep old name as alias so existing call-sites don't break
@@ -937,6 +953,9 @@ def session_heartbeat(request: Request, session_id: str, body: HeartbeatRequest)
         session.white_last_active = now
     elif session.black_player_id == body.player_id:
         session.black_last_active = now
+    else:
+        raise HTTPException(status_code=403, detail="Player is not part of this session")
+    session.touch()
     session_manager.save(session_id)
     return {"ok": True}
 
@@ -973,7 +992,8 @@ async def _auto_concede_loop():
                     session_manager.save(session.session_id)
                     notify_session(session.session_id)
         except Exception:
-            pass
+            import logging
+            logging.getLogger(__name__).exception("Auto-concede loop failed")
         finally:
             await asyncio.to_thread(redis_sync.delete, "leader:concede_loop")
 

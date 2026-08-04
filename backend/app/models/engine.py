@@ -141,8 +141,7 @@ class GameEngine:
         moves = []
         
         for piece in pieces:
-            rules = self.white_rules if color == Color.WHITE else self.black_rules
-            piece_moves = rules.get_legal_moves(piece, self.board)
+            piece_moves = self.get_effective_legal_moves(piece)
             if piece_moves:
                 moves.append((piece, piece_moves))
         
@@ -150,22 +149,8 @@ class GameEngine:
     
     def is_move_legal(self, piece: Piece, move: Move) -> bool:
         """Check if a move is legal"""
-        rules = self.get_current_player_rules()
-        legal_moves = rules.get_legal_moves(piece, self.board)
-
-        if not any(m.from_pos == move.from_pos and m.to_pos == move.to_pos
-                   for m in legal_moves):
-            return False
-
-        # Let the defending country veto captures (e.g. India's 2-attacker rule)
-        target = self.board.get_piece(move.to_pos)
-        if target:
-            defending_rules = (self.black_rules if self.current_player == Color.WHITE
-                               else self.white_rules)
-            if not defending_rules.allows_capture_at(move.to_pos, self.board):
-                return False
-
-        return True
+        return any(m.from_pos == move.from_pos and m.to_pos == move.to_pos
+                   for m in self.get_effective_legal_moves(piece))
     
     def make_move(self, move: Move) -> bool:
         """Make a move and return success status"""
@@ -192,6 +177,10 @@ class GameEngine:
 
         # Preserve client's promotion choice, use server flags for everything else
         if move.promotion_to:
+            if move.promotion_to not in {
+                PieceType.QUEEN, PieceType.ROOK, PieceType.BISHOP, PieceType.KNIGHT
+            }:
+                return False
             matched = Move(matched.from_pos, matched.to_pos, move.promotion_to,
                            matched.is_capture, matched.is_en_passant, matched.is_castle)
 

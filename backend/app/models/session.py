@@ -82,11 +82,21 @@ class GameSession:
         return False
 
     def start_game(self, white_country: Country, black_country: Country) -> bool:
+        # Starting must be a one-way state transition. A repeated ready/start
+        # request during play previously replaced the engine and reset the board.
+        if self.status != "waiting" or self.engine is not None:
+            return False
         if not self.white_player_id or not self.black_player_id:
             return False
         try:
             self.engine = GameEngine(white_country, black_country)
             self.status = "playing"
+            # Lobby time is not absence. Both players were present when the game
+            # started, so the abandonment window must begin now.
+            now = time.time()
+            self.white_last_active = now
+            self.black_last_active = now
+            self.last_activity = now
             return True
         except ValueError:
             return False
@@ -356,7 +366,12 @@ class SessionManager:
         ]
 
     def get_active_playing_sessions(self) -> List["GameSession"]:
-        """Return all non-bot playing sessions, preferring in-memory for freshness."""
+        """Return authoritative non-bot playing sessions.
+
+        With multiple workers, another worker may have persisted a newer heartbeat.
+        Always replace the local cache from the selected DB row instead of returning
+        a potentially stale in-memory object.
+        """
         if not self._dsn:
             return [s for s in self.sessions.values()
                     if s.status == "playing" and not getattr(s, "bot_color", None)]
@@ -376,12 +391,9 @@ class SessionManager:
                 try:
                     meta = meta_raw if isinstance(meta_raw, dict) else json.loads(meta_raw)
                     sid = meta["session_id"]
-                    if sid in self.sessions:
-                        result.append(self.sessions[sid])
-                    else:
-                        s = _session_from_row(meta, engine_bytes)
-                        self.sessions[sid] = s
-                        result.append(s)
+                    s = _session_from_row(meta, engine_bytes)
+                    self.sessions[sid] = s
+                    result.append(s)
                 except Exception as e:
                     log.warning("Skipping session in concede check: %s", e)
             return result

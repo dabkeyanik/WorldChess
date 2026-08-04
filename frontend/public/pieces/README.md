@@ -24,5 +24,5 @@ white-king.png    black-king.png
 Square images work best (transparent background recommended). Any size is
 fine — they're scaled to fit the board squares automatically.
 
-If a file is missing, that piece will render as a broken-image icon until
-the file is added.
+If a file is missing, the board automatically falls back to the matching
+Unicode chess symbol.

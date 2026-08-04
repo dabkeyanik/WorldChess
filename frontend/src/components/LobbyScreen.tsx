@@ -251,7 +251,12 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
               </div>
               <div className="rejoin-banner-actions">
                 <button className="rejoin-btn" onClick={onRejoin}>Return</button>
-                <button className="rejoin-dismiss" onClick={onDismissRejoin}>✕</button>
+                <button
+                  className="rejoin-dismiss"
+                  onClick={onDismissRejoin}
+                  aria-label={rejoinSession.sess.status === 'playing' ? 'Resign and dismiss active game' : 'Dismiss game reminder'}
+                  title={rejoinSession.sess.status === 'playing' ? 'Resign and dismiss' : 'Dismiss'}
+                >✕</button>
               </div>
             </div>
           )}

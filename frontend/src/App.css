@@ -23,9 +23,47 @@ body {
   flex-direction: column;
 }
 
+.connection-message {
+  position: sticky;
+  top: 84px;
+  z-index: 90;
+  padding: 8px 14px;
+  text-align: center;
+  color: #fff3bf;
+  background: #5b4512;
+  border-bottom: 1px solid #d6a936;
+  font-size: 14px;
+}
+
+.fatal-error {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: #0d0f1a;
+  color: #e8eaff;
+}
+
+.fatal-error-card {
+  width: min(620px, 100%);
+  padding: 28px;
+  background: #12142a;
+  border: 2px solid #ff5f70;
+  box-shadow: 8px 8px 0 #080914;
+}
+
+.fatal-error-card h1 { margin-bottom: 14px; font-size: 22px; }
+.fatal-error-card p { margin-bottom: 16px; color: #b9bfde; line-height: 1.5; }
+.fatal-error-card code { display: block; padding: 10px; background: #090b18; overflow-wrap: anywhere; }
+.fatal-error-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+.fatal-error-actions button { padding: 10px 14px; cursor: pointer; }
+
 /* ── Header ──────────────────────────────────────────────────────────────── */
 
 .app-header {
+  position: sticky;
+  top: 0;
+  z-index: 100;
   padding: 14px 20px 10px;
   background: #12142a;
   border-bottom: 2px solid #3a4080;
@@ -60,6 +98,15 @@ body {
   cursor: pointer;
   padding: 0;
   transition: color 0.1s, text-shadow 0.1s;
+}
+
+@media (max-width: 620px) {
+  .app-header { padding: 10px 12px 8px; }
+  .app-header-row { gap: 10px; }
+  .home-title-btn { font-size: 12px; letter-spacing: 1px; flex-shrink: 0; }
+  .auth-username { display: none; }
+  .app-header-auth { gap: 5px; }
+  .fp-toggle-btn, .auth-login-btn, .auth-logout-btn { padding: 4px 6px; }
 }
 .home-title-btn:hover {
   color: #8090ff;

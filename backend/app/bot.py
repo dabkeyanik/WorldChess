@@ -153,10 +153,30 @@ def _apply_move_sim(engine: GameEngine, move: Move) -> None:
 def _evaluate(engine: GameEngine, bot_color: Color) -> int:
     opp_color = Color.BLACK if bot_color == Color.WHITE else Color.WHITE
     score = 0
+    # Material remains dominant, but positional terms break the enormous number
+    # of equal-material ties that previously made the bot pick the first legal
+    # move (often a meaningless edge-pawn move).
     for piece in engine.board.get_all_pieces(bot_color):
         score += PIECE_VALUES.get(piece.type.value, 0)
+        center = 7 - (abs(piece.position.file - 3.5) + abs(piece.position.rank - 3.5))
+        score += int(center * (4 if piece.type in (PieceType.KNIGHT, PieceType.BISHOP) else 1))
     for piece in engine.board.get_all_pieces(opp_color):
         score -= PIECE_VALUES.get(piece.type.value, 0)
+        center = 7 - (abs(piece.position.file - 3.5) + abs(piece.position.rank - 3.5))
+        score -= int(center * (4 if piece.type in (PieceType.KNIGHT, PieceType.BISHOP) else 1))
+
+    # Mobility and immediate captures reward development, pressure and variant
+    # abilities without hard-coding every country matchup.
+    for color, sign in ((bot_color, 1), (opp_color, -1)):
+        old_player = engine.current_player
+        engine.current_player = color
+        moves = _sorted_moves(engine)
+        engine.current_player = old_player
+        score += sign * len(moves) * 2
+        for move in moves:
+            target = engine.board.get_piece(move.to_pos)
+            if target:
+                score += sign * PIECE_VALUES.get(target.type.value, 0) // 25
     return score
 
 

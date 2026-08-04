@@ -11,7 +11,8 @@ from fastapi.security import OAuth2PasswordBearer
 from .models.users import User
 
 SUPABASE_JWT_SECRET = os.environ.get('SUPABASE_JWT_SECRET', '')
-_JWKS_URL = 'https://htlmgcyiumdpqxdyvocw.supabase.co/auth/v1/.well-known/jwks.json'
+_SUPABASE_URL = os.environ.get('SUPABASE_URL', 'https://htlmgcyiumdpqxdyvocw.supabase.co').rstrip('/')
+_JWKS_URL = f'{_SUPABASE_URL}/auth/v1/.well-known/jwks.json'
 _jwks_client = PyJWKClient(_JWKS_URL, cache_keys=True)
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl='/api/auth/login', auto_error=False)
