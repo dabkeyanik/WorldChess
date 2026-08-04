@@ -270,6 +270,9 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
             <span className="arena-core-royal">♔</span>
           </div>
 
+          <div className="arena-route arena-route--bot" aria-hidden="true"><span /></div>
+          <div className="arena-route arena-route--friend" aria-hidden="true"><span /></div>
+
           {/* ── Active game banner ────────────────────────────────── */}
           {rejoinSession && (
             <div className="rejoin-banner">
@@ -495,6 +498,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
       ) : (
         <div className="lobby-section lobby-section--ingame">
           <div className="match-lobby-art" aria-hidden="true" />
+          <div className="lobby-radar" aria-hidden="true"><span /><span /><span /></div>
           <div className="ingame-header">
             <span className="ingame-badge">GAME LOBBY</span>
             <div className="session-link-row">
