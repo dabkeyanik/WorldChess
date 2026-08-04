@@ -50,6 +50,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   const [presenceNow, setPresenceNow] = useState(() => Date.now() / 1000);
   const botThinkingRef = useRef(false);
   const [showEndModal, setShowEndModal] = useState(true);
+  const [showRules, setShowRules] = useState(false);
 
   // Sync game state when parent session updates (App.tsx owns the poll)
   useEffect(() => {
@@ -774,6 +775,10 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
               <button className="btn-resign" onClick={handleResign}>🏳 Resign</button>
             </div>
           )}
+          <button className="rules-toggle" onClick={() => setShowRules(true)}>
+            Country intelligence
+            <span>{COUNTRY_DESCRIPTIONS[gameState.white_country]?.emoji} vs {COUNTRY_DESCRIPTIONS[gameState.black_country]?.emoji}</span>
+          </button>
           {isColombiaPlayer && myCartelBossTarget && (
             <p style={{ marginTop: '8px' }}>
               Target: <strong>{myCartelBossTarget}</strong>
@@ -865,6 +870,25 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
           </div>
         </div>
       </div>
+
+      {showRules && (
+        <div className="rules-scrim" onMouseDown={() => setShowRules(false)}>
+          <aside className="info-panel info-panel--open" onMouseDown={e => e.stopPropagation()} aria-label="Country intelligence">
+            <div className="rules-panel-header">
+              <div><span>LIVE MATCHUP</span><h3>Country intelligence</h3></div>
+              <button onClick={() => setShowRules(false)} aria-label="Close country intelligence">×</button>
+            </div>
+            {(['white', 'black'] as const).map(color => {
+              const key = color === 'white' ? gameState.white_country : gameState.black_country;
+              const description = COUNTRY_DESCRIPTIONS[key];
+              return description ? <section className={`rules-card rules-card--${color}`} key={color}>
+                <div className="rules-card-title"><span>{description.emoji}</span><div><small>{color} force</small><strong>{description.name}</strong></div></div>
+                <ul>{description.rules.map(rule => <li key={rule}>{rule}</li>)}</ul>
+              </section> : null;
+            })}
+          </aside>
+        </div>
+      )}
 
     </div>
   );

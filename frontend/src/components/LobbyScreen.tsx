@@ -139,6 +139,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const [showPrivate, setShowPrivate] = useState(false);
   const [showHowTo, setShowHowTo] = useState(false);
   const diffRef = useRef<HTMLDivElement>(null);
+  const homeActionsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
@@ -147,6 +148,24 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
   }, []);
+
+  useEffect(() => {
+    const closeHomePanels = (e: MouseEvent) => {
+      if (homeActionsRef.current && !homeActionsRef.current.contains(e.target as Node)) {
+        setShowBrowse(false);
+        setShowPrivate(false);
+        setShowHowTo(false);
+      }
+    };
+    document.addEventListener('mousedown', closeHomePanels);
+    return () => document.removeEventListener('mousedown', closeHomePanels);
+  }, []);
+
+  const openOnly = (panel: 'browse' | 'private' | 'how') => {
+    setShowBrowse(panel === 'browse' ? value => !value : false);
+    setShowPrivate(panel === 'private' ? value => !value : false);
+    setShowHowTo(panel === 'how' ? value => !value : false);
+  };
 
   useEffect(() => {
     gameAPI.getCountries()
@@ -380,13 +399,13 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
           <div className="home-divider">OR</div>
 
           {/* ── Secondary actions ─────────────────────────────────── */}
-          <div className="home-secondary">
+          <div className="home-secondary" ref={homeActionsRef}>
             <div className="home-secondary-intro">
               <span>More ways to play</span>
               <p>Private tables, open challenges, and the rules.</p>
             </div>
             <div className="home-action-group">
-              <button className="home-action-btn" onClick={() => setShowBrowse(v => !v)}>
+              <button className={`home-action-btn${showBrowse ? ' is-open' : ''}`} onClick={() => openOnly('browse')}>
                 <span className="ha-icon">🌍</span>
                 <span className="ha-label">Browse Open Games</span>
                 {lobbyList.length > 0 && <span className="browse-badge">{lobbyList.length}</span>}
@@ -415,7 +434,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
             </div>
 
             <div className="home-action-group">
-              <button className="home-action-btn" onClick={() => setShowPrivate(v => !v)}>
+              <button className={`home-action-btn${showPrivate ? ' is-open' : ''}`} onClick={() => openOnly('private')}>
                 <span className="ha-icon">🤝</span>
                 <span className="ha-label">Play a Friend</span>
                 <span className="ha-arrow">{showPrivate ? '▲' : '▼'}</span>
@@ -455,7 +474,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
             </div>
 
             <div className="home-action-group">
-              <button className="home-action-btn" onClick={() => setShowHowTo(v => !v)}>
+              <button className={`home-action-btn${showHowTo ? ' is-open' : ''}`} onClick={() => openOnly('how')}>
                 <span className="ha-icon"><UiIcon name="book" /></span>
                 <span className="ha-label">How it works</span>
                 <span className="ha-arrow">{showHowTo ? '▲' : '▼'}</span>
