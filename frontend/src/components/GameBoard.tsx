@@ -18,6 +18,7 @@ import { GameSession, GameState, GamePiece, HistoryEntry } from '../types/game';
 import { gameAPI } from '../utils/api';
 import { notationToCoordinates, coordinatesToNotation, getPieceSymbol } from '../utils/chess';
 import { COUNTRY_DESCRIPTIONS } from '../utils/countryDescriptions';
+import UiIcon from './UiIcon';
 import './GameBoard.css';
 
 interface GameBoardProps {
@@ -531,10 +532,10 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
             <p className="resign-confirm-text">Are you sure you want to give up?</p>
             <div className="resign-confirm-btns">
               <button className="play-again-btn decline-btn" onClick={confirmResign}>
-                🏳 Yes, resign
+                <UiIcon name="flag" size={17} /> Confirm resignation
               </button>
               <button className="play-again-btn" onClick={() => setResignConfirming(false)}>
-                ✖ Cancel
+                <UiIcon name="close" size={17} /> Keep playing
               </button>
             </div>
           </div>
@@ -597,8 +598,9 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
 
       {showEndModal && (gameEnded || gameState?.game_over) && gameState && (
         <div className="game-end-modal">
-          <div className="game-end-content">
-            <h2>🎮 GAME OVER 🎮</h2>
+          <div className="game-end-content result-modal">
+            <span className="modal-eyebrow">Final position</span>
+            <h2>Game complete</h2>
             {gameState.winner ? (
               <>
                 <p className="winner-announcement">{gameState.winner.toUpperCase()} WINS!</p>
@@ -641,12 +643,12 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
                   <div className="rematch-request-popup">
                     <p className="rematch-status">Opponent wants a rematch!</p>
                     <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
-                      <button onClick={onRematch} className="play-again-btn rematch-btn">✅ Accept</button>
-                      <button onClick={onDeclineRematch} className="play-again-btn decline-btn">❌ Decline</button>
+                      <button onClick={onRematch} className="play-again-btn rematch-btn"><UiIcon name="check" size={17} /> Accept</button>
+                      <button onClick={onDeclineRematch} className="play-again-btn decline-btn"><UiIcon name="close" size={17} /> Decline</button>
                     </div>
                   </div>
                 ) : (
-                  <button onClick={onRematch} className="play-again-btn rematch-btn">🔄 Rematch</button>
+                  <button onClick={onRematch} className="play-again-btn rematch-btn"><UiIcon name="refresh" size={17} /> Rematch</button>
                 )}
               </div>
             )}
@@ -658,7 +660,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
                 setViewingIndex((gameState.move_history?.length ?? 1) - 1);
               }}
             >
-              🔍 Review Game
+              <UiIcon name="search" size={17} /> Review game
             </button>
             <button
               onClick={onGoHome}
@@ -763,16 +765,16 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
                 <div className="draw-offer-incoming">
                   <p className="draw-offer-text">Opponent offers a draw</p>
                   <div className="draw-offer-btns">
-                    <button className="btn-accept-draw" onClick={() => handleDrawAction('accept')}>✅ Accept</button>
-                    <button className="btn-decline-draw" onClick={() => handleDrawAction('decline')}>❌ Decline</button>
+                    <button className="btn-accept-draw" onClick={() => handleDrawAction('accept')}><UiIcon name="check" size={15} /> Accept</button>
+                    <button className="btn-decline-draw" onClick={() => handleDrawAction('decline')}><UiIcon name="close" size={15} /> Decline</button>
                   </div>
                 </div>
               ) : session.draw_offered_by === playerColor ? (
                 <p className="draw-waiting">⏳ Draw offer sent...</p>
               ) : (
-                <button className="btn-offer-draw" onClick={() => handleDrawAction('offer')}>🤝 Offer Draw</button>
+                <button className="btn-offer-draw" onClick={() => handleDrawAction('offer')}><UiIcon name="handshake" size={16} /> Offer draw</button>
               )}
-              <button className="btn-resign" onClick={handleResign}>🏳 Resign</button>
+              <button className="btn-resign" onClick={handleResign}><UiIcon name="flag" size={16} /> Resign</button>
             </div>
           )}
           <button className="rules-toggle" onClick={() => setShowRules(true)}>

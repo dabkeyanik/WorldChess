@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { authApi, GameHistoryEntry } from '../utils/authApi';
 import './GameHistory.css';
+import UiIcon from './UiIcon';
 
 interface GameHistoryProps {
   token: string;
@@ -29,9 +30,10 @@ const GameHistory: React.FC<GameHistoryProps> = ({ token, onClose }) => {
   return (
     <div className="gh-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
       <div className="gh-modal">
+        <div className="arena-modal-art arena-modal-art--network"><span>MATCH ARCHIVE</span></div>
         <div className="gh-header">
           <h2 className="gh-title">Game History</h2>
-          <button className="gh-close" onClick={onClose}>✕</button>
+          <button className="gh-close" onClick={onClose} aria-label="Close"><UiIcon name="close" /></button>
         </div>
 
         {loading ? (

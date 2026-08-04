@@ -1,6 +1,6 @@
 import React from 'react';
 
-type IconName = 'friends' | 'history' | 'book' | 'link' | 'eye' | 'dice' | 'bot';
+type IconName = 'friends' | 'history' | 'book' | 'link' | 'eye' | 'dice' | 'bot' | 'close' | 'check' | 'refresh' | 'search' | 'flag' | 'trophy' | 'globe' | 'handshake';
 
 const paths: Record<IconName, React.ReactNode> = {
   friends: <><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></>,
@@ -10,6 +10,14 @@ const paths: Record<IconName, React.ReactNode> = {
   eye: <><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.5"/></>,
   dice: <><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8" cy="8" r="1" fill="currentColor" stroke="none"/><circle cx="16" cy="16" r="1" fill="currentColor" stroke="none"/><circle cx="16" cy="8" r="1" fill="currentColor" stroke="none"/><circle cx="8" cy="16" r="1" fill="currentColor" stroke="none"/></>,
   bot: <><rect x="4" y="7" width="16" height="13" rx="3"/><path d="M12 3v4M8 12h.01M16 12h.01M8 16h8"/></>,
+  close: <><path d="M6 6l12 12M18 6L6 18"/></>,
+  check: <><path d="M5 12l4 4L19 6"/></>,
+  refresh: <><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6.1 9a7 7 0 0 1 11.5-2L20 9M4 15l2.4 2a7 7 0 0 0 11.5-2"/></>,
+  search: <><circle cx="11" cy="11" r="7"/><path d="M16 16l5 5"/></>,
+  flag: <><path d="M5 21V4M5 5h11l-2 4 2 4H5"/></>,
+  trophy: <><path d="M8 4h8v5a4 4 0 0 1-8 0V4zM12 13v5M8 21h8M8 6H4v2a4 4 0 0 0 4 4M16 6h4v2a4 4 0 0 1-4 4"/></>,
+  globe: <><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></>,
+  handshake: <><path d="M8 12l3 3a2 2 0 0 0 3 0l5-5M2 9l4-4 4 3M22 9l-4-4-4 3M6 13l3 3M9 16l2 2"/></>,
 };
 
 export default function UiIcon({ name, size = 20 }: { name: IconName; size?: number }) {

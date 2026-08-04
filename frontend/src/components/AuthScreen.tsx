@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { authApi } from '../utils/authApi';
 import { User } from '../types/user';
 import './AuthScreen.css';
+import UiIcon from './UiIcon';
 
 interface AuthScreenProps {
   onAuth: (user: User, token: string) => void;
@@ -61,8 +62,8 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onAuth, onClose }) => {
   return (
     <div className="auth-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
       <div className="auth-modal">
-        <button className="auth-close" onClick={onClose} aria-label="Close">✕</button>
-        <h2 className="auth-title">World Chess</h2>
+        <button className="auth-close" onClick={onClose} aria-label="Close"><UiIcon name="close" /></button>
+        <div className="auth-art"><span>PLAYER ACCESS</span><h2 className="auth-title">Enter the arena</h2></div>
 
         <button className="auth-google-btn" onClick={handleGoogle}>
           <svg width="18" height="18" viewBox="0 0 48 48" style={{ marginRight: 8 }}>
