@@ -217,7 +217,9 @@ async def stream_session(session_id: str, ticket: str):
 
 @router.get("/session/{session_id}")
 def get_session(request: Request, session_id: str, player_id: Optional[str] = None):
-    session = session_manager.get_session(session_id)
+    # Render routes requests across workers, each with a local cache. Refresh
+    # reads so a different worker cannot return an older board position.
+    session = session_manager.reload_from_db(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
     if _finalize_engine_result(session):
@@ -1043,6 +1045,7 @@ def session_heartbeat(request: Request, session_id: str, body: HeartbeatRequest)
         raise HTTPException(status_code=403, detail="Player is not part of this session")
     session.touch()
     session_manager.save(session_id)
+    notify_session(session_id)
     return {"ok": True}
 
 
@@ -1087,7 +1090,9 @@ async def _auto_concede_loop():
 
 @router.get("/session/{session_id}/legal-moves/{piece_pos}")
 def get_legal_moves(session_id: str, piece_pos: str):
-    session = session_manager.get_session(session_id)
+    # Always calculate from the authoritative position. Previously a request
+    # routed to a stale worker could reject a perfectly legal piece selection.
+    session = session_manager.reload_from_db(session_id)
     if not session or not session.engine:
         raise HTTPException(status_code=404, detail="Session not found")
     try:

@@ -296,6 +296,50 @@
 .sp-country { color: #a0a8d8; }
 .sp-waiting { color: #3a4080; }
 
+/* ── 2026 lobby: open composition, shared with the match visual language ── */
+.lobby { align-items:flex-start; padding:clamp(36px,7vh,80px) 24px; font-family:Inter,ui-sans-serif,system-ui,-apple-system,sans-serif; }
+.lobby-section { max-width:1100px; padding:0; background:transparent; border:0; box-shadow:none; }
+.lobby-section--ingame { max-width:900px; }
+.lobby-section h2 { margin-bottom:10px; font:750 clamp(30px,5vw,52px)/1.05 Inter,ui-sans-serif,system-ui,sans-serif; letter-spacing:-.04em; text-transform:none; text-shadow:none; color:#f1f5f9; }
+.home-tagline { margin:0 0 40px; font:500 14px/1.5 Inter,ui-sans-serif,system-ui,sans-serif; letter-spacing:.02em; text-transform:none; color:#8794ad; }
+.home-primary { display:grid; grid-template-columns:1fr 1.3fr; gap:12px; padding:20px 0; margin:0; border-top:1px solid rgba(148,163,184,.18); border-bottom:1px solid rgba(148,163,184,.18); }
+.home-secondary,.home-action-group { border-bottom:1px solid rgba(148,163,184,.14); }
+.btn,.diff-selector-btn,.cs-btn,.random-toggle-btn { border:1px solid rgba(129,140,248,.35); border-radius:9px; box-shadow:none; font-family:Inter,ui-sans-serif,system-ui,sans-serif; letter-spacing:0; }
+.btn { font-size:14px; font-weight:700; padding:12px 16px; }
+.btn-primary { color:#07130e; background:#67c69d; border-color:#67c69d; }
+.btn-secondary { color:#d8def0; background:transparent; }
+.btn:hover:not(:disabled),.diff-selector-btn:hover { transform:translateY(-1px); box-shadow:none; border-color:#8fa2ff; }
+.diff-selector-btn { padding:13px 14px; background:rgba(15,23,48,.55); }
+.diff-sel-name,.cs-name,.pick-label,.opponent-ready,.pick-waiting,.ready-label { font-family:Inter,ui-sans-serif,system-ui,sans-serif; letter-spacing:0; }
+.diff-sel-name { font-size:14px; font-weight:750; }
+.diff-dropdown,.cs-dropdown { border:1px solid rgba(129,140,248,.3); border-radius:10px; box-shadow:0 18px 50px rgba(0,0,0,.35); background:#11182c; overflow:hidden; }
+.ingame-header { padding-bottom:22px; border-bottom:1px solid rgba(148,163,184,.18); }
+.ingame-badge,.pick-label { color:#91a6ff; font-size:11px; font-weight:800; letter-spacing:.14em; text-transform:uppercase; }
+.players-row { margin:28px 0; padding:0 0 28px; border-bottom:1px solid rgba(148,163,184,.18); }
+.player-slot { padding:14px 0; background:transparent; border:0; box-shadow:none; }
+.player-slot--me { border-bottom:2px solid #67c69d; }
+.country-pick-section { margin:0; padding:0; border:0; display:grid; grid-template-columns:minmax(0,1.45fr) minmax(220px,.8fr); gap:32px; }
+.my-pick { padding-right:32px; border-right:1px solid rgba(148,163,184,.16); }
+.opponent-status,.country-card,.session-info,.random-chosen { background:transparent; border:0; border-radius:0; box-shadow:none; padding:12px 0; }
+.country-card { border-top:1px solid rgba(148,163,184,.14); }
+.country-card-wrap { min-height:130px; }
+.ready-section { grid-column:1/-1; max-width:360px; }
+.pick-waiting { color:#8794ad; font-size:13px; }
+.opponent-ready,.ready-label { color:#67c69d; font-size:13px; }
+.opponent-ready,.spectating-label,.waiting-text,.copy-link-btn,.random-toggle-btn { display:flex; align-items:center; gap:7px; }
+.random-btn { display:grid; place-items:center; }
+.queue-section { margin:28px 0; }
+.queue-buttons { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; }
+.queue-btn { min-height:92px; border-width:1px; border-radius:10px; }
+.queue-lb-btn { grid-column:1/-1; width:auto; justify-self:center; padding:10px 34px; border:0; }
+.home-divider { margin:30px 0 20px; }
+.home-secondary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:18px; border:0; }
+.home-action-group { border:0; min-width:0; }
+.home-action-btn { min-height:64px; border:1px solid rgba(129,140,248,.28); border-radius:10px; box-shadow:none; background:rgba(15,23,48,.45); }
+.ha-expand { margin-top:8px; border:1px solid rgba(129,140,248,.22); border-radius:10px; box-shadow:none; background:rgba(9,14,29,.72); }
+@media(max-width:820px){.queue-buttons,.home-secondary{grid-template-columns:1fr 1fr}.home-action-group:last-child{grid-column:1/-1}}
+@media(max-width:680px){.home-primary,.country-pick-section,.queue-buttons,.home-secondary{grid-template-columns:1fr}.home-action-group:last-child{grid-column:auto}.my-pick{padding-right:0;border-right:0}.ready-section{grid-column:auto}.players-row{gap:10px}}
+
 .error-message {
   background: #2d0f1a;
   color: #ff3366;
@@ -869,6 +913,7 @@
 }
 
 .rejoin-banner-sub strong { color: #c0c5e8; }
+.rejoin-banner-clock-note { display:block; margin-top:4px; color:#f3c879; font-size:12px; }
 
 .rejoin-banner-actions {
   display: flex;

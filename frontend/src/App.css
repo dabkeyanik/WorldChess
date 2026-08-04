@@ -22,6 +22,7 @@ body {
   display: flex;
   flex-direction: column;
 }
+.ui-icon { display:block; flex:none; }
 
 .connection-message {
   position: sticky;

@@ -30,3 +30,37 @@ def test_medium_bot_does_not_repeat_observed_knight_blunder():
 
     assert selected is not None
     assert (selected.from_pos.to_notation(), selected.to_pos.to_notation()) != ("e5", "d3")
+
+
+_INDIA_JAPAN_LINE = [
+    ("e2", "e4"), ("d7", "d5"), ("e4", "d5"), ("d8", "d5"),
+    ("b1", "c3"), ("d5", "e5"), ("d1", "e2"), ("f7", "f6"),
+    ("g1", "f3"), ("e5", "e2"), ("f1", "e2"), ("g8", "a2"),
+    ("c3", "d5"), ("e8", "d8"), ("f3", "d4"), ("c8", "g4"),
+    ("f2", "f3"), ("g4", "h5"), ("d4", "e6"), ("d8", "e8"),
+    ("e6", "f8"), ("c7", "c5"), ("d5", "f6"), ("g7", "f6"),
+]
+
+
+def _india_japan_reported_position(plies: int = 24) -> GameEngine:
+    engine = GameEngine(Country.INDIA, Country.JAPAN)
+    for start, end in _INDIA_JAPAN_LINE[:plies]:
+        _move(engine, start, end)
+    return engine
+
+
+def test_reported_f8_indian_knight_has_legal_moves():
+    """Exact position from the August 4 screenshot."""
+    engine = _india_japan_reported_position()
+    knight = engine.board.get_piece(Position.from_notation("f8"))
+    assert knight is not None
+    assert {m.to_pos.to_notation() for m in engine.get_effective_legal_moves(knight)} == {
+        "d7", "e6", "g6", "h7",
+    }
+
+
+def test_medium_bot_avoids_reported_c5_king_safety_blunder():
+    engine = _india_japan_reported_position(plies=21)
+    selected = _run_search(engine, Color.BLACK, max_depth=2)
+    assert selected is not None
+    assert (selected.from_pos.to_notation(), selected.to_pos.to_notation()) == ("e8", "f7")

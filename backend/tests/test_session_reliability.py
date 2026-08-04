@@ -1,4 +1,5 @@
 import time
+from unittest.mock import patch
 
 from app.models.session import GameSession
 from app.models.engine import GameEngine
@@ -86,3 +87,18 @@ def test_engine_json_round_trip_preserves_playable_state():
     assert len(restored.move_history) == 2
     assert restored.board.get_piece(Position.from_notation("e4")).type == PieceType.PAWN
     assert restored.make_move(Move(Position.from_notation("b1"), Position.from_notation("c3")))
+
+
+def test_engine_json_round_trip_does_not_restart_active_clock():
+    engine = GameEngine(Country.NORMAL, Country.UK)
+    engine.white_time = 900
+    engine.turn_start = 1_000
+
+    with patch("app.models.engine.time.time", return_value=1_030):
+        persisted = engine.to_persistence_dict()
+    with patch("app.models.engine.time.time", return_value=1_050):
+        restored = GameEngine.from_persistence_dict(persisted)
+        state = restored.get_game_state()
+
+    assert restored.turn_start == 1_000
+    assert state["white_time"] == 850

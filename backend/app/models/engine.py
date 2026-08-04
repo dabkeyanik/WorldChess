@@ -104,9 +104,6 @@ class GameEngine:
 
     def to_persistence_dict(self) -> Dict:
         """Versioned, JSON-safe engine state; never contains executable data."""
-        elapsed = 0 if self.game_over else max(0.0, time.time() - self.turn_start)
-        white_time = self.white_time - elapsed if self.current_player == Color.WHITE else self.white_time
-        black_time = self.black_time - elapsed if self.current_player == Color.BLACK else self.black_time
         pieces = []
         for piece in self.board.get_all_pieces(Color.WHITE) + self.board.get_all_pieces(Color.BLACK):
             pieces.append({
@@ -115,7 +112,7 @@ class GameEngine:
                 "id": piece.id,
             })
         return {
-            "version": 1,
+            "version": 2,
             "white_country": self.white_country.value,
             "black_country": self.black_country.value,
             "pieces": pieces,
@@ -127,14 +124,20 @@ class GameEngine:
             "game_over": self.game_over,
             "winner": self.winner.value if self.winner else None,
             "termination_reason": self.termination_reason,
-            "white_time": max(0.0, white_time), "black_time": max(0.0, black_time),
+            # Persist the base clocks and absolute start of the current turn.
+            # Baking a remaining-time snapshot and resetting turn_start on load
+            # allowed every reload to restart the active player's clock.
+            "white_time": max(0.0, self.white_time),
+            "black_time": max(0.0, self.black_time),
+            "turn_start": self.turn_start,
             "white_rules": self._rules_persistence(self.white_rules),
             "black_rules": self._rules_persistence(self.black_rules),
         }
 
     @classmethod
     def from_persistence_dict(cls, data: Dict) -> "GameEngine":
-        if data.get("version") != 1:
+        version = data.get("version")
+        if version not in (1, 2):
             raise ValueError("Unsupported engine persistence version")
         engine = cls(Country(data["white_country"]), Country(data["black_country"]))
         engine.board.board = [[None for _ in range(8)] for _ in range(8)]
@@ -157,7 +160,10 @@ class GameEngine:
         engine.termination_reason = data.get("termination_reason")
         engine.white_time = float(data.get("white_time", 900))
         engine.black_time = float(data.get("black_time", 900))
-        engine.turn_start = time.time()
+        # V1 stored already-baked remaining time and has no absolute timestamp.
+        # V2 keeps the real turn start so clocks continue through reloads,
+        # worker changes, hidden tabs, and server restarts.
+        engine.turn_start = float(data.get("turn_start", time.time()))
 
         for rules, state in ((engine.white_rules, data.get("white_rules", {})),
                              (engine.black_rules, data.get("black_rules", {}))):
