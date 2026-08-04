@@ -10,6 +10,9 @@ import json
 import logging
 import pickle
 import random
+import secrets
+import hashlib
+import hmac
 import time
 import uuid
 from typing import Dict, List, Optional
@@ -21,6 +24,7 @@ from .types import Country
 from .engine import GameEngine
 
 log = logging.getLogger(__name__)
+_ENGINE_JSON_MAGIC = b"WCJSON1\n"
 
 
 # ---------------------------------------------------------------------------
@@ -34,6 +38,8 @@ class GameSession:
         self.session_id = session_id or str(uuid.uuid4())
         self.white_player_id: Optional[str] = None
         self.black_player_id: Optional[str] = None
+        self.white_player_token_hash: Optional[str] = None
+        self.black_player_token_hash: Optional[str] = None
         self.engine: Optional[GameEngine] = None
         self.status = "waiting"  # waiting | playing | finished
         self.last_activity: float = time.time()
@@ -70,16 +76,48 @@ class GameSession:
     def add_spectator(self, player_id: str) -> None:
         self.spectators.add(player_id)
 
-    def add_player(self, player_id: str) -> bool:
-        if self.white_player_id == player_id or self.black_player_id == player_id:
+    @staticmethod
+    def _hash_player_token(token: str) -> str:
+        return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+    def verify_player_token(self, color: str, token: Optional[str]) -> bool:
+        expected = (self.white_player_token_hash if color == "white"
+                    else self.black_player_token_hash)
+        # Persisted sessions created before seat credentials remain playable.
+        if expected is None:
             return True
+        if not token:
+            return False
+        return hmac.compare_digest(expected, self._hash_player_token(token))
+
+    def _issue_player_token(self, color: str) -> str:
+        token = secrets.token_urlsafe(32)
+        digest = self._hash_player_token(token)
+        if color == "white":
+            self.white_player_token_hash = digest
+        else:
+            self.black_player_token_hash = digest
+        return token
+
+    def add_player(self, player_id: str, existing_token: Optional[str] = None):
+        """Return (added, color, newly_issued_token)."""
+        if self.white_player_id == player_id:
+            if not self.verify_player_token("white", existing_token):
+                return False, None, None
+            token = self._issue_player_token("white") if self.white_player_token_hash is None else None
+            return True, "white", token
+        if self.black_player_id == player_id:
+            if not self.verify_player_token("black", existing_token):
+                return False, None, None
+            token = self._issue_player_token("black") if self.black_player_token_hash is None else None
+            return True, "black", token
         if self.white_player_id is None:
             self.white_player_id = player_id
-            return True
+            return True, "white", self._issue_player_token("white")
         elif self.black_player_id is None:
             self.black_player_id = player_id
-            return True
-        return False
+            return True, "black", self._issue_player_token("black")
+        return False, None, None
 
     def start_game(self, white_country: Country, black_country: Country) -> bool:
         # Starting must be a one-way state transition. A repeated ready/start
@@ -148,6 +186,8 @@ def _meta_dict(s: GameSession) -> dict:
         "session_id": s.session_id,
         "white_player_id": s.white_player_id,
         "black_player_id": s.black_player_id,
+        "white_player_token_hash": getattr(s, "white_player_token_hash", None),
+        "black_player_token_hash": getattr(s, "black_player_token_hash", None),
         "status": s.status,
         "last_activity": s.last_activity,
         "spectators": list(s.spectators),
@@ -185,7 +225,19 @@ def _session_from_row(meta: dict, engine_bytes: Optional[bytes]) -> GameSession:
     for k, v in meta.items():
         setattr(s, k, v)
     s.spectators = set(meta.get("spectators", []))
-    s.engine = pickle.loads(engine_bytes) if engine_bytes else None
+    s.white_player_token_hash = meta.get("white_player_token_hash")
+    s.black_player_token_hash = meta.get("black_player_token_hash")
+    if not engine_bytes:
+        s.engine = None
+    else:
+        raw = bytes(engine_bytes)
+        if raw.startswith(_ENGINE_JSON_MAGIC):
+            payload = json.loads(raw[len(_ENGINE_JSON_MAGIC):].decode("utf-8"))
+            s.engine = GameEngine.from_persistence_dict(payload)
+        else:
+            # One-way compatibility for sessions saved before the JSON format.
+            # The next save automatically migrates them.
+            s.engine = pickle.loads(raw)
     return s
 
 
@@ -286,7 +338,10 @@ class SessionManager:
         """Write one session to Postgres (called within an active connection)."""
         try:
             meta_json = json.dumps(_meta_dict(s))
-            engine_bytes = Binary(pickle.dumps(s.engine)) if s.engine else None
+            engine_bytes = None
+            if s.engine:
+                payload = json.dumps(s.engine.to_persistence_dict(), separators=(",", ":"))
+                engine_bytes = Binary(_ENGINE_JSON_MAGIC + payload.encode("utf-8"))
             conn = self._get_conn()
             with conn.cursor() as cur:
                 cur.execute(

@@ -1,6 +1,7 @@
 import time
 
 from app.models.session import GameSession
+from app.models.engine import GameEngine
 from app.models.types import Country, Move, PieceType, Position
 
 
@@ -60,3 +61,28 @@ def test_pawn_cannot_promote_to_king():
                    promotion_to=PieceType.KING)
     assert not engine.make_move(illegal)
     assert engine.board.get_piece(Position.from_notation("a7")) is pawn
+
+
+def test_new_player_seat_requires_private_token_to_rejoin():
+    session = GameSession("seat-test")
+    added, color, token = session.add_player("player_alpha")
+    assert added and color == "white" and token
+    assert session.verify_player_token("white", token)
+    assert not session.verify_player_token("white", "wrong-token")
+    assert session.add_player("player_alpha", "wrong-token")[0] is False
+    assert session.add_player("player_alpha", token)[0] is True
+
+
+def test_engine_json_round_trip_preserves_playable_state():
+    engine = GameEngine(Country.FRANCE, Country.INDIA)
+    assert engine.make_move(Move(Position.from_notation("e2"), Position.from_notation("e4")))
+    assert engine.make_move(Move(Position.from_notation("g8"), Position.from_notation("f6")))
+
+    restored = GameEngine.from_persistence_dict(engine.to_persistence_dict())
+
+    assert restored.current_player == engine.current_player
+    assert restored.white_country == Country.FRANCE
+    assert restored.black_country == Country.INDIA
+    assert len(restored.move_history) == 2
+    assert restored.board.get_piece(Position.from_notation("e4")).type == PieceType.PAWN
+    assert restored.make_move(Move(Position.from_notation("b1"), Position.from_notation("c3")))

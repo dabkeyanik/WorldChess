@@ -4,6 +4,11 @@ import axios, { AxiosInstance } from 'axios';
 import { GameState, GameSession } from '../types/game';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || '/api';
+const seatTokenKey = (sessionId: string) => `worldchess_seat_token_${sessionId}`;
+
+export function getSeatToken(sessionId: string): string | null {
+  return localStorage.getItem(seatTokenKey(sessionId));
+}
 
 class GameAPI {
   private api: AxiosInstance;
@@ -14,6 +19,14 @@ class GameAPI {
       headers: {
         'Content-Type': 'application/json',
       },
+    });
+    this.api.interceptors.request.use(config => {
+      const match = config.url?.match(/\/session\/([^/?]+)/);
+      if (match) {
+        const token = getSeatToken(match[1]);
+        if (token) config.headers.set('X-Player-Token', token);
+      }
+      return config;
     });
   }
 
@@ -51,11 +64,21 @@ class GameAPI {
     return response.data;
   }
 
-  async joinSession(sessionId: string, playerId: string, username?: string): Promise<{ player_color: string }> {
+  async getSessionStreamTicket(sessionId: string, playerId: string): Promise<string> {
+    const response = await this.api.post(`/session/${sessionId}/stream-ticket`, { player_id: playerId });
+    return response.data.ticket;
+  }
+
+  async joinSession(sessionId: string, playerId: string, username?: string): Promise<{ player_color: string; player_token?: string }> {
+    const existingToken = getSeatToken(sessionId);
     const response = await this.api.post(`/session/${sessionId}/join`, {
       player_id: playerId,
       ...(username ? { username } : {}),
+      ...(existingToken ? { player_token: existingToken } : {}),
     });
+    if (response.data.player_token) {
+      localStorage.setItem(seatTokenKey(sessionId), response.data.player_token);
+    }
     return response.data;
   }
 
