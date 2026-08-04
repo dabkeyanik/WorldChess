@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { FriendsData, FriendRequest, GameInvite, User } from '../types/user';
 import { friendsApi } from '../utils/friendsApi';
 import './FriendsPanel.css';
+import UiIcon from './UiIcon';
 
 interface FriendsPanelProps {
   authUser: User;
@@ -23,6 +24,7 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
   const [sentIds, setSentIds] = useState<Set<string>>(new Set());
   const [challengingId, setChallengingId] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [removeTarget, setRemoveTarget] = useState<{ id: string; name: string } | null>(null);
   const [actionError, setActionError] = useState('');
 
   useEffect(() => {
@@ -63,8 +65,14 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
   };
 
   const handleRemoveFriend = async (otherId: string, name: string) => {
-    if (!confirm(`Remove ${name} from friends?`)) return;
-    try { await friendsApi.removeFriend(otherId, authToken); }
+    setRemoveTarget({ id: otherId, name });
+  };
+
+  const confirmRemoveFriend = async () => {
+    if (!removeTarget) return;
+    const { id } = removeTarget;
+    setRemoveTarget(null);
+    try { await friendsApi.removeFriend(id, authToken); }
     catch { /* silently ignore */ }
   };
 
@@ -89,12 +97,26 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
     <div className="fp-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
       <div className="friends-panel">
 
+        {removeTarget && (
+          <div className="fp-confirm-scrim" role="dialog" aria-modal="true" aria-label="Remove friend">
+            <div className="fp-confirm">
+              <span className="fp-confirm-kicker">SOCIAL CONTROL</span>
+              <h3>Remove {removeTarget.name}?</h3>
+              <p>They will disappear from your friends list. You can add them again later.</p>
+              <div>
+                <button onClick={() => setRemoveTarget(null)}>Cancel</button>
+                <button className="fp-confirm-danger" onClick={confirmRemoveFriend}>Remove friend</button>
+              </div>
+            </div>
+          </div>
+        )}
+
         <div className="fp-header">
           <span className="fp-title">
             Friends
             {badge > 0 && <span className="fp-badge">{badge}</span>}
           </span>
-          <button className="fp-close" onClick={onClose} aria-label="Close">✕</button>
+          <button className="fp-close" onClick={onClose} aria-label="Close"><UiIcon name="close" /></button>
         </div>
 
         <div className="fp-code-row">

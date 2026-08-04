@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { gameAPI } from '../utils/api';
 import './Leaderboard.css';
+import UiIcon from './UiIcon';
 
 interface LeaderboardEntry {
   rank: number;
@@ -29,9 +30,10 @@ const Leaderboard: React.FC<LeaderboardProps> = ({ currentUserId, onClose }) => 
   return (
     <div className="lb-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
       <div className="lb-modal">
+        <div className="arena-modal-art arena-modal-art--network"><span>GLOBAL RANKING</span></div>
         <div className="lb-header">
           <h2 className="lb-title">Leaderboard</h2>
-          <button className="lb-close" onClick={onClose}>✕</button>
+          <button className="lb-close" onClick={onClose} aria-label="Close"><UiIcon name="close" /></button>
         </div>
         {loading ? (
           <p className="lb-loading">Loading...</p>

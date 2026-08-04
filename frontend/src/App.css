@@ -971,6 +971,8 @@ code {
   color: #e8eaff;
 }
 
+.app-modal-actions--row{flex-direction:row}.app-modal-actions--row>*{flex:1}.app-modal-btn--danger{background:rgba(159,48,61,.15);color:#f0a7ae;border-color:rgba(240,167,174,.35)}
+
 .app-modal--match .app-modal-btn--primary {
   background: #1a3a1a;
   color: #4cff72;
@@ -985,3 +987,6 @@ code {
   box-shadow: none;
 }
 .app-modal-btn--secondary:hover { color: #6870b0; border-color: #3a4080; }
+
+/* Unified lightweight notices and confirmations */
+.app-modal-overlay{background:rgba(1,6,16,.84);backdrop-filter:blur(12px)}.app-modal{width:min(460px,calc(100vw - 28px));max-width:460px;padding:34px;border:1px solid rgba(214,188,121,.3);border-radius:20px;background:linear-gradient(180deg,#0b1930,#07101f);box-shadow:0 38px 110px rgba(0,0,0,.68);font-family:Inter,system-ui,sans-serif}.app-modal::before{content:'MATCH CONTROL';display:block;margin-bottom:12px;color:#79dca2;font:700 10px/1 system-ui;letter-spacing:.2em}.app-modal-title{color:#f2e7cc;font:500 31px/1 Georgia,serif;letter-spacing:-.02em;text-transform:none}.app-modal-body{color:#9fabb9;font:14px/1.55 Inter,system-ui,sans-serif}.app-modal-btn{min-height:43px;border:1px solid rgba(214,188,121,.24);border-radius:7px;box-shadow:none;font:650 13px Inter,system-ui,sans-serif;letter-spacing:0;text-transform:none}.app-modal-btn--primary{background:#79dca2;color:#06120d;border-color:#79dca2;box-shadow:none}.app-modal-btn--primary:hover{transform:translateY(-2px);box-shadow:0 12px 30px rgba(0,0,0,.22)}.notification-message,.error-message,.connection-message{border-width:1px!important;border-radius:9px!important;box-shadow:0 14px 38px rgba(0,0,0,.26)!important;font-family:Inter,system-ui,sans-serif!important;letter-spacing:0!important}

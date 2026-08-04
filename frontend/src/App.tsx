@@ -58,6 +58,7 @@ const App: React.FC = () => {
   const [searchingQueue, setSearchingQueue] = useState<'ranked' | 'casual_random' | 'casual_choice' | null>(null);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [showCodex, setShowCodex] = useState(false);
+  const [confirmingRejoinDismiss, setConfirmingRejoinDismiss] = useState(false);
 
   // Effective player ID: registered account ID when logged in, guest ID otherwise
   const effectivePlayerId = authUser ? authUser.id : guestId;
@@ -550,7 +551,17 @@ const App: React.FC = () => {
   const handleDeclineRejoin = async () => {
     if (!rejoinSession) return;
     if (rejoinSession.sess.status === 'playing') {
-      if (!window.confirm('Resign this active game and remove it from your home screen?')) return;
+      setConfirmingRejoinDismiss(true);
+      return;
+    }
+    localStorage.removeItem('worldchess_last_session');
+    setRejoinSession(null);
+  };
+
+  const confirmDeclineRejoin = async () => {
+    if (!rejoinSession) return;
+    setConfirmingRejoinDismiss(false);
+    if (rejoinSession.sess.status === 'playing') {
       try {
         await gameAPI.resign(
           rejoinSession.sess.session_id,
@@ -600,6 +611,19 @@ const App: React.FC = () => {
             <p className="app-modal-body">Your opponent has left the lobby. The game has been cancelled.</p>
             <div className="app-modal-actions">
               <button className="app-modal-btn app-modal-btn--primary" onClick={() => setOpponentLeftPopup(false)}>OK</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmingRejoinDismiss && (
+        <div className="app-modal-overlay" role="dialog" aria-modal="true" aria-label="Resign active game">
+          <div className="app-modal">
+            <p className="app-modal-title">Leave active match?</p>
+            <p className="app-modal-body">This game is still live. Leaving will resign your seat and award the match to your opponent.</p>
+            <div className="app-modal-actions app-modal-actions--row">
+              <button className="app-modal-btn app-modal-btn--secondary" onClick={() => setConfirmingRejoinDismiss(false)}>Keep playing</button>
+              <button className="app-modal-btn app-modal-btn--danger" onClick={confirmDeclineRejoin}>Resign match</button>
             </div>
           </div>
         </div>

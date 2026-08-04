@@ -394,7 +394,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     <span className="qb-desc">Unrated · Pick your country</span>
                   </span>
                 </button>
-                <button className="queue-lb-btn" onClick={onShowLeaderboard}>🏆 Leaderboard</button>
+                <button className="queue-lb-btn" onClick={onShowLeaderboard}><UiIcon name="trophy" size={16} /> Leaderboard</button>
               </div>
             )}
           </div>
@@ -409,7 +409,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
             </div>
             <div className="home-action-group">
               <button className={`home-action-btn${showBrowse ? ' is-open' : ''}`} onClick={() => openOnly('browse')}>
-                <span className="ha-icon">🌍</span>
+                <span className="ha-icon"><UiIcon name="globe" /></span>
                 <span className="ha-label">Browse Open Games</span>
                 {lobbyList.length > 0 && <span className="browse-badge">{lobbyList.length}</span>}
                 <span className="ha-arrow">{showBrowse ? '▲' : '▼'}</span>
@@ -438,7 +438,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
             <div className="home-action-group">
               <button className={`home-action-btn${showPrivate ? ' is-open' : ''}`} onClick={() => openOnly('private')}>
-                <span className="ha-icon">🤝</span>
+                <span className="ha-icon"><UiIcon name="handshake" /></span>
                 <span className="ha-label">Play a Friend</span>
                 <span className="ha-arrow">{showPrivate ? '▲' : '▼'}</span>
               </button>
