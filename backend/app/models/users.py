@@ -5,7 +5,7 @@ No password hashes are stored here — Supabase Auth owns authentication.
 """
 
 import time
-import random
+import secrets
 import string
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -18,7 +18,8 @@ import psycopg2.pool
 
 
 def _gen_friend_code() -> str:
-    return ''.join(random.choices(string.ascii_uppercase + string.digits, k=6))
+    alphabet = string.ascii_uppercase + string.digits
+    return ''.join(secrets.choice(alphabet) for _ in range(6))
 
 
 @dataclass
@@ -445,9 +446,9 @@ class UserDatabase:
                 'id':            r['id'],
                 'opponent':      opp_name,
                 'outcome':       outcome,
-                'rating_before': round(rating_before) if rating_before else None,
-                'rating_after':  round(rating_after)  if rating_after  else None,
-                'change':        round(change)         if change        else None,
+                'rating_before': round(rating_before) if rating_before is not None else None,
+                'rating_after':  round(rating_after)  if rating_after is not None else None,
+                'change':        round(change)         if change is not None else None,
                 'played_at':     r['played_at'],
                 'color':         'white' if is_white else 'black',
             })

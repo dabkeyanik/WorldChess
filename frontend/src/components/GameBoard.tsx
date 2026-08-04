@@ -487,12 +487,15 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       const showFile = isFlipped ? rank === 7 : rank === 0;
 
       squares.push(
-        <div
+        <button
+          type="button"
           key={notation}
           className={`square ${isLight ? 'light' : 'dark'} ${isSelected ? 'selected' : ''} ${
             isLegal ? 'legal-move' : ''
           } ${isPoisoned ? 'poisoned-piece' : ''} ${isCartelBoss ? 'cartel-boss' : ''} ${isTarget ? 'target-square' : ''}`}
           onClick={() => handleSquareClick(notation)}
+          aria-label={`${notation}${piece ? `, ${piece.color} ${piece.type}` : ', empty'}${isLegal ? ', legal destination' : ''}`}
+          aria-pressed={isSelected}
         >
           {showRank && <span className="coord-rank">{rank + 1}</span>}
           {showFile && <span className="coord-file">{'abcdefgh'[file]}</span>}
@@ -506,7 +509,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
           )}
           {overlay && <span className="piece-badge">{overlay}</span>}
           {isLegal && <div className="legal-indicator" />}
-        </div>
+        </button>
       );
     }
   }

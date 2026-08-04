@@ -59,18 +59,6 @@ class GameAPI {
     return response.data;
   }
 
-  async startGame(
-    sessionId: string,
-    whiteCountry: string,
-    blackCountry: string,
-  ): Promise<GameSession> {
-    const response = await this.api.post(`/session/${sessionId}/start`, {
-      white_country: whiteCountry,
-      black_country: blackCountry,
-    });
-    return response.data;
-  }
-
   async makeMove(
     sessionId: string,
     from: string,
@@ -138,13 +126,15 @@ class GameAPI {
     return res.data;
   }
 
-  async queueStatus(queueType: string, playerId: string): Promise<{ in_queue: boolean; matched: boolean; session_id?: string; player_color?: string }> {
-    const res = await this.api.get(`/queue/${queueType}/status`, { params: { player_id: playerId } });
+  async queueStatus(queueType: string, playerId: string, token?: string): Promise<{ in_queue: boolean; matched: boolean; session_id?: string; player_color?: string }> {
+    const headers = token ? { Authorization: `Bearer ${token}` } : undefined;
+    const res = await this.api.get(`/queue/${queueType}/status`, { params: { player_id: playerId }, headers });
     return res.data;
   }
 
-  async leaveQueue(queueType: string, playerId: string): Promise<void> {
-    await this.api.delete(`/queue/${queueType}`, { params: { player_id: playerId } });
+  async leaveQueue(queueType: string, playerId: string, token?: string): Promise<void> {
+    const headers = token ? { Authorization: `Bearer ${token}` } : undefined;
+    await this.api.delete(`/queue/${queueType}`, { params: { player_id: playerId }, headers });
   }
 
   async submitBan(sessionId: string, playerColor: string, country: string, playerId: string): Promise<void> {

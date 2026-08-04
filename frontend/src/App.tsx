@@ -54,6 +54,7 @@ const App: React.FC = () => {
   const [opponentLeftPopup, setOpponentLeftPopup] = useState(false);
   const [error, setError] = useState<string>('');
   const [notification, setNotification] = useState<string>('');
+  const [connectionState, setConnectionState] = useState<'live' | 'connecting' | 'reconnecting'>('connecting');
   const [searchingQueue, setSearchingQueue] = useState<'ranked' | 'casual_random' | 'casual_choice' | null>(null);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [pieceTheme, setPieceTheme] = useState<PieceTheme>(
@@ -242,20 +243,25 @@ const App: React.FC = () => {
     authApi.me(authToken).then(setAuthUser).catch(() => {});
   }, [session?.white_elo_change, session?.black_elo_change]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Subscribe to server-sent session updates — retries up to 5× before giving up
+  // Subscribe to server-sent updates. Temporary network failures must never
+  // discard an active game; poll while reconnecting and keep retrying SSE.
   useEffect(() => {
     if (!session?.session_id) return;
     let es: EventSource | null = null;
     let cancelled = false;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
     let retries = 0;
     const sessionId = session.session_id;
 
     const connect = () => {
       if (cancelled) return;
+      setConnectionState(retries ? 'reconnecting' : 'connecting');
       es = new EventSource(`/api/session/${sessionId}/stream?player_id=${effectivePlayerId}`);
+      es.onopen = () => setConnectionState('live');
       es.onmessage = async (e) => {
         retries = 0;
+        setConnectionState('live');
         const updated: GameSession = JSON.parse(e.data);
         setSession(updated);
         if (updated.rematch_session_id && !isSpectator) {
@@ -279,24 +285,23 @@ const App: React.FC = () => {
         if (es?.readyState === EventSource.CLOSED) {
           es?.close();
           retries += 1;
-          if (retries >= 5) {
-            setSession(null);
-            setPlayerColor(null);
-            setIsSpectator(false);
-            setScreen('lobby');
-            setError('Connection lost. Please create a new game.');
-          } else {
-            retryTimer = setTimeout(connect, 1500 * retries);
-          }
+          setConnectionState('reconnecting');
+          const delay = Math.min(1000 * Math.pow(2, Math.min(retries, 5)), 30000);
+          retryTimer = setTimeout(connect, delay);
         }
       };
     };
 
+    pollTimer = setInterval(() => {
+      if (cancelled || es?.readyState === EventSource.OPEN) return;
+      gameAPI.getSession(sessionId, effectivePlayerId).then(setSession).catch(() => {});
+    }, 5000);
     connect();
     return () => {
       cancelled = true;
       es?.close();
       if (retryTimer) clearTimeout(retryTimer);
+      if (pollTimer) clearInterval(pollTimer);
     };
   }, [session?.session_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -309,6 +314,19 @@ const App: React.FC = () => {
     }, 30000);
     return () => clearInterval(id);
   }, [session?.session_id, session?.bot_color, isSpectator, effectivePlayerId]);
+
+  // Protect users from accidentally closing a live human game. Browser wording
+  // is intentionally controlled by the browser for security.
+  useEffect(() => {
+    const active = session?.status === 'playing' && !session.bot_color && !isSpectator;
+    if (!active) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [session?.status, session?.bot_color, isSpectator]);
 
   // ── Auth handlers ──────────────────────────────────────────────────────────
 
@@ -495,14 +513,14 @@ const App: React.FC = () => {
     if (!searchingQueue) return;
     const q = searchingQueue;
     setSearchingQueue(null);
-    try { await gameAPI.leaveQueue(q, effectivePlayerId); } catch { /* ignore */ }
+    try { await gameAPI.leaveQueue(q, effectivePlayerId, authToken ?? undefined); } catch { /* ignore */ }
   };
 
   useEffect(() => {
     if (!searchingQueue) return;
     const id = setInterval(async () => {
       try {
-        const result = await gameAPI.queueStatus(searchingQueue, effectivePlayerId);
+        const result = await gameAPI.queueStatus(searchingQueue, effectivePlayerId, authToken ?? undefined);
         if (result.matched && result.session_id) {
           setSearchingQueue(null);
           await handleJoinSession(result.session_id);
@@ -510,7 +528,7 @@ const App: React.FC = () => {
       } catch { /* ignore */ }
     }, 2000);
     return () => clearInterval(id);
-  }, [searchingQueue, effectivePlayerId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [searchingQueue, effectivePlayerId, authToken]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Friends handlers ────────────────────────────────────────────────────────
 
@@ -563,8 +581,26 @@ const App: React.FC = () => {
     setRejoinSession(null);
   };
 
-  const handleDeclineRejoin = () => {
-    if (rejoinSession) localStorage.removeItem('worldchess_last_session');
+  const handleDeclineRejoin = async () => {
+    if (!rejoinSession) return;
+    if (rejoinSession.sess.status === 'playing') {
+      if (!window.confirm('Resign this active game and remove it from your home screen?')) return;
+      try {
+        await gameAPI.resign(
+          rejoinSession.sess.session_id,
+          rejoinSession.color,
+          effectivePlayerId,
+        );
+      } catch (err: any) {
+        // If the server already finished the game, it is safe to dismiss. Other
+        // failures should keep the recovery banner available.
+        if (err?.response?.status !== 400) {
+          setError('Could not resign the active game. You can still rejoin it.');
+          return;
+        }
+      }
+    }
+    localStorage.removeItem('worldchess_last_session');
     setRejoinSession(null);
   };
 
@@ -679,6 +715,11 @@ const App: React.FC = () => {
 
       {notification && <div className="notification-message">{notification}</div>}
       {error && <div className="error-message">{error}</div>}
+      {session && connectionState !== 'live' && (
+        <div className="connection-message" role="status">
+          {connectionState === 'connecting' ? 'Connecting to game…' : 'Connection interrupted — retrying safely…'}
+        </div>
+      )}
 
       {screen === 'lobby' && (() => {
         const isBanning = !!(

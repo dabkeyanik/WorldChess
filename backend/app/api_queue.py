@@ -112,6 +112,17 @@ def _ttl_cutoff() -> str:
     return str(time.time() - _QUEUE_TTL)
 
 
+def _require_ranked_identity(request: Request, queue_type: str, player_id: str) -> None:
+    if queue_type != 'ranked':
+        return
+    token = request.headers.get('Authorization', '').removeprefix('Bearer ').strip()
+    payload = decode_token(token) if token else None
+    if not payload:
+        raise HTTPException(401, 'Ranked queue requires a logged-in account')
+    if payload.get('sub') != player_id:
+        raise HTTPException(403, 'Queue player does not match authenticated account')
+
+
 def _try_match(queue_type: str, pid: str, username: str):
     """Run the Lua script; if a match is found create the session and store
     result keys for both players.  Returns a FastAPI-ready dict or None."""
@@ -177,10 +188,7 @@ def join_queue(request: Request, queue_type: str, body: JoinQueueBody):
     if queue_type not in QUEUE_KEYS:
         raise HTTPException(400, 'Invalid queue type')
 
-    if queue_type == 'ranked':
-        token = request.headers.get('Authorization', '').removeprefix('Bearer ').strip()
-        if not token or not decode_token(token):
-            raise HTTPException(401, 'Ranked queue requires a logged-in account')
+    _require_ranked_identity(request, queue_type, body.player_id)
 
     pid      = body.player_id
     username = (body.username or '').strip() or pid[:8]
@@ -200,9 +208,10 @@ def join_queue(request: Request, queue_type: str, body: JoinQueueBody):
 
 
 @router.get('/{queue_type}/status')
-def queue_status(queue_type: str, player_id: str):
+def queue_status(request: Request, queue_type: str, player_id: str):
     if queue_type not in QUEUE_KEYS:
         raise HTTPException(400, 'Invalid queue type')
+    _require_ranked_identity(request, queue_type, player_id)
 
     pid = player_id
 
@@ -232,9 +241,10 @@ def queue_status(queue_type: str, player_id: str):
 
 
 @router.delete('/{queue_type}')
-def leave_queue(queue_type: str, player_id: str):
+def leave_queue(request: Request, queue_type: str, player_id: str):
     if queue_type not in QUEUE_KEYS:
         raise HTTPException(400, 'Invalid queue type')
+    _require_ranked_identity(request, queue_type, player_id)
     redis_sync.hdel(QUEUE_KEYS[queue_type], player_id)
     redis_sync.delete(_match_key(queue_type, player_id))
     return {'ok': True}

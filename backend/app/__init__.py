@@ -5,6 +5,8 @@ Main FastAPI application
 import os
 import asyncio
 import logging
+import time
+import uuid
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,7 +18,7 @@ from .api import router, limiter, _auto_concede_loop
 from .api_auth import router as auth_router
 from .api_friends import router as friends_router
 from .api_queue import router as queue_router
-from .state import session_manager, user_db
+from .state import session_manager, user_db, redis_sync
 
 log = logging.getLogger(__name__)
 
@@ -54,6 +56,25 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 
+
+@app.middleware("http")
+async def request_logging(request, call_next):
+    """One searchable line per request, with an ID users can report."""
+    request_id = request.headers.get("x-request-id") or uuid.uuid4().hex[:12]
+    started = time.perf_counter()
+    try:
+        response = await call_next(request)
+    except Exception:
+        log.exception("request_failed id=%s method=%s path=%s", request_id,
+                      request.method, request.url.path)
+        raise
+    duration_ms = (time.perf_counter() - started) * 1000
+    response.headers["X-Request-ID"] = request_id
+    log.info("request id=%s method=%s path=%s status=%s duration_ms=%.1f",
+             request_id, request.method, request.url.path,
+             response.status_code, duration_ms)
+    return response
+
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
@@ -68,6 +89,25 @@ app.include_router(router, prefix="/api")
 app.include_router(auth_router, prefix="/api")
 app.include_router(friends_router, prefix="/api")
 app.include_router(queue_router, prefix="/api")
+
+
+@app.get("/api/health/ready")
+async def readiness():
+    """Dependency-aware readiness check for deploys and incident diagnosis."""
+    checks = {"postgres": False, "redis": False}
+    try:
+        await asyncio.to_thread(session_manager._get_conn)
+        checks["postgres"] = True
+    except Exception:
+        log.exception("Postgres readiness check failed")
+    try:
+        checks["redis"] = bool(await asyncio.to_thread(redis_sync.ping))
+    except Exception:
+        log.exception("Redis readiness check failed")
+    if not all(checks.values()):
+        from fastapi.responses import JSONResponse
+        return JSONResponse({"status": "unavailable", "checks": checks}, status_code=503)
+    return {"status": "ready", "checks": checks}
 
 FRONTEND_DIST = os.path.join(os.path.dirname(__file__), "..", "..", "frontend", "dist")
 
