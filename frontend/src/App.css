@@ -36,6 +36,15 @@ body {
 .App[data-theme="pixel"] .lobby .home-tagline { font-family:Inter,ui-sans-serif,system-ui,sans-serif; letter-spacing:.01em; text-transform:none; }
 .App[data-theme="pixel"] .lobby .btn,.App[data-theme="pixel"] .lobby .queue-btn,.App[data-theme="pixel"] .lobby .home-action-btn,.App[data-theme="pixel"] .lobby .diff-selector-btn { box-shadow:none; }
 .App[data-theme="pixel"] .lobby .btn:hover,.App[data-theme="pixel"] .lobby .queue-btn:hover,.App[data-theme="pixel"] .lobby .home-action-btn:hover { box-shadow:none; }
+@media(min-width:901px){
+  .App:has(.home-hero-copy){height:100vh;overflow:hidden}
+  .App[data-theme="pixel"] .lobby .queue-btn,.App[data-theme="pixel"] .lobby .queue-btn--ranked{border-width:0 0 1px;border-style:solid;border-color:rgba(148,163,184,.14);border-radius:0;background:transparent;box-shadow:none}
+  .App[data-theme="pixel"] .lobby:has(.arena-core) .queue-btn{position:absolute}
+  .App[data-theme="pixel"] .lobby .queue-btn:hover:not(:disabled){border-color:rgba(113,208,167,.4);background:linear-gradient(90deg,rgba(99,102,217,.08),transparent)}
+  .App[data-theme="pixel"] .lobby .home-action-btn{border-width:0 0 1px;border-style:solid;border-color:rgba(148,163,184,.14);border-radius:0;background:transparent;box-shadow:none}
+  .App[data-theme="pixel"] .lobby .home-action-btn:hover{border-color:#71d0a7;background:linear-gradient(90deg,rgba(99,102,217,.08),transparent)}
+  .App[data-theme="pixel"] .lobby .queue-lb-btn{border:0;background:transparent;box-shadow:none}
+}
 
 .connection-message {
   position: sticky;

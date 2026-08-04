@@ -237,15 +237,18 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
         <div className="lobby-section">
           <div className="home-header">
             <div className="home-hero-copy">
-              <span className="home-eyebrow">Chess, rewritten by nations</span>
-              <h2>Every country<br />changes the board.</h2>
-              <p className="home-tagline">Capture the royal. Master the ability. Expect the unexpected.</p>
+              <span className="home-eyebrow">World Chess</span>
+              <h2>World Arena</h2>
+              <p className="home-tagline">Compete. Adapt. Conquer.</p>
             </div>
-            <div className="home-hero-board" aria-hidden="true">
-              <span className="hero-piece hero-piece--one">♞</span>
-              <span className="hero-piece hero-piece--two">♜</span>
-              <span className="hero-piece hero-piece--three">♛</span>
-            </div>
+          </div>
+
+          <div className="arena-core" aria-hidden="true">
+            <span className="arena-orbit arena-orbit--outer" />
+            <span className="arena-orbit arena-orbit--middle" />
+            <span className="arena-orbit arena-orbit--inner" />
+            <span className="arena-core-crown">♛</span>
+            <span className="arena-core-royal">♔</span>
           </div>
 
           {/* ── Active game banner ────────────────────────────────── */}
@@ -277,8 +280,8 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
           <div className="home-primary">
             <div className="home-section-heading">
               <span>Practice</span>
-              <h3>Challenge the machine</h3>
-              <p>Choose how hard the bot fights back.</p>
+              <h3>Bot match</h3>
+              <p>Sharpen your strategy against the machine.</p>
             </div>
             <div className="diff-selector" ref={diffRef}>
               <button
@@ -329,8 +332,8 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
           <div className="queue-section">
             <div className="home-section-heading home-section-heading--online">
               <span>Play online</span>
-              <h3>Enter the arena</h3>
-              <p>Find a match in the format you want.</p>
+              <h3>Find an opponent</h3>
+              <p>Three formats, one global arena.</p>
             </div>
             {searchingQueue ? (
               <div className="queue-searching">
@@ -380,7 +383,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
           <div className="home-secondary">
             <div className="home-secondary-intro">
               <span>More ways to play</span>
-              <p>Open tables, private challenges, and a quick rules primer.</p>
+              <p>Private tables, open challenges, and the rules.</p>
             </div>
             <div className="home-action-group">
               <button className="home-action-btn" onClick={() => setShowBrowse(v => !v)}>
@@ -472,6 +475,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
         </div>
       ) : (
         <div className="lobby-section lobby-section--ingame">
+          <div className="match-lobby-art" aria-hidden="true" />
           <div className="ingame-header">
             <span className="ingame-badge">GAME LOBBY</span>
             <div className="session-link-row">
