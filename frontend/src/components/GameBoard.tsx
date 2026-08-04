@@ -871,6 +871,26 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
         </div>
       </div>
 
+      <aside className="match-rules-rail" aria-label="Match country rules">
+        <header>
+          <span>COUNTRY INTELLIGENCE</span>
+          <h3>Rules in play</h3>
+        </header>
+        {(['white', 'black'] as const).map(color => {
+          const key = color === 'white' ? gameState.white_country : gameState.black_country;
+          const description = COUNTRY_DESCRIPTIONS[key];
+          return description ? (
+            <section className={`match-rule-set match-rule-set--${color}`} key={color}>
+              <button onClick={() => setShowRules(true)}>
+                <span>{description.emoji}</span>
+                <span><small>{color}</small><strong>{description.name}</strong></span>
+              </button>
+              <ul>{description.rules.map(rule => <li key={rule}>{rule}</li>)}</ul>
+            </section>
+          ) : null;
+        })}
+      </aside>
+
       {showRules && (
         <div className="rules-scrim" onMouseDown={() => setShowRules(false)}>
           <aside className="info-panel info-panel--open" onMouseDown={e => e.stopPropagation()} aria-label="Country intelligence">

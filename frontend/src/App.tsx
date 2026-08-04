@@ -202,6 +202,7 @@ const App: React.FC = () => {
       es = new EventSource(`/api/session/${sessionId}/stream?ticket=${encodeURIComponent(ticket)}`);
       es.onopen = () => setConnectionState('live');
       es.onmessage = async (e) => {
+        if (cancelled) return;
         retries = 0;
         setConnectionState('live');
         const updated: GameSession = JSON.parse(e.data);
@@ -236,7 +237,7 @@ const App: React.FC = () => {
 
     pollTimer = setInterval(() => {
       if (cancelled || es?.readyState === EventSource.OPEN) return;
-      gameAPI.getSession(sessionId, effectivePlayerId).then(setSession).catch(() => {});
+      gameAPI.getSession(sessionId, effectivePlayerId).then(updated => { if (!cancelled) setSession(updated); }).catch(() => {});
     }, 5000);
     connect();
     return () => {

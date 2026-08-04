@@ -138,6 +138,8 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const [lobbyList, setLobbyList] = useState<LobbyEntry[]>([]);
   const [showPrivate, setShowPrivate] = useState(false);
   const [showHowTo, setShowHowTo] = useState(false);
+  const [showBotSetup, setShowBotSetup] = useState(false);
+  const [launching, setLaunching] = useState<{ label: string; tone: string } | null>(null);
   const diffRef = useRef<HTMLDivElement>(null);
   const homeActionsRef = useRef<HTMLDivElement>(null);
 
@@ -156,6 +158,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
         setShowPrivate(false);
         setShowHowTo(false);
       }
+      if (!(e.target as Element).closest?.('.home-primary')) setShowBotSetup(false);
     };
     document.addEventListener('mousedown', closeHomePanels);
     return () => document.removeEventListener('mousedown', closeHomePanels);
@@ -165,6 +168,15 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
     setShowBrowse(panel === 'browse' ? value => !value : false);
     setShowPrivate(panel === 'private' ? value => !value : false);
     setShowHowTo(panel === 'how' ? value => !value : false);
+  };
+
+  const launch = (label: string, tone: string, action: () => void) => {
+    if (launching) return;
+    setLaunching({ label, tone });
+    window.setTimeout(() => {
+      action();
+      setLaunching(null);
+    }, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 80 : 620);
   };
 
   useEffect(() => {
@@ -252,6 +264,13 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
   return (
     <div className="lobby">
+      {launching && (
+        <div className={`arena-launch arena-launch--${launching.tone}`} role="status" aria-live="polite">
+          <div className="arena-launch-map" />
+          <div className="arena-launch-rings"><span /><span /><span /></div>
+          <div className="arena-launch-copy"><small>ROUTE CONFIRMED</small><strong>{launching.label}</strong><span>Entering the arena</span></div>
+        </div>
+      )}
       {!session ? (
         <div className="lobby-section">
           <div className="home-header">
@@ -300,12 +319,16 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
           {/* ── Difficulty selector + Play vs Bot ─────────────────── */}
           <div className="home-primary">
-            <div className="home-section-heading">
-              <span>Practice</span>
-              <h3>Bot match</h3>
-              <p>Sharpen your strategy against the machine.</p>
-            </div>
-            <div className="diff-selector" ref={diffRef}>
+            <button className={`arena-mode-trigger${showBotSetup ? ' is-open' : ''}`} onClick={() => setShowBotSetup(value => !value)}>
+              <span className="arena-mode-icon"><UiIcon name="bot" /></span>
+              <span><strong>Bot Match</strong><small>Solo · Choose difficulty</small></span>
+              <span className="arena-mode-arrow">→</span>
+            </button>
+            {showBotSetup && <div className="bot-setup-drawer ha-expand">
+              <span className="drawer-kicker">PRACTICE CONFIGURATION</span>
+              <h3>Challenge the machine</h3>
+              <p>Choose how deeply the bot searches before entering the arena.</p>
+              <div className="diff-selector" ref={diffRef}>
               <button
                 type="button"
                 className="diff-selector-btn"
@@ -344,10 +367,10 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
               )}
             </div>
 
-            <button className="btn btn-start" onClick={() => onCreateBotGame(difficulty)}>
-              ▶ Play vs Bot
+            <button className="btn btn-start" onClick={() => launch(`${difficulty.charAt(0).toUpperCase() + difficulty.slice(1)} Bot`, 'practice', () => onCreateBotGame(difficulty))}>
+              Start bot match
             </button>
-
+            </div>}
           </div>
 
           {/* ── Queues ───────────────────────────────────────────── */}
@@ -369,7 +392,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
               <div className="queue-buttons">
                 <button
                   className="queue-btn queue-btn--ranked"
-                  onClick={() => onJoinQueue('ranked')}
+                  onClick={() => launch('Ranked', 'ranked', () => onJoinQueue('ranked'))}
                   disabled={authLoading || !isLoggedIn}
                   title={(!authLoading && !isLoggedIn) ? 'Log in to play ranked' : undefined}
                 >
@@ -380,14 +403,14 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   </span>
                   {!authLoading && !isLoggedIn && <span className="qb-lock">🔒</span>}
                 </button>
-                <button className="queue-btn queue-btn--casual-random" onClick={() => onJoinQueue('casual_random')}>
+                <button className="queue-btn queue-btn--casual-random" onClick={() => launch('Casual Random', 'casual', () => onJoinQueue('casual_random'))}>
                   <span className="qb-icon"><UiIcon name="dice" /></span>
                   <span className="qb-content">
                     <span className="qb-name">Casual Random</span>
                     <span className="qb-desc">Unrated · Ban 1 · Random country</span>
                   </span>
                 </button>
-                <button className="queue-btn queue-btn--casual-choice" onClick={() => onJoinQueue('casual_choice')}>
+                <button className="queue-btn queue-btn--casual-choice" onClick={() => launch('Casual Choice', 'choice', () => onJoinQueue('casual_choice'))}>
                   <span className="qb-icon">🌍</span>
                   <span className="qb-content">
                     <span className="qb-name">Casual Choice</span>
@@ -416,7 +439,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
               </button>
               {showBrowse && (
                 <div className="ha-expand">
-                  <button className="btn btn-secondary browse-create-btn" onClick={onCreatePublicSession}>
+                  <button className="btn btn-secondary browse-create-btn" onClick={() => launch('New Open Match', 'casual', onCreatePublicSession)}>
                     + Create Public Game
                   </button>
                   {lobbyList.length === 0 ? (
@@ -426,7 +449,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       <div key={entry.session_id} className="browse-entry">
                         <span className="browse-entry-id">#{entry.session_id.slice(0, 8)}</span>
                         <span className="browse-entry-status">Waiting for player</span>
-                        <button className="btn btn-primary browse-join-btn" onClick={() => onJoinSession(entry.session_id)}>
+                        <button className="btn btn-primary browse-join-btn" onClick={() => launch('Open Match', 'casual', () => onJoinSession(entry.session_id))}>
                           Join
                         </button>
                       </div>
@@ -444,7 +467,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
               </button>
               {showPrivate && (
                 <div className="ha-expand">
-                  <button onClick={onCreateSession} className="btn btn-secondary">
+                  <button onClick={() => launch('New Private Match', 'choice', onCreateSession)} className="btn btn-secondary">
                     Create Private Game
                   </button>
                   <div className="join-section">
@@ -465,7 +488,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       onKeyDown={e => e.key === 'Enter' && sessionIdInput && onJoinSession(sessionIdInput)}
                     />
                     <button
-                      onClick={() => onJoinSession(sessionIdInput)}
+                      onClick={() => launch('Private Match', 'choice', () => onJoinSession(sessionIdInput))}
                       className="btn btn-secondary"
                       disabled={!sessionIdInput}
                     >
