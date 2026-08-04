@@ -1123,3 +1123,37 @@
 .lobby-section--ingame{position:relative;overflow:hidden}
 .match-lobby-art{height:clamp(120px,18vw,210px);margin:-1px -1px 24px;background:linear-gradient(90deg,rgba(5,12,25,.12),rgba(5,12,25,.72) 50%,rgba(5,12,25,.12)),url('/assets/match-lobby-banner.png') center/cover no-repeat;border-bottom:1px solid rgba(216,188,115,.22);mask-image:linear-gradient(to bottom,#000 70%,transparent)}
 @media(max-width:700px){.match-lobby-art{height:120px;margin-bottom:12px}}
+
+/* Theme-continuity pass: arena utilities become a deliberate command dock. */
+@media(min-width:901px){
+  .lobby-section:not(.lobby-section--ingame):has(.arena-core){height:calc(100vh - 70px);width:min(1380px,100%)}
+  .home-header{left:4%;top:7%}
+  .lobby-section:not(.lobby-section--ingame):has(.arena-core)>.rejoin-banner{position:absolute;z-index:20;left:50%;top:3%;width:min(520px,42vw);margin:0;transform:translateX(-50%);border:1px solid rgba(214,188,121,.32);border-radius:14px;background:rgba(5,15,32,.9);box-shadow:0 18px 55px rgba(0,0,0,.34);backdrop-filter:blur(12px)}
+  .lobby-section:not(.lobby-section--ingame):has(.arena-core)>.rejoin-banner:hover{transform:translateX(-50%) translateY(-2px)}
+  .arena-core{top:50%}
+  .home-primary{left:12%;bottom:13%}
+  .home-action-group:nth-of-type(3){right:7%;bottom:14%}
+  .queue-btn--ranked{left:7%!important;top:38%!important}
+  .queue-btn--casual-random{right:3%!important;top:27%!important}
+  .queue-btn--casual-choice{right:2%!important;top:47%!important}
+  .home-secondary::before{content:'';position:absolute;z-index:1;left:2.5%;right:2.5%;bottom:0;height:58px;border-top:1px solid rgba(214,188,121,.2);background:linear-gradient(180deg,rgba(4,12,28,.15),rgba(4,12,28,.8));pointer-events:none}
+  .home-action-group:nth-of-type(2),.home-action-group:nth-of-type(4),.queue-lb-btn{z-index:2;bottom:1.1%}
+  .home-action-group:nth-of-type(2){left:4%}.home-action-group:nth-of-type(4){right:4%}
+  .home-action-btn.is-open{color:#d9c17e!important;text-shadow:0 0 18px rgba(217,193,126,.28)}
+  .home-action-group .ha-expand{position:fixed;z-index:100;left:50%!important;right:auto!important;bottom:72px!important;width:min(620px,calc(100vw - 48px))!important;max-height:min(430px,60vh);overflow:auto;margin:0!important;padding:24px!important;transform:translateX(-50%);border:1px solid rgba(214,188,121,.35)!important;border-radius:18px!important;background:linear-gradient(145deg,rgba(9,22,44,.98),rgba(4,12,27,.98))!important;box-shadow:0 30px 90px rgba(0,0,0,.65),inset 0 1px rgba(255,255,255,.04)!important;animation:arena-drawer-in .2s ease-out}
+  .home-action-group .ha-expand::before{content:'ARENA SERVICES';display:block;margin-bottom:18px;color:#71d0a7;font:700 10px/1 system-ui;letter-spacing:.2em}
+  .howto-list{display:grid;gap:14px;padding:0;list-style:none}.howto-list li{padding:0 0 14px;border-bottom:1px solid rgba(255,255,255,.09);color:#c4cedb;line-height:1.55}
+  @keyframes arena-drawer-in{from{opacity:0;transform:translate(-50%,12px) scale(.98)}}
+}
+
+/* Match lobby: artwork, players and controls share one visual plane. */
+.lobby-section--ingame{width:min(1040px,calc(100% - 32px));max-width:1040px;padding:0 44px 38px;border:1px solid rgba(214,188,121,.24);background:linear-gradient(180deg,#071426,#091227 42%,#08101f);box-shadow:0 28px 90px rgba(0,0,0,.42)}
+.match-lobby-art{height:230px;margin:0 -44px -74px;mask-image:linear-gradient(to bottom,#000 55%,transparent 100%)}
+.ingame-header{position:relative;z-index:2;padding:18px 0;border-bottom-color:rgba(214,188,121,.25)}
+.ingame-badge{color:#79dba1}.session-code{color:#b7c2d0}.copy-link-btn{border-color:rgba(121,219,161,.32);color:#9ee5ba}
+.lobby-section--ingame .players-row{position:relative;z-index:2;margin:18px 0 22px;padding:0;gap:22px;min-height:112px}
+.lobby-section--ingame .player-slot{min-height:82px;padding:16px;border:1px solid rgba(255,255,255,.09);border-radius:14px;background:rgba(4,11,23,.62);backdrop-filter:blur(8px)}
+.lobby-section--ingame .player-slot--me{border-color:rgba(121,219,161,.45);box-shadow:inset 0 0 30px rgba(121,219,161,.04)}
+.country-pick-section{border-top:1px solid rgba(214,188,121,.16)}
+.country-card{border-color:rgba(214,188,121,.24)!important;background:rgba(255,255,255,.025)!important}
+@media(max-width:700px){.lobby-section--ingame{width:100%;padding:0 16px 24px}.match-lobby-art{height:150px;margin:0 -16px -45px}}
