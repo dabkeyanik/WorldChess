@@ -1184,6 +1184,12 @@
 .in-game-actions{display:grid;grid-template-columns:1fr;gap:8px}.btn-offer-draw,.btn-resign{box-sizing:border-box;width:100%;min-height:40px;padding:9px 12px;border:1px solid rgba(163,177,194,.12);border-radius:7px;background:rgba(5,14,30,.36);color:#c5d0dc;backdrop-filter:blur(5px)}.btn-offer-draw svg,.btn-resign svg{opacity:.72}.btn-offer-draw{border-left:2px solid rgba(121,220,162,.42)}.btn-resign{border-left:2px solid rgba(235,139,149,.4);color:#d9a3a8}.btn-offer-draw:hover{border-color:rgba(121,220,162,.4);background:rgba(121,220,162,.055)}.btn-resign:hover{border-color:rgba(235,139,149,.38);background:rgba(164,45,58,.055)}
 @media(max-width:1320px){.game-container{grid-template-columns:minmax(210px,250px) auto;grid-template-areas:'activity board';gap:30px}.match-rules-rail{display:none}.board-col{--sq:clamp(56px,5.5vw,70px)}}
 
+@media(min-width:1321px){
+  .game-container{grid-template-columns:minmax(290px,320px) auto minmax(260px,320px);gap:clamp(30px,3vw,52px);padding-left:clamp(28px,3vw,48px);padding-right:clamp(28px,3vw,48px)}
+  .game-info{box-sizing:border-box;width:100%;padding-right:30px;padding-left:4px}
+  .game-status,.move-history-panel{width:100%}
+}
+
 .game-end-content.result-modal{width:min(700px,calc(100vw - 32px));max-width:700px;min-height:620px;padding:330px 54px 42px;background:linear-gradient(180deg,transparent 0 270px,#09172b 326px),url('/assets/arena-results.png') center top/100% 330px no-repeat,#09172b}.result-modal .rematch-area{margin:18px 0}.result-modal .result-message{margin-bottom:12px}.result-modal .play-again-btn{min-width:150px}
 
 /* Unified World Arena dialogs */

@@ -170,12 +170,15 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
     setShowHowTo(panel === 'how' ? value => !value : false);
   };
 
-  const launch = (label: string, tone: string, action: () => void) => {
+  const launch = (label: string, tone: string, action: () => void | Promise<void>) => {
     if (launching) return;
     setLaunching({ label, tone });
-    window.setTimeout(() => {
-      action();
-      setLaunching(null);
+    window.setTimeout(async () => {
+      try {
+        await action();
+      } finally {
+        setLaunching(null);
+      }
     }, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 80 : 620);
   };
 
@@ -261,6 +264,35 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
   };
 
   if (loading) return <div className="lobby">Loading...</div>;
+
+  if (!session && searchingQueue) {
+    const queueMeta = {
+      ranked: { title: 'Ranked', eyebrow: 'RATED MATCH', detail: 'Ban one nation · Random assignment', tone: 'ranked' },
+      casual_random: { title: 'Casual Random', eyebrow: 'UNRATED MATCH', detail: 'Ban one nation · Random assignment', tone: 'random' },
+      casual_choice: { title: 'Casual Choice', eyebrow: 'UNRATED MATCH', detail: 'Choose your nation before play', tone: 'choice' },
+    }[searchingQueue];
+    return (
+      <div className={`lobby queue-hunt queue-hunt--${queueMeta.tone}`}>
+        <div className="queue-hunt-map" aria-hidden="true" />
+        <div className="queue-hunt-radar" aria-hidden="true">
+          <span className="queue-hunt-sweep" />
+          <span className="queue-hunt-ping queue-hunt-ping--one" />
+          <span className="queue-hunt-ping queue-hunt-ping--two" />
+          <span className="queue-hunt-royal">♔</span>
+        </div>
+        <section className="queue-hunt-copy" aria-live="polite">
+          <span className="queue-hunt-eyebrow">{queueMeta.eyebrow}</span>
+          <h2>{queueMeta.title}</h2>
+          <p>{queueMeta.detail}</p>
+          <div className="queue-hunt-status"><span /> Searching the world arena</div>
+        </section>
+        <div className="queue-hunt-footer">
+          <div><small>SEARCH STATUS</small><strong>Looking for a compatible opponent</strong></div>
+          <button onClick={onLeaveQueue}><UiIcon name="close" size={16} /> Cancel search</button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="lobby">
@@ -524,15 +556,22 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
           <div className="lobby-radar" aria-hidden="true"><span /><span /><span /></div>
           <div className="ingame-header">
             <span className="ingame-badge">GAME LOBBY</span>
-            <div className="session-link-row">
-              <code className="session-code">{session.session_id.slice(0, 8)}</code>
-              <button
-                type="button"
-                className={`copy-link-btn${copied ? ' copy-link-btn--copied' : ''}`}
-                onClick={handleCopyLink}
-              >
-                {copied ? 'Copied' : <><UiIcon name="link" size={16} /> Copy link</>}
-              </button>
+            <div className="lobby-command-actions">
+              <div className="session-link-row">
+                <code className="session-code">{session.session_id.slice(0, 8)}</code>
+                <button
+                  type="button"
+                  className={`copy-link-btn${copied ? ' copy-link-btn--copied' : ''}`}
+                  onClick={handleCopyLink}
+                >
+                  {copied ? 'Copied' : <><UiIcon name="link" size={16} /> Copy link</>}
+                </button>
+              </div>
+              {!isSpectator && session.status === 'waiting' && (
+                <button type="button" className="cancel-session-btn" onClick={onCancelSession}>
+                  Leave match
+                </button>
+              )}
             </div>
           </div>
 
@@ -564,16 +603,6 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
           })()}
 
           {isSpectator && <p className="spectating-label"><UiIcon name="eye" size={16} /> Spectating</p>}
-
-          {!isSpectator && session.status === 'waiting' && (
-            <button
-              type="button"
-              className="btn btn-secondary cancel-session-btn"
-              onClick={onCancelSession}
-            >
-              ✕ Leave & Cancel Game
-            </button>
-          )}
 
           {!isSpectator && playerColor && countries.length > 0 && (
             <div className="country-pick-section">
