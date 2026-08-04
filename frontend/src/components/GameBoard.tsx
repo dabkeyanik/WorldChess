@@ -688,7 +688,9 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
               <div key={color} className={`gs-player-row${isActive ? ' gs-player-row--active' : ''}`}>
                 <span className="gs-color-dot" style={{ background: color === 'white' ? '#e8eaff' : '#1a1c2c', border: '2px solid #5b6fff' }} />
                 <span className="gs-player-name">{username ?? (color === 'white' ? 'White' : 'Black')}</span>
-                <span className="gs-country">{desc ? `${desc.emoji} ${desc.name}` : country}</span>
+                <button className="gs-country gs-country-link" onClick={() => setShowRules(true)} title={`View ${desc?.name ?? country} abilities`}>
+                  {desc ? `${desc.emoji} ${desc.name}` : country}
+                </button>
               </div>
             );
           })}
@@ -777,10 +779,6 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
               <button className="btn-resign" onClick={handleResign}><UiIcon name="flag" size={16} /> Resign</button>
             </div>
           )}
-          <button className="rules-toggle" onClick={() => setShowRules(true)}>
-            Country intelligence
-            <span>{COUNTRY_DESCRIPTIONS[gameState.white_country]?.emoji} vs {COUNTRY_DESCRIPTIONS[gameState.black_country]?.emoji}</span>
-          </button>
           {isColombiaPlayer && myCartelBossTarget && (
             <p style={{ marginTop: '8px' }}>
               Target: <strong>{myCartelBossTarget}</strong>
