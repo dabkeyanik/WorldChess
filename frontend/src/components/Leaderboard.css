@@ -103,3 +103,9 @@
 
 .lb-rating { color: #5b6fff; font-size: 17px; flex-shrink: 0; width: 56px; text-align: right; }
 .lb-rd     { color: #3a4080; font-size: 13px; flex-shrink: 0; width: 50px; text-align: right; }
+
+.lb-overlay { background:rgba(2,6,18,.78); backdrop-filter:blur(8px); }
+.lb-modal { max-width:560px; border:1px solid rgba(143,162,255,.2); border-radius:18px; box-shadow:0 32px 90px rgba(0,0,0,.45); background:#10182d; }
+.lb-header { padding:22px 24px; border-bottom:1px solid rgba(148,163,184,.14); }.lb-title { font:780 22px/1.1 Inter,ui-sans-serif,system-ui,sans-serif; letter-spacing:-.025em; color:#f1f5f9; }
+.lb-close,.lb-loading,.lb-empty,.lb-row,.lb-rank-h,.lb-username-h,.lb-rating-h,.lb-rd-h { font-family:Inter,ui-sans-serif,system-ui,sans-serif; letter-spacing:0; }
+.lb-row { padding:12px 24px; border-color:rgba(148,163,184,.08); font-size:14px; }.lb-row--me{background:rgba(99,102,217,.12);border-left-color:#71d0a7}.lb-rating{color:#9aabff}

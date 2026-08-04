@@ -133,3 +133,9 @@
   text-align: right;
   flex-shrink: 0;
 }
+
+.gh-overlay { background:rgba(2,6,18,.78); backdrop-filter:blur(8px); }
+.gh-modal { width:680px; border:1px solid rgba(143,162,255,.2); border-radius:18px; box-shadow:0 32px 90px rgba(0,0,0,.45); background:#10182d; overflow:hidden; }
+.gh-header { padding:22px 24px; border-bottom:1px solid rgba(148,163,184,.14); }.gh-title { font:780 22px/1.1 Inter,ui-sans-serif,system-ui,sans-serif; letter-spacing:-.025em; text-transform:none; color:#f1f5f9; }
+.gh-close,.gh-empty,.gh-outcome,.gh-opponent,.gh-change,.gh-rating,.gh-time { font-family:Inter,ui-sans-serif,system-ui,sans-serif; letter-spacing:0; }
+.gh-row { padding:14px 22px; border-bottom-color:rgba(148,163,184,.08); }.gh-row:hover{background:rgba(99,102,217,.07)}

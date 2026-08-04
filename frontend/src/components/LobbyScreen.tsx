@@ -236,8 +236,16 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
       {!session ? (
         <div className="lobby-section">
           <div className="home-header">
-            <h2>World Chess</h2>
-            <p className="home-tagline">No check. No mate. Just war.</p>
+            <div className="home-hero-copy">
+              <span className="home-eyebrow">Chess, rewritten by nations</span>
+              <h2>Every country<br />changes the board.</h2>
+              <p className="home-tagline">Capture the royal. Master the ability. Expect the unexpected.</p>
+            </div>
+            <div className="home-hero-board" aria-hidden="true">
+              <span className="hero-piece hero-piece--one">♞</span>
+              <span className="hero-piece hero-piece--two">♜</span>
+              <span className="hero-piece hero-piece--three">♛</span>
+            </div>
           </div>
 
           {/* ── Active game banner ────────────────────────────────── */}
@@ -267,6 +275,11 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
           {/* ── Difficulty selector + Play vs Bot ─────────────────── */}
           <div className="home-primary">
+            <div className="home-section-heading">
+              <span>Practice</span>
+              <h3>Challenge the machine</h3>
+              <p>Choose how hard the bot fights back.</p>
+            </div>
             <div className="diff-selector" ref={diffRef}>
               <button
                 type="button"
@@ -314,6 +327,11 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
           {/* ── Queues ───────────────────────────────────────────── */}
           <div className="queue-section">
+            <div className="home-section-heading home-section-heading--online">
+              <span>Play online</span>
+              <h3>Enter the arena</h3>
+              <p>Find a match in the format you want.</p>
+            </div>
             {searchingQueue ? (
               <div className="queue-searching">
                 <span className="queue-spinner" />
@@ -360,6 +378,10 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
           {/* ── Secondary actions ─────────────────────────────────── */}
           <div className="home-secondary">
+            <div className="home-secondary-intro">
+              <span>More ways to play</span>
+              <p>Open tables, private challenges, and a quick rules primer.</p>
+            </div>
             <div className="home-action-group">
               <button className="home-action-btn" onClick={() => setShowBrowse(v => !v)}>
                 <span className="ha-icon">🌍</span>

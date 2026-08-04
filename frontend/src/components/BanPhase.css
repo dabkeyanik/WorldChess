@@ -121,3 +121,13 @@
   text-align: center;
   letter-spacing: 1px;
 }
+
+/* Unified competitive surface */
+.ban-phase { max-width:980px; padding:52px 24px; gap:26px; font-family:Inter,ui-sans-serif,system-ui,sans-serif; }
+.ban-title { font:780 34px/1.1 Inter,ui-sans-serif,system-ui,sans-serif; letter-spacing:-.035em; color:#f1f5f9; }
+.ban-subtitle,.ban-player-label,.ban-pill,.ban-option-name,.ban-submit-btn,.ban-error,.ban-waiting { font-family:Inter,ui-sans-serif,system-ui,sans-serif; letter-spacing:0; }
+.ban-subtitle { color:#91a0b9; font-size:14px; }.ban-players{gap:40px}.ban-pill{border-width:1px;border-radius:999px;padding:7px 13px;font-size:12px}
+.ban-grid { grid-template-columns:repeat(auto-fill,minmax(145px,1fr)); gap:12px; }
+.ban-option { min-height:92px; padding:14px; border:1px solid rgba(143,162,255,.2); border-radius:12px; background:rgba(17,25,51,.7); }
+.ban-option:hover { transform:translateY(-2px); border-color:#8fa2ff; background:#172242; }.ban-option--selected{border-color:#ef7d88;background:rgba(127,29,45,.28)}
+.ban-submit-btn { max-width:360px; align-self:center; border:0; border-radius:10px; box-shadow:none; background:#ef7d88; color:#16070a; font-size:14px; font-weight:800; }
