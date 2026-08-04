@@ -16,7 +16,7 @@ function _g2project(r: number, rd: number, rOpp: number, rdOpp: number, score: n
 }
 import { GameSession, GameState, GamePiece, HistoryEntry } from '../types/game';
 import { gameAPI } from '../utils/api';
-import { notationToCoordinates, coordinatesToNotation, getPieceSymbol, getPieceImageSrc, PieceTheme } from '../utils/chess';
+import { notationToCoordinates, coordinatesToNotation, getPieceSymbol } from '../utils/chess';
 import { COUNTRY_DESCRIPTIONS } from '../utils/countryDescriptions';
 import './GameBoard.css';
 
@@ -26,15 +26,13 @@ interface GameBoardProps {
   playerId: string;
   isSpectator: boolean;
   botColor: 'white' | 'black' | null;
-  pieceTheme: PieceTheme;
-  customPieceImages?: Record<string, string>;
   onRematch: () => void;
   onDeclineRematch: () => void;
   onSessionUpdate: (updated: GameSession) => void;
   onGoHome: () => void;
 }
 
-const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, isSpectator, botColor, pieceTheme, customPieceImages, onRematch, onDeclineRematch, onSessionUpdate, onGoHome }) => {
+const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, isSpectator, botColor, onRematch, onDeclineRematch, onSessionUpdate, onGoHome }) => {
   const [gameState, setGameState] = useState<GameState | null>(session.game_state);
   const [selectedSquare, setSelectedSquare] = useState<string | null>(null);
   const [legalMoves, setLegalMoves] = useState<string[]>([]);
@@ -49,9 +47,9 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   const [whiteClock, setWhiteClock] = useState<number>(session.game_state?.white_time ?? 900);
   const [blackClock, setBlackClock] = useState<number>(session.game_state?.black_time ?? 900);
   const [botThinking, setBotThinking] = useState(false);
+  const [presenceNow, setPresenceNow] = useState(() => Date.now() / 1000);
   const botThinkingRef = useRef(false);
   const [showEndModal, setShowEndModal] = useState(true);
-  const [showRules, setShowRules] = useState(false);
 
   // Sync game state when parent session updates (App.tsx owns the poll)
   useEffect(() => {
@@ -79,6 +77,11 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     }, 100);
     return () => clearInterval(id);
   }, [gameState?.current_player, gameState?.game_over]);
+
+  useEffect(() => {
+    const id = setInterval(() => setPresenceNow(Date.now() / 1000), 1000);
+    return () => clearInterval(id);
+  }, []);
 
   // Trigger bot move when it's the bot's turn
   useEffect(() => {
@@ -155,7 +158,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   const FILES = 'abcdefgh';
   const _symColor = playerColor ?? 'white';
   const PIECE_SYMBOLS: Record<string, string> = Object.fromEntries(
-    ['king','queen','rook','bishop','knight','pawn'].map(t => [t, getPieceSymbol(t, _symColor, pieceTheme)])
+    ['king','queen','rook','bishop','knight','pawn'].map(t => [t, getPieceSymbol(t, _symColor, 'pixel')])
   );
 
   const getStartingPiece = (file: number, rank: number): string | null => {
@@ -215,29 +218,8 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     return null;
   };
 
-  const renderPieceContent = (type: string, color: string, extraClass?: string) => {
-    if (pieceTheme === 'images') {
-      const src = customPieceImages?.[`${color}-${type}`] ?? getPieceImageSrc(type, color);
-      return (
-        <>
-          <img
-            src={src}
-            alt={`${color} ${type}`}
-            className={`piece-img${extraClass ? ` ${extraClass}` : ''}`}
-            draggable={false}
-            onError={(e) => {
-              e.currentTarget.style.display = 'none';
-              const fallback = e.currentTarget.nextElementSibling as HTMLElement | null;
-              if (fallback) fallback.style.display = '';
-            }}
-          />
-          <span className="piece-img-fallback" style={{ display: 'none' }}>
-            {getPieceSymbol(type, color, 'pixel')}
-          </span>
-        </>
-      );
-    }
-    return getPieceSymbol(type, color, pieceTheme);
+  const renderPieceContent = (type: string, color: string) => {
+    return getPieceSymbol(type, color, 'pixel');
   };
 
   const handleCartelBossSelect = async (pos: string) => {
@@ -348,8 +330,9 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
           const moves = await gameAPI.getLegalMoves(session.session_id, square);
           setLegalMoves(moves);
           setError('');
-        } catch (err) {
-          setError('Failed to get legal moves');
+        } catch (err: any) {
+          const detail = err?.response?.data?.detail;
+          setError(detail ? `Couldn't show moves: ${detail}` : 'Couldn’t reach the game server. Tap the piece again.');
           console.error(err);
         }
       } else {
@@ -523,6 +506,10 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   }
 
   const isCurrentPlayer = playerColor === gameState.current_player;
+  const opponentLastActive = playerColor === 'white' ? session.black_last_active : session.white_last_active;
+  const opponentAwayFor = opponentLastActive ? Math.max(0, presenceNow - opponentLastActive) : 0;
+  const abandonmentRemaining = Math.max(0, 300 - opponentAwayFor);
+  const abandonmentClock = `${Math.floor(abandonmentRemaining / 60)}:${Math.floor(abandonmentRemaining % 60).toString().padStart(2, '0')}`;
   const endingLabel: Record<string, string> = {
     royal_capture: 'The opposing royal piece was captured.',
     royal_destroyed: 'The opposing royal piece was destroyed by a country ability.',
@@ -590,7 +577,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
                     title={`${p.type} at ${p.position}`}
                   >
                     <span className={`cartel-boss-pawn-symbol piece-${p.color}`}>
-                      {getPieceSymbol(p.type, p.color, pieceTheme)}
+                      {getPieceSymbol(p.type, p.color, 'pixel')}
                     </span>
                     <span className="cartel-boss-pawn-label">{p.position}</span>
                   </button>
@@ -760,6 +747,15 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
             <p className="waiting">Waiting for opponent...</p>
           )}
           {error && <p className="error">{error}</p>}
+          {!isSpectator && !botColor && !gameState.game_over && opponentAwayFor >= 45 && (
+            <div className="abandonment-warning" role="status">
+              <span className="abandonment-warning-dot" />
+              <div>
+                <strong>Opponent disconnected</strong>
+                <span>Game forfeits in {abandonmentClock} unless they return.</span>
+              </div>
+            </div>
+          )}
           {!isSpectator && !gameState.game_over && (
             <div className="in-game-actions">
               {session.draw_offered_by && session.draw_offered_by !== playerColor ? (
@@ -778,9 +774,6 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
               <button className="btn-resign" onClick={handleResign}>🏳 Resign</button>
             </div>
           )}
-          <button className="rules-toggle" onClick={() => setShowRules(true)}>
-            Country abilities
-          </button>
           {isColombiaPlayer && myCartelBossTarget && (
             <p style={{ marginTop: '8px' }}>
               Target: <strong>{myCartelBossTarget}</strong>
@@ -841,7 +834,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
         )}
       </div>
 
-      <div className="board-col" data-piece-theme={pieceTheme}>
+      <div className="board-col" data-piece-theme="pixel">
         <div className={`captured-bar${topActive ? ' captured-bar--active' : ''}`}>
           <div className="player-bar-identity">
             <span className={`player-avatar player-avatar--${topColor}`}>{topColor === 'white' ? '♙' : '♟'}</span>
@@ -849,7 +842,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
           </div>
           <div className="cap-pieces">
             {topBar.map((p, i) => (
-              <span key={i} className={`cap-piece piece-${p.color}`}>{renderPieceContent(p.type, p.color, 'cap-piece-img')}</span>
+              <span key={i} className={`cap-piece piece-${p.color}`}>{renderPieceContent(p.type, p.color)}</span>
             ))}
           </div>
           <div className={`clock${topActive ? ' clock-active' : ''}${topClock < 60 && botColor !== (isFlipped ? 'white' : 'black') ? ' clock-low' : ''}`}>
@@ -864,7 +857,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
           </div>
           <div className="cap-pieces">
             {bottomBar.map((p, i) => (
-              <span key={i} className={`cap-piece piece-${p.color}`}>{renderPieceContent(p.type, p.color, 'cap-piece-img')}</span>
+              <span key={i} className={`cap-piece piece-${p.color}`}>{renderPieceContent(p.type, p.color)}</span>
             ))}
           </div>
           <div className={`clock${bottomActive ? ' clock-active' : ''}${bottomClock < 60 && botColor !== (isFlipped ? 'black' : 'white') ? ' clock-low' : ''}`}>
@@ -873,29 +866,6 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
         </div>
       </div>
 
-      <div className={`info-panel${showRules ? ' info-panel--open' : ''}`}>
-        <div className="rules-panel-header">
-          <div><span>REFERENCE</span><h3>Country abilities</h3></div>
-          <button onClick={() => setShowRules(false)} aria-label="Close country abilities">✕</button>
-        </div>
-        {[
-          { label: 'White', country: gameState.white_country },
-          { label: 'Black', country: gameState.black_country },
-        ].map(({ label, country }) => {
-          const desc = COUNTRY_DESCRIPTIONS[country];
-          if (!desc) return null;
-          return (
-            <div key={label} className="rules-card">
-              <strong>{desc.emoji} {label}: {desc.name}</strong>
-              <ul>
-                {desc.rules.map((rule, i) => (
-                  <li key={i}>{rule}</li>
-                ))}
-              </ul>
-            </div>
-          );
-        })}
-      </div>
     </div>
   );
 };

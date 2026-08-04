@@ -1,6 +1,6 @@
 /**Main App component */
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import './App.css';
 import { GameSession } from './types/game';
 import { User, FriendsData } from './types/user';
@@ -8,10 +8,9 @@ import { gameAPI } from './utils/api';
 import { authApi } from './utils/authApi';
 import { friendsApi } from './utils/friendsApi';
 import { supabase } from './utils/supabase';
-import { getPieceSymbol, getPieceImageSrc, PieceTheme } from './utils/chess';
-import { matchPieceFilename, saveCustomPieceImages, loadCustomPieceImages, clearCustomPieceImages } from './utils/pieceImageStore';
 import GameBoard from './components/GameBoard';
 import LobbyScreen from './components/LobbyScreen';
+import UiIcon from './components/UiIcon';
 import BanPhase from './components/BanPhase';
 import Leaderboard from './components/Leaderboard';
 import GameHistory from './components/GameHistory';
@@ -57,84 +56,16 @@ const App: React.FC = () => {
   const [connectionState, setConnectionState] = useState<'live' | 'connecting' | 'reconnecting'>('connecting');
   const [searchingQueue, setSearchingQueue] = useState<'ranked' | 'casual_random' | 'casual_choice' | null>(null);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
-  const [pieceTheme, setPieceTheme] = useState<PieceTheme>(
-    () => (localStorage.getItem('wc_piece_theme') as PieceTheme) || 'pixel'
-  );
-  const [customPieceImages, setCustomPieceImages] = useState<Record<string, string>>({});
-  const pieceFolderInputRef = useRef<HTMLInputElement>(null);
 
   // Effective player ID: registered account ID when logged in, guest ID otherwise
   const effectivePlayerId = authUser ? authUser.id : guestId;
 
-  const handlePieceTheme = (t: PieceTheme) => {
-    setPieceTheme(t);
-    localStorage.setItem('wc_piece_theme', t);
-  };
-
-  // Load any previously-uploaded custom piece images from IndexedDB
+  // One cohesive visual theme across the whole product.
   useEffect(() => {
-    loadCustomPieceImages().then(blobs => {
-      const urls: Record<string, string> = {};
-      for (const [key, blob] of Object.entries(blobs)) {
-        urls[key] = URL.createObjectURL(blob);
-      }
-      setCustomPieceImages(urls);
-    });
+    document.body.style.backgroundColor = '#0d0f1a';
+    document.body.style.backgroundImage = 'linear-gradient(rgba(58,64,128,0.07) 1px,transparent 1px),linear-gradient(90deg,rgba(58,64,128,0.07) 1px,transparent 1px)';
+    document.body.style.backgroundSize = '16px 16px';
   }, []);
-
-  const handlePieceFolderUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const fileList = e.target.files;
-    if (!fileList || fileList.length === 0) return;
-
-    const matched: Record<string, Blob> = {};
-    const urls: Record<string, string> = { ...customPieceImages };
-    for (const file of Array.from(fileList)) {
-      const key = matchPieceFilename(file.name);
-      if (key) {
-        matched[key] = file;
-        urls[key] = URL.createObjectURL(file);
-      }
-    }
-
-    if (Object.keys(matched).length === 0) {
-      setNotification('No matching piece images found. Name files like white-king.png, black-pawn.png, etc.');
-      e.target.value = '';
-      return;
-    }
-
-    await saveCustomPieceImages(matched);
-    setCustomPieceImages(urls);
-    setNotification(`Loaded ${Object.keys(matched).length} of 12 piece image(s).`);
-    e.target.value = '';
-  };
-
-  const handleClearPieceImages = async () => {
-    await clearCustomPieceImages();
-    setCustomPieceImages({});
-  };
-
-  // Body background per theme
-  useEffect(() => {
-    const bg: Record<PieceTheme, [string, string, string]> = {
-      pixel:   ['#0d0f1a',
-                'linear-gradient(rgba(58,64,128,0.07) 1px,transparent 1px),linear-gradient(90deg,rgba(58,64,128,0.07) 1px,transparent 1px)',
-                '16px 16px'],
-      retro:   ['#000800',
-                'repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,200,80,0.06) 2px,rgba(0,200,80,0.06) 4px)',
-                'auto'],
-      classic: ['#f2f2f2', 'none', 'auto'],
-      '3d':    ['#0e0903',
-                'repeating-linear-gradient(100deg,rgba(180,120,20,0.04) 0px,rgba(180,120,20,0.04) 1px,transparent 1px,transparent 14px)',
-                'auto'],
-      images:  ['#0d0f1a',
-                'linear-gradient(rgba(58,64,128,0.07) 1px,transparent 1px),linear-gradient(90deg,rgba(58,64,128,0.07) 1px,transparent 1px)',
-                '16px 16px'],
-    };
-    const [color, image, size] = bg[pieceTheme] ?? bg.pixel;
-    document.body.style.backgroundColor = color;
-    document.body.style.backgroundImage = image;
-    document.body.style.backgroundSize  = size;
-  }, [pieceTheme]);
 
   // Auth init via Supabase — must complete before session rejoin runs
   useEffect(() => {
@@ -322,6 +253,23 @@ const App: React.FC = () => {
     }, 30000);
     return () => clearInterval(id);
   }, [session?.session_id, session?.bot_color, isSpectator, effectivePlayerId]);
+
+  // Browsers throttle timers in background tabs. Re-sync from the server as
+  // soon as the page becomes visible so the displayed clock catches up at once.
+  useEffect(() => {
+    if (!session?.session_id) return;
+    const sessionId = session.session_id;
+    const refreshWhenVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      gameAPI.getSession(sessionId, effectivePlayerId).then(setSession).catch(() => {});
+    };
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    window.addEventListener('focus', refreshWhenVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+      window.removeEventListener('focus', refreshWhenVisible);
+    };
+  }, [session?.session_id, effectivePlayerId]);
 
   // Protect users from accidentally closing a live human game. Browser wording
   // is intentionally controlled by the browser for security.
@@ -578,13 +526,21 @@ const App: React.FC = () => {
     catch { /* ignore */ }
   };
 
-  const handleRejoin = () => {
+  const handleRejoin = async () => {
     if (!rejoinSession) return;
     const { sess, color } = rejoinSession;
-    setSession(sess);
+    try {
+      // The home banner is a snapshot. Fetch the authoritative game before
+      // mounting the board so clocks and moves cannot jump backwards.
+      const fresh = await gameAPI.getSession(sess.session_id, effectivePlayerId);
+      setSession(fresh);
+      setScreen(fresh.status === 'playing' ? 'game' : 'lobby');
+    } catch {
+      setError('Could not refresh the active game. Please try again.');
+      return;
+    }
     setPlayerColor(color);
     setIsSpectator(false);
-    setScreen(sess.status === 'playing' ? 'game' : 'lobby');
     window.history.replaceState(null, '', `?session=${sess.session_id}`);
     setRejoinSession(null);
   };
@@ -631,7 +587,7 @@ const App: React.FC = () => {
   const friendsBadge = friendsData.incoming_requests.length + friendsData.invites.length;
 
   return (
-    <div className="App" data-theme={pieceTheme}>
+    <div className="App" data-theme="pixel">
 
 
       {/* ── Opponent left popup ────────────────────────────────────── */}
@@ -658,7 +614,7 @@ const App: React.FC = () => {
                   onClick={() => setShowFriendsPanel(v => !v)}
                   title="Friends"
                 >
-                  👥
+                  <UiIcon name="friends" />
                   {friendsBadge > 0 && <span className="header-badge">{friendsBadge}</span>}
                 </button>
                 <button
@@ -666,7 +622,7 @@ const App: React.FC = () => {
                   onClick={() => setShowGameHistory(v => !v)}
                   title="Game history"
                 >
-                  📋
+                  <UiIcon name="history" />
                 </button>
                 <span className="auth-username">{authUser.username} <span className="auth-elo">{authUser.glicko_rating ? Math.round(authUser.glicko_rating) : (authUser.elo ?? 1500)}</span></span>
                 <button className="auth-logout-btn" onClick={handleLogout}>Logout</button>
@@ -678,47 +634,6 @@ const App: React.FC = () => {
             )}
           </div>
         </div>
-        {screen !== 'game' && <div className="piece-theme-bar">
-          {(['pixel', 'retro', 'classic', '3d', 'images'] as PieceTheme[]).map(t => (
-            <button
-              key={t}
-              className={`piece-theme-btn${pieceTheme === t ? ' active' : ''} ptb-${t}`}
-              onClick={() => handlePieceTheme(t)}
-              title={t.charAt(0).toUpperCase() + t.slice(1)}
-            >
-              {t === 'images' ? (
-                <img src={customPieceImages['white-king'] ?? getPieceImageSrc('king', 'white')} alt="" className="ptb-icon" />
-              ) : (
-                <span>{getPieceSymbol('king', 'white', t)}</span>
-              )}
-              <span className="ptb-label">{t}</span>
-            </button>
-          ))}
-        </div>}
-        {screen !== 'game' && pieceTheme === 'images' && (
-          <div className="piece-upload-bar">
-            <input
-              ref={pieceFolderInputRef}
-              type="file"
-              multiple
-              accept="image/*"
-              style={{ display: 'none' }}
-              onChange={handlePieceFolderUpload}
-              {...{ webkitdirectory: 'true', directory: 'true' }}
-            />
-            <button className="piece-upload-btn" onClick={() => pieceFolderInputRef.current?.click()}>
-              Upload Piece Folder
-            </button>
-            {Object.keys(customPieceImages).length > 0 && (
-              <>
-                <span className="piece-upload-count">{Object.keys(customPieceImages).length}/12 loaded</span>
-                <button className="piece-upload-clear" onClick={handleClearPieceImages}>
-                  Clear
-                </button>
-              </>
-            )}
-          </div>
-        )}
       </header>
 
       {notification && <div className="notification-message">{notification}</div>}
@@ -776,8 +691,6 @@ const App: React.FC = () => {
           playerId={effectivePlayerId}
           isSpectator={isSpectator}
           botColor={(session.bot_color as 'white' | 'black' | null) ?? null}
-          pieceTheme={pieceTheme}
-          customPieceImages={customPieceImages}
           onRematch={handleRematch}
           onDeclineRematch={handleDeclineRematch}
           onSessionUpdate={setSession}

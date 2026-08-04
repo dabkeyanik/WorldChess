@@ -41,7 +41,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <div className="App design-preview" data-theme="pixel">
       <header className="app-header app-header--game"><div className="app-header-row"><button className="home-title-btn">World Chess</button><span className="preview-connected">● Connected</span></div></header>
-      <GameBoard session={session} playerColor="white" playerId="preview-white" isSpectator={false} botColor="black" pieceTheme="classic" onRematch={() => {}} onDeclineRematch={() => {}} onSessionUpdate={() => {}} onGoHome={() => {}} />
+      <GameBoard session={session} playerColor="white" playerId="preview-white" isSpectator={false} botColor="black" onRematch={() => {}} onDeclineRematch={() => {}} onSessionUpdate={() => {}} onGoHome={() => {}} />
     </div>
   </React.StrictMode>,
 );

@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { GameSession } from '../types/game';
 import { gameAPI } from '../utils/api';
 import { COUNTRY_DESCRIPTIONS } from '../utils/countryDescriptions';
+import UiIcon from './UiIcon';
 import './LobbyScreen.css';
 
 interface LobbyEntry {
@@ -248,6 +249,9 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   {rejoinSession.sess.white_username ?? '?'} vs {rejoinSession.sess.black_username ?? '?'}
                   {' · '}playing as <strong>{rejoinSession.color}</strong>
                 </span>
+                {rejoinSession.sess.status === 'playing' && (
+                  <span className="rejoin-banner-clock-note">Your game clock continues while you are away.</span>
+                )}
               </div>
               <div className="rejoin-banner-actions">
                 <button className="rejoin-btn" onClick={onRejoin}>Return</button>
@@ -334,7 +338,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   {!authLoading && !isLoggedIn && <span className="qb-lock">🔒</span>}
                 </button>
                 <button className="queue-btn queue-btn--casual-random" onClick={() => onJoinQueue('casual_random')}>
-                  <span className="qb-icon">🎲</span>
+                  <span className="qb-icon"><UiIcon name="dice" /></span>
                   <span className="qb-content">
                     <span className="qb-name">Casual Random</span>
                     <span className="qb-desc">Unrated · Ban 1 · Random country</span>
@@ -427,7 +431,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
             <div className="home-action-group">
               <button className="home-action-btn" onClick={() => setShowHowTo(v => !v)}>
-                <span className="ha-icon">📖</span>
+                <span className="ha-icon"><UiIcon name="book" /></span>
                 <span className="ha-label">How it works</span>
                 <span className="ha-arrow">{showHowTo ? '▲' : '▼'}</span>
               </button>
@@ -455,7 +459,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 className={`copy-link-btn${copied ? ' copy-link-btn--copied' : ''}`}
                 onClick={handleCopyLink}
               >
-                {copied ? '✓ Copied!' : '🔗 Copy Link'}
+                {copied ? 'Copied' : <><UiIcon name="link" size={16} /> Copy link</>}
               </button>
             </div>
           </div>
@@ -487,7 +491,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
             );
           })()}
 
-          {isSpectator && <p className="spectating-label">👁 Spectating</p>}
+          {isSpectator && <p className="spectating-label"><UiIcon name="eye" size={16} /> Spectating</p>}
 
           {!isSpectator && session.status === 'waiting' && (
             <button
@@ -523,7 +527,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                           onClick={handleRandomizeSpecific}
                           title="Pick a random specific country (you'll see which one)"
                         >
-                          🎲
+                          <UiIcon name="dice" />
                         </button>
                       )}
                     </div>
@@ -532,14 +536,14 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                         className="btn random-toggle-btn"
                         onClick={handleToggleRandom}
                       >
-                        🎲 Go Random (secret — both must choose Random)
+                        <UiIcon name="dice" size={16} /> Go random (secret until start)
                       </button>
                     )}
                   </>
                 ) : (
                   <>
                     <div className="random-chosen">
-                      <span className="random-lock-icon">🎲</span>
+                      <span className="random-lock-icon"><UiIcon name="dice" /></span>
                       <span>You're going <strong>Random</strong> — country revealed at game start</span>
                     </div>
                     {!isReady && (
@@ -568,13 +572,13 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   <span className="color-badge">{playerColor === 'white' ? '⬛ Black' : '⬜ White'}</span>
                 </label>
                 {!bothConnected ? (
-                  <p className="pick-waiting">⏳ Waiting for opponent to join...</p>
+                  <p className="pick-waiting">Waiting for opponent to join…</p>
                 ) : session.bot_color ? (
-                  <p className="opponent-ready">🤖 Bot (auto-picks on ready)</p>
+                  <p className="opponent-ready"><UiIcon name="bot" size={16} /> Bot · chooses when ready</p>
                 ) : opponentReady ? (
-                  <p className="opponent-ready">✅ Ready</p>
+                  <p className="opponent-ready">Ready</p>
                 ) : (
-                  <p className="pick-waiting">⏳ Choosing...</p>
+                  <p className="pick-waiting">Choosing…</p>
                 )}
               </div>
 
@@ -587,11 +591,11 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       onClick={handleReady}
                       disabled={!myChoiceSet}
                     >
-                      ✅ I'm Ready
+                      I’m ready
                     </button>
                   ) : (
                     <div className="ready-state">
-                      <span className="ready-label">✅ You're ready!</span>
+                      <span className="ready-label">You’re ready</span>
                       <button className="btn btn-secondary unready-btn" onClick={handleUnready}>
                         Change my choice
                       </button>
@@ -599,7 +603,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   )}
                   {isReady && !opponentReady && (
                     <p className="pick-waiting" style={{ marginTop: '8px' }}>
-                      ⏳ Waiting for opponent to ready up...
+                      Waiting for opponent to ready up…
                     </p>
                   )}
                 </div>
@@ -609,7 +613,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
           {isSpectator && (
             <div className="spectator-status">
-              <p className="waiting-text">👁 Spectating — waiting for players to start</p>
+              <p className="waiting-text"><UiIcon name="eye" size={16} /> Spectating · waiting for players to start</p>
               <div className="spectator-players">
                 {(['white', 'black'] as const).map(color => {
                   const choice = color === 'white' ? session.white_country_choice : session.black_country_choice;
