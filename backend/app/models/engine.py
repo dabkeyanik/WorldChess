@@ -33,6 +33,7 @@ class GameEngine:
         self._initial_snapshot = self._get_pieces_snapshot()
         self.game_over = False
         self.winner: Optional[Color] = None
+        self.termination_reason: Optional[str] = None
         self.white_time: float = 900.0   # 15 minutes in seconds
         self.black_time: float = 900.0
         self.turn_start: float = time.time()
@@ -51,7 +52,134 @@ class GameEngine:
 
     def __setstate__(self, state: Dict) -> None:
         self.__dict__.update(state)
+        if not hasattr(self, "termination_reason"):
+            self.termination_reason = None
         self.turn_start = time.time()
+
+    @staticmethod
+    def _position_data(pos: Optional[Position]):
+        return pos.to_notation() if pos else None
+
+    @staticmethod
+    def _move_data(move: Move) -> Dict:
+        return {
+            "from": move.from_pos.to_notation(), "to": move.to_pos.to_notation(),
+            "promotion": move.promotion_to.value if move.promotion_to else None,
+            "capture": move.is_capture, "en_passant": move.is_en_passant,
+            "castle": move.is_castle, "explosion": move.is_explosion,
+        }
+
+    @staticmethod
+    def _move_from_data(data: Dict) -> Move:
+        return Move(
+            Position.from_notation(data["from"]), Position.from_notation(data["to"]),
+            promotion_to=PieceType(data["promotion"]) if data.get("promotion") else None,
+            is_capture=bool(data.get("capture")),
+            is_en_passant=bool(data.get("en_passant")),
+            is_castle=bool(data.get("castle")),
+            is_explosion=bool(data.get("explosion")),
+        )
+
+    def _rules_persistence(self, rules: CountryRules) -> Dict:
+        data: Dict = {}
+        for name in ("move_count", "queen_killed_at_move", "queen_removed",
+                     "_nesting_index", "_nesting_started", "_bishop_count",
+                     "half_move_clock", "cartel_boss_dead", "cartel_boss_selected"):
+            if hasattr(rules, name):
+                data[name] = getattr(rules, name)
+        if hasattr(rules, "target_square"):
+            data["target_square"] = self._position_data(rules.target_square)
+        if hasattr(rules, "cartel_boss"):
+            data["cartel_boss"] = self._position_data(
+                rules.cartel_boss.position if rules.cartel_boss else None
+            )
+        if hasattr(rules, "poisoned"):
+            data["poisoned"] = [
+                {"position": e["piece"].position.to_notation(),
+                 "expiry": e["expiry"], "cure_rank": e["cure_rank"]}
+                for e in rules.poisoned
+                if self.board.get_piece(e["piece"].position) is e["piece"]
+            ]
+        return data
+
+    def to_persistence_dict(self) -> Dict:
+        """Versioned, JSON-safe engine state; never contains executable data."""
+        elapsed = 0 if self.game_over else max(0.0, time.time() - self.turn_start)
+        white_time = self.white_time - elapsed if self.current_player == Color.WHITE else self.white_time
+        black_time = self.black_time - elapsed if self.current_player == Color.BLACK else self.black_time
+        pieces = []
+        for piece in self.board.get_all_pieces(Color.WHITE) + self.board.get_all_pieces(Color.BLACK):
+            pieces.append({
+                "type": piece.type.value, "color": piece.color.value,
+                "position": piece.position.to_notation(), "has_moved": piece.has_moved,
+                "id": piece.id,
+            })
+        return {
+            "version": 1,
+            "white_country": self.white_country.value,
+            "black_country": self.black_country.value,
+            "pieces": pieces,
+            "en_passant_target": self._position_data(self.board.en_passant_target),
+            "current_player": self.current_player.value,
+            "moves": [self._move_data(move) for move, _ in self.move_history],
+            "move_log": self.move_log,
+            "initial_snapshot": self._initial_snapshot,
+            "game_over": self.game_over,
+            "winner": self.winner.value if self.winner else None,
+            "termination_reason": self.termination_reason,
+            "white_time": max(0.0, white_time), "black_time": max(0.0, black_time),
+            "white_rules": self._rules_persistence(self.white_rules),
+            "black_rules": self._rules_persistence(self.black_rules),
+        }
+
+    @classmethod
+    def from_persistence_dict(cls, data: Dict) -> "GameEngine":
+        if data.get("version") != 1:
+            raise ValueError("Unsupported engine persistence version")
+        engine = cls(Country(data["white_country"]), Country(data["black_country"]))
+        engine.board.board = [[None for _ in range(8)] for _ in range(8)]
+        for item in data["pieces"]:
+            engine.board.place_piece(Piece(
+                PieceType(item["type"]), Color(item["color"]),
+                Position.from_notation(item["position"]),
+                has_moved=bool(item.get("has_moved")), id=item.get("id"),
+            ))
+        engine.board.en_passant_target = (
+            Position.from_notation(data["en_passant_target"])
+            if data.get("en_passant_target") else None
+        )
+        engine.current_player = Color(data["current_player"])
+        engine.move_history = [(cls._move_from_data(m), {}) for m in data.get("moves", [])]
+        engine.move_log = data.get("move_log", [])
+        engine._initial_snapshot = data.get("initial_snapshot", [])
+        engine.game_over = bool(data.get("game_over"))
+        engine.winner = Color(data["winner"]) if data.get("winner") else None
+        engine.termination_reason = data.get("termination_reason")
+        engine.white_time = float(data.get("white_time", 900))
+        engine.black_time = float(data.get("black_time", 900))
+        engine.turn_start = time.time()
+
+        for rules, state in ((engine.white_rules, data.get("white_rules", {})),
+                             (engine.black_rules, data.get("black_rules", {}))):
+            for name, value in state.items():
+                if name in ("poisoned", "cartel_boss", "target_square"):
+                    continue
+                if hasattr(rules, name):
+                    setattr(rules, name, value)
+            if hasattr(rules, "target_square"):
+                rules.target_square = (Position.from_notation(state["target_square"])
+                                       if state.get("target_square") else None)
+            if hasattr(rules, "cartel_boss"):
+                rules.cartel_boss = (engine.board.get_piece(Position.from_notation(state["cartel_boss"]))
+                                     if state.get("cartel_boss") else None)
+            if hasattr(rules, "poisoned"):
+                rules.poisoned = []
+                for entry in state.get("poisoned", []):
+                    piece = engine.board.get_piece(Position.from_notation(entry["position"]))
+                    if piece:
+                        rules.poisoned.append({"piece": piece, "expiry": entry["expiry"],
+                                               "cure_rank": entry["cure_rank"]})
+        return engine
 
     def _get_pieces_snapshot(self) -> List[Dict]:
         pieces = []
@@ -187,6 +315,8 @@ class GameEngine:
         # Compute SAN before applying — board must still be in pre-move state
         san = self._compute_san(matched, piece)
 
+        opponent_rules = self.black_rules if self.current_player == Color.WHITE else self.white_rules
+        opponent_royal_before = opponent_rules.find_royal_piece(self.board)
         result = rules.apply_move(matched, self.board)
 
         # Update standard en passant target (cleared every turn; set only on double pawn moves)
@@ -199,7 +329,6 @@ class GameEngine:
             self.board.en_passant_target = Position(matched.to_pos.file, ep_rank)
 
         # Notify the opponent's rules about this move (e.g. France en passant tracking)
-        opponent_rules = self.black_rules if self.current_player == Color.WHITE else self.white_rules
         opponent_rules.on_opponent_move(matched, self.board, result)
 
         # Check win condition (king captured, not checkmate)
@@ -221,11 +350,21 @@ class GameEngine:
         if opponent_king is None:
             self.game_over = True
             self.winner = self.current_player
+            self.termination_reason = (
+                "royal_capture" if opponent_royal_before is not None
+                and matched.to_pos == opponent_royal_before.position
+                else "royal_destroyed"
+            )
         elif own_king is None:
             self.game_over = True
             self.winner = opponent_color
+            self.termination_reason = "self_destruction"
         else:
             self.current_player = opponent_color
+            if not self.get_legal_moves_for_player(opponent_color):
+                self.game_over = True
+                self.winner = None
+                self.termination_reason = "no_legal_moves"
 
         # Deduct clock for the player who just moved
         elapsed = time.time() - self.turn_start
@@ -234,11 +373,13 @@ class GameEngine:
             if self.white_time == 0.0 and not self.game_over:
                 self.game_over = True
                 self.winner = Color.BLACK
+                self.termination_reason = "timeout"
         else:
             self.black_time = max(0.0, self.black_time - elapsed)
             if self.black_time == 0.0 and not self.game_over:
                 self.game_over = True
                 self.winner = Color.WHITE
+                self.termination_reason = "timeout"
         self.turn_start = time.time()
 
         return True
@@ -252,10 +393,12 @@ class GameEngine:
                 self.white_time = 0.0
                 self.game_over = True
                 self.winner = Color.BLACK
+                self.termination_reason = "timeout"
             elif self.current_player == Color.BLACK and self.black_time - elapsed <= 0:
                 self.black_time = 0.0
                 self.game_over = True
                 self.winner = Color.WHITE
+                self.termination_reason = "timeout"
 
         # Compute live remaining times (subtract elapsed for the active player)
         if not self.game_over:
@@ -293,6 +436,7 @@ class GameEngine:
             "move_count": len(self.move_history),
             "game_over": self.game_over,
             "winner": self.winner.value if self.winner else None,
+            "termination_reason": getattr(self, "termination_reason", None),
             "white_cartel_boss": None,
             "black_cartel_boss": None,
             "white_cartel_boss_dead": False,

@@ -5,6 +5,8 @@ API routes for the World Chess backend
 import random as _random
 import time
 import logging
+import uuid
+from contextlib import asynccontextmanager
 
 import asyncio, json
 from fastapi import APIRouter, HTTPException, Request
@@ -58,12 +60,15 @@ def _finalize_engine_result(session) -> bool:
 class JoinRequest(BaseModel):
     player_id: str
     username: Optional[str] = None
+    player_token: Optional[str] = None
 
 
-def _verify_player(session, player_color: str, player_id: str):
+def _verify_player(session, player_color: str, player_id: str, request: Request):
     expected = session.white_player_id if player_color == "white" else session.black_player_id
     if player_id != expected:
         raise HTTPException(status_code=403, detail="Not your action")
+    if not session.verify_player_token(player_color, request.headers.get("x-player-token")):
+        raise HTTPException(status_code=403, detail="Invalid player seat credential")
 
 
 class CartelBossRequest(BaseModel):
@@ -104,6 +109,26 @@ def notify_session(session_id: str):
     redis_sync.publish(f"notify:session:{session_id}", "1")
 
 
+@asynccontextmanager
+async def _session_mutation_lock(session_id: str, ttl: int = 20):
+    """Serialize game mutations across Uvicorn workers."""
+    key = f"lock:session:{session_id}"
+    owner = uuid.uuid4().hex
+    acquired = await asyncio.to_thread(redis_sync.set, key, owner, nx=True, ex=ttl)
+    if not acquired:
+        raise HTTPException(status_code=409, detail="Another game action is already processing")
+    try:
+        yield
+    finally:
+        release = """
+        if redis.call('GET', KEYS[1]) == ARGV[1] then
+            return redis.call('DEL', KEYS[1])
+        end
+        return 0
+        """
+        await asyncio.to_thread(redis_sync.eval, release, 1, key, owner)
+
+
 async def _pubsub_wait(ps, timeout: float):
     """Poll a Redis PubSub handle until a message arrives or timeout elapses."""
     deadline = asyncio.get_event_loop().time() + timeout
@@ -116,10 +141,40 @@ async def _pubsub_wait(ps, timeout: float):
     return None
 
 
-@router.get("/session/{session_id}/stream")
-async def stream_session(session_id: str, player_id: Optional[str] = None):
-    if not session_manager.get_session(session_id):
+class SessionStreamTicketRequest(BaseModel):
+    player_id: str
+
+
+@router.post("/session/{session_id}/stream-ticket")
+def create_session_stream_ticket(request: Request, session_id: str,
+                                 body: SessionStreamTicketRequest):
+    session = session_manager.get_session(session_id)
+    if not session:
         raise HTTPException(status_code=404, detail="Session not found")
+    viewer_color = ("white" if body.player_id == session.white_player_id else
+                    "black" if body.player_id == session.black_player_id else None)
+    if viewer_color and not session.verify_player_token(viewer_color, request.headers.get("x-player-token")):
+        raise HTTPException(status_code=403, detail="Invalid player seat credential")
+    ticket = uuid.uuid4().hex
+    redis_sync.setex(
+        f"session_stream_ticket:{ticket}", 30,
+        json.dumps({"session_id": session_id, "viewer_color": viewer_color}),
+    )
+    return {"ticket": ticket}
+
+
+@router.get("/session/{session_id}/stream")
+async def stream_session(session_id: str, ticket: str):
+    initial_session = session_manager.get_session(session_id)
+    if not initial_session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    raw_ticket = redis_sync.getdel(f"session_stream_ticket:{ticket}")
+    if not raw_ticket:
+        raise HTTPException(status_code=401, detail="Invalid or expired stream ticket")
+    ticket_data = json.loads(raw_ticket)
+    if ticket_data.get("session_id") != session_id:
+        raise HTTPException(status_code=403, detail="Stream ticket is for another session")
+    viewer_color = ticket_data.get("viewer_color")
 
     channel = f"notify:session:{session_id}"
 
@@ -142,10 +197,10 @@ async def stream_session(session_id: str, player_id: Optional[str] = None):
                     data = session.to_dict()
                     gs = data.get("game_state")
                     if gs:
-                        if player_id == session.white_player_id:
+                        if viewer_color == "white":
                             gs["black_cartel_boss"] = None
                             gs["black_cartel_boss_target"] = None
-                        elif player_id == session.black_player_id:
+                        elif viewer_color == "black":
                             gs["white_cartel_boss"] = None
                             gs["white_cartel_boss_target"] = None
                         else:
@@ -161,21 +216,25 @@ async def stream_session(session_id: str, player_id: Optional[str] = None):
 
 
 @router.get("/session/{session_id}")
-def get_session(session_id: str, player_id: Optional[str] = None):
+def get_session(request: Request, session_id: str, player_id: Optional[str] = None):
     session = session_manager.get_session(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
     if _finalize_engine_result(session):
         session_manager.save(session_id)
         notify_session(session_id)
+    viewer_color = ("white" if player_id == session.white_player_id else
+                    "black" if player_id == session.black_player_id else None)
+    if viewer_color and not session.verify_player_token(viewer_color, request.headers.get("x-player-token")):
+        viewer_color = None
     data = session.to_dict()
     # Redact the opponent's cartel boss and target to preserve secrecy
     gs = data.get("game_state")
     if gs:
-        if player_id == session.white_player_id:
+        if viewer_color == "white":
             gs["black_cartel_boss"] = None
             gs["black_cartel_boss_target"] = None
-        elif player_id == session.black_player_id:
+        elif viewer_color == "black":
             gs["white_cartel_boss"] = None
             gs["white_cartel_boss_target"] = None
         else:
@@ -192,9 +251,9 @@ def join_session(request: Request, session_id: str, body: JoinRequest):
     session = session_manager.get_session(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
-    if session.add_player(body.player_id):
+    added, player_color, issued_token = session.add_player(body.player_id, body.player_token)
+    if added:
         session.touch()
-        player_color = "white" if session.white_player_id == body.player_id else "black"
         display_name = body.username.strip() if body.username else _resolve_username(body.player_id)
         if player_color == "white":
             session.white_username = display_name
@@ -218,7 +277,10 @@ def join_session(request: Request, session_id: str, body: JoinRequest):
                     pass
         session_manager.save(session_id)
         notify_session(session_id)
-        return {"session_id": session_id, "player_color": player_color}
+        return {"session_id": session_id, "player_color": player_color,
+                "player_token": issued_token or body.player_token}
+    if body.player_id in (session.white_player_id, session.black_player_id):
+        raise HTTPException(status_code=403, detail="This player seat requires its private credential")
     # Session is full — join as spectator
     session.add_spectator(body.player_id)
     session.touch()
@@ -270,6 +332,13 @@ def start_session(request: Request, session_id: str):
 async def make_move(session_id: str, request: Request):
     # 'from' is a reserved keyword so we read the raw JSON body
     data = await request.json()
+    data["_player_token"] = request.headers.get("x-player-token")
+    async with _session_mutation_lock(session_id):
+        await asyncio.to_thread(session_manager.reload_from_db, session_id)
+        return _make_move_impl(session_id, data)
+
+
+def _make_move_impl(session_id: str, data: dict):
     from_pos_str = data.get("from")
     to_pos_str = data.get("to")
     promotion_str = data.get("promotion_to")
@@ -285,6 +354,8 @@ async def make_move(session_id: str, request: Request):
                    else session.black_player_id)
     if player_id != expected_id:
         raise HTTPException(status_code=403, detail="It is not your turn")
+    if not session.verify_player_token(current_color.value, data.get("_player_token")):
+        raise HTTPException(status_code=403, detail="Invalid player seat credential")
 
     try:
         from_position = Position.from_notation(from_pos_str)
@@ -325,7 +396,7 @@ def set_cartel_boss(request: Request, session_id: str, body: CartelBossRequest):
     session = session_manager.get_session(session_id)
     if not session or not session.engine:
         raise HTTPException(status_code=404, detail="Session not found")
-    _verify_player(session, body.player_color, body.player_id)
+    _verify_player(session, body.player_color, body.player_id, request)
     try:
         color = Color.WHITE if body.player_color == "white" else Color.BLACK
         rules = session.engine.white_rules if color == Color.WHITE else session.engine.black_rules
@@ -361,7 +432,7 @@ def set_country_choice(request: Request, session_id: str, body: CountryChoiceReq
         raise HTTPException(status_code=404, detail="Session not found")
     if session.status != "waiting":
         raise HTTPException(status_code=409, detail="Game has already started")
-    _verify_player(session, body.player_color, body.player_id)
+    _verify_player(session, body.player_color, body.player_id, request)
     try:
         Country[body.country]  # validate
     except KeyError:
@@ -413,7 +484,7 @@ def set_ready(request: Request, session_id: str, body: ReadyRequest):
         raise HTTPException(status_code=409, detail="Game has already started")
     if not session.white_player_id or not session.black_player_id:
         raise HTTPException(status_code=400, detail="Both players must be connected first")
-    _verify_player(session, body.player_color, body.player_id)
+    _verify_player(session, body.player_color, body.player_id, request)
 
     # Validate and store this player's country choice atomically with ready
     if body.country != "RANDOM":
@@ -468,7 +539,7 @@ def set_unready(request: Request, session_id: str, body: UnreadyRequest):
         raise HTTPException(status_code=404, detail="Session not found")
     if session.status != "waiting" or session.engine is not None:
         raise HTTPException(status_code=409, detail="Game has already started")
-    _verify_player(session, body.player_color, body.player_id)
+    _verify_player(session, body.player_color, body.player_id, request)
     if body.player_color == "white":
         session.white_ready = False
     else:
@@ -492,7 +563,7 @@ def rematch(request: Request, session_id: str, body: RematchRequest):
         raise HTTPException(status_code=404, detail="Session not found")
     if not session.engine or not session.engine.game_over:
         raise HTTPException(status_code=400, detail="Game is not finished")
-    _verify_player(session, body.player_color, body.player_id)
+    _verify_player(session, body.player_color, body.player_id, request)
 
     player_color = body.player_color
     existing_id = getattr(session, 'rematch_session_id', None)
@@ -549,7 +620,7 @@ def decline_rematch(request: Request, session_id: str, body: DeclineRematchReque
     session = session_manager.get_session(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
-    _verify_player(session, body.player_color, body.player_id)
+    _verify_player(session, body.player_color, body.player_id, request)
     session.rematch_declined = True
     session.rematch_requested_by = None
     session.touch()
@@ -571,11 +642,12 @@ def resign(request: Request, session_id: str, body: ResignRequest):
         raise HTTPException(status_code=404, detail="Session not found")
     if session.engine.game_over:
         raise HTTPException(status_code=400, detail="Game is already over")
-    _verify_player(session, body.player_color, body.player_id)
+    _verify_player(session, body.player_color, body.player_id, request)
     color = Color.WHITE if body.player_color == "white" else Color.BLACK
     opponent = Color.BLACK if color == Color.WHITE else Color.WHITE
     session.engine.game_over = True
     session.engine.winner = opponent
+    session.engine.termination_reason = "resignation"
     session.status = "finished"
     _apply_elo(session)
     session.touch()
@@ -598,7 +670,7 @@ def draw_action(request: Request, session_id: str, body: DrawRequest):
         raise HTTPException(status_code=404, detail="Session not found")
     if session.engine.game_over:
         raise HTTPException(status_code=400, detail="Game is already over")
-    _verify_player(session, body.player_color, body.player_id)
+    _verify_player(session, body.player_color, body.player_id, request)
     if body.action == "offer":
         session.draw_offered_by = body.player_color
         session.touch()
@@ -617,6 +689,7 @@ def draw_action(request: Request, session_id: str, body: DrawRequest):
                 # Bot is losing — accept the draw
                 session.engine.game_over = True
                 session.engine.winner = None
+                session.engine.termination_reason = "draw_agreement"
                 session.status = "finished"
                 session.draw_offered_by = None
             else:
@@ -633,6 +706,7 @@ def draw_action(request: Request, session_id: str, body: DrawRequest):
             raise HTTPException(status_code=400, detail="Cannot accept your own draw offer")
         session.engine.game_over = True
         session.engine.winner = None
+        session.engine.termination_reason = "draw_agreement"
         session.status = "finished"
         session.draw_offered_by = None
         _apply_elo(session)
@@ -657,6 +731,12 @@ class BotMoveRequest(BaseModel):
 @limiter.limit("60/minute")
 @router.post("/session/{session_id}/bot-move")
 async def bot_move(request: Request, session_id: str, body: BotMoveRequest):
+    async with _session_mutation_lock(session_id):
+        await asyncio.to_thread(session_manager.reload_from_db, session_id)
+        return await _bot_move_impl(session_id, body)
+
+
+async def _bot_move_impl(session_id: str, body: BotMoveRequest):
     session = session_manager.get_session(session_id)
     if not session or not session.engine:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -710,7 +790,7 @@ async def bot_move(request: Request, session_id: str, body: BotMoveRequest):
 
 
 @router.delete("/session/{session_id}")
-def cancel_session(session_id: str, player_id: Optional[str] = None):
+def cancel_session(request: Request, session_id: str, player_id: Optional[str] = None):
     """Cancel a waiting session. Only the creator (white player) can do this."""
     session = session_manager.get_session(session_id)
     if not session:
@@ -719,6 +799,8 @@ def cancel_session(session_id: str, player_id: Optional[str] = None):
         raise HTTPException(status_code=400, detail="Can only cancel a waiting session")
     if player_id and session.white_player_id and session.white_player_id != player_id:
         raise HTTPException(status_code=403, detail="Only the session creator can cancel")
+    if player_id and not session.verify_player_token("white", request.headers.get("x-player-token")):
+        raise HTTPException(status_code=403, detail="Invalid player seat credential")
     session_manager.delete_session(session_id)
     return {"ok": True}
 
@@ -893,7 +975,7 @@ class BanRequest(BaseModel):
 
 
 @router.post("/session/{session_id}/ban")
-def submit_ban(session_id: str, body: BanRequest):
+def submit_ban(request: Request, session_id: str, body: BanRequest):
     session = session_manager.get_session(session_id)
     if not session:
         raise HTTPException(404, "Session not found")
@@ -901,7 +983,7 @@ def submit_ban(session_id: str, body: BanRequest):
         raise HTTPException(400, "This session does not use bans")
     if session.status != 'waiting':
         raise HTTPException(400, "Game already started")
-    _verify_player(session, body.player_color, body.player_id)
+    _verify_player(session, body.player_color, body.player_id, request)
     try:
         Country[body.country]
     except KeyError:
@@ -950,8 +1032,12 @@ def session_heartbeat(request: Request, session_id: str, body: HeartbeatRequest)
         raise HTTPException(status_code=404, detail="Session not found")
     now = time.time()
     if session.white_player_id == body.player_id:
+        if not session.verify_player_token("white", request.headers.get("x-player-token")):
+            raise HTTPException(status_code=403, detail="Invalid player seat credential")
         session.white_last_active = now
     elif session.black_player_id == body.player_id:
+        if not session.verify_player_token("black", request.headers.get("x-player-token")):
+            raise HTTPException(status_code=403, detail="Invalid player seat credential")
         session.black_last_active = now
     else:
         raise HTTPException(status_code=403, detail="Player is not part of this session")
@@ -987,6 +1073,7 @@ async def _auto_concede_loop():
                     session.engine.game_over = True
                     from .models.types import Color
                     session.engine.winner = Color.WHITE if winner_color == "white" else Color.BLACK
+                    session.engine.termination_reason = "abandonment"
                     session.status = "finished"
                     _apply_elo(session)
                     session_manager.save(session.session_id)

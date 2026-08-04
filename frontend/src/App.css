@@ -33,6 +33,16 @@ body {
   background: #5b4512;
   border-bottom: 1px solid #d6a936;
   font-size: 14px;
+  animation: connection-slide-in .24s ease-out both;
+}
+
+@keyframes connection-slide-in {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .connection-message { animation: none; }
 }
 
 .fatal-error {
@@ -69,6 +79,25 @@ body {
   border-bottom: 2px solid #3a4080;
   box-shadow: 0 4px 0 #0a0c18;
 }
+
+.app-header--game {
+  padding: 12px clamp(16px, 3vw, 42px);
+  background: rgba(10, 15, 25, 0.94);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.15);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22);
+  backdrop-filter: blur(18px);
+}
+
+.app-header--game .app-header-row { margin-bottom: 0; }
+.app-header--game .home-title-btn {
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  font-size: 18px;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  color: #f8fafc;
+  text-shadow: none;
+}
+.preview-connected { color:#86efac; font-size:13px; }
 
 .app-header-row {
   display: flex;

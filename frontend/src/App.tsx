@@ -254,10 +254,18 @@ const App: React.FC = () => {
     let retries = 0;
     const sessionId = session.session_id;
 
-    const connect = () => {
+    const connect = async () => {
       if (cancelled) return;
       setConnectionState(retries ? 'reconnecting' : 'connecting');
-      es = new EventSource(`/api/session/${sessionId}/stream?player_id=${effectivePlayerId}`);
+      let ticket: string;
+      try {
+        ticket = await gameAPI.getSessionStreamTicket(sessionId, effectivePlayerId);
+      } catch {
+        if (!cancelled) retryTimer = setTimeout(connect, 3000);
+        return;
+      }
+      if (cancelled) return;
+      es = new EventSource(`/api/session/${sessionId}/stream?ticket=${encodeURIComponent(ticket)}`);
       es.onopen = () => setConnectionState('live');
       es.onmessage = async (e) => {
         retries = 0;
@@ -639,7 +647,7 @@ const App: React.FC = () => {
         </div>
       )}
 
-      <header className="app-header">
+      <header className={`app-header${screen === 'game' ? ' app-header--game' : ''}`}>
         <div className="app-header-row">
           <button className="home-title-btn" onClick={handleGoHome}>World Chess</button>
           <div className="app-header-auth">
@@ -670,7 +678,7 @@ const App: React.FC = () => {
             )}
           </div>
         </div>
-        <div className="piece-theme-bar">
+        {screen !== 'game' && <div className="piece-theme-bar">
           {(['pixel', 'retro', 'classic', '3d', 'images'] as PieceTheme[]).map(t => (
             <button
               key={t}
@@ -686,8 +694,8 @@ const App: React.FC = () => {
               <span className="ptb-label">{t}</span>
             </button>
           ))}
-        </div>
-        {pieceTheme === 'images' && (
+        </div>}
+        {screen !== 'game' && pieceTheme === 'images' && (
           <div className="piece-upload-bar">
             <input
               ref={pieceFolderInputRef}

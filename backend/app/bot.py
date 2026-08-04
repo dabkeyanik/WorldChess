@@ -20,6 +20,7 @@ from .models.engine import GameEngine
 
 DEFAULT_DEPTH = 3
 _TIME_LIMIT = 7.0          # seconds — hard cap for all difficulties
+_QUIESCENCE_DEPTH = 3      # resolve forcing capture sequences past nominal depth
 
 # Phase thresholds (total pieces on board).
 # WorldChess starts with up to 32 pieces; some countries replace/remove pieces so
@@ -167,6 +168,7 @@ def _evaluate(engine: GameEngine, bot_color: Color) -> int:
 
     # Mobility and immediate captures reward development, pressure and variant
     # abilities without hard-coding every country matchup.
+    capture_pressure = {bot_color: 0, opp_color: 0}
     for color, sign in ((bot_color, 1), (opp_color, -1)):
         old_player = engine.current_player
         engine.current_player = color
@@ -176,7 +178,29 @@ def _evaluate(engine: GameEngine, bot_color: Color) -> int:
         for move in moves:
             target = engine.board.get_piece(move.to_pos)
             if target:
-                score += sign * PIECE_VALUES.get(target.type.value, 0) // 25
+                victim = PIECE_VALUES.get(target.type.value, 0)
+                attacker = engine.board.get_piece(move.from_pos)
+                attacker_value = PIECE_VALUES.get(attacker.type.value, 0) if attacker else 0
+                # A real, legal capture threat matters far more than vague
+                # mobility. Prefer favorable exchanges and heavily punish a
+                # royal that can be taken immediately.
+                pressure = victim // 6 + max(0, victim - attacker_value) // 5
+                if target.type == PieceType.KING:
+                    pressure += 50000
+                capture_pressure[color] = max(capture_pressure[color], pressure)
+        enemy_rules = engine.black_rules if color == Color.WHITE else engine.white_rules
+        enemy_royal = enemy_rules.find_royal_piece(engine.board)
+        if enemy_royal:
+            distance = min(
+                (abs(p.position.file - enemy_royal.position.file) +
+                 abs(p.position.rank - enemy_royal.position.rank)
+                 for p in engine.board.get_all_pieces(color)),
+                default=14,
+            )
+            score += sign * max(0, 10 - distance) * 3
+
+    score += capture_pressure[bot_color]
+    score -= capture_pressure[opp_color]
     return score
 
 
@@ -188,7 +212,12 @@ def _sorted_moves(engine: GameEngine) -> List[Move]:
 
     def _priority(m: Move) -> int:
         target = engine.board.get_piece(m.to_pos)
-        return PIECE_VALUES.get(target.type.value, 0) if target else 0
+        attacker = engine.board.get_piece(m.from_pos)
+        victim_value = PIECE_VALUES.get(target.type.value, 0) if target else 0
+        attacker_value = PIECE_VALUES.get(attacker.type.value, 0) if attacker else 0
+        # Most-valuable-victim / least-valuable-attacker ordering improves
+        # alpha-beta cutoffs and makes forcing tactics finish within the cap.
+        return victim_value * 10 - attacker_value if target else 0
 
     moves.sort(key=_priority, reverse=True)
     return moves
@@ -200,6 +229,58 @@ def _sorted_moves(engine: GameEngine) -> List[Move]:
 
 class _SearchAborted(Exception):
     pass
+
+
+def _quiescence(
+    engine: GameEngine,
+    alpha: int,
+    beta: int,
+    maximizing: bool,
+    bot_color: Color,
+    stop: threading.Event,
+    depth: int = _QUIESCENCE_DEPTH,
+) -> int:
+    """Continue through captures so the bot cannot stop analysis immediately
+    after hanging a queen/rook or winning a poisoned-looking pawn."""
+    if stop.is_set():
+        raise _SearchAborted()
+    if engine.game_over:
+        return 100000 if engine.winner == bot_color else -100000
+
+    stand_pat = _evaluate(engine, bot_color)
+    if depth <= 0:
+        return stand_pat
+
+    captures = [m for m in _sorted_moves(engine) if m.is_capture or m.is_en_passant]
+    if not captures:
+        return stand_pat
+
+    if maximizing:
+        value = stand_pat
+        if value >= beta:
+            return value
+        alpha = max(alpha, value)
+        for move in captures:
+            sim = _copy_engine_for_search(engine)
+            _apply_move_sim(sim, move)
+            value = max(value, _quiescence(sim, alpha, beta, False, bot_color, stop, depth - 1))
+            alpha = max(alpha, value)
+            if alpha >= beta:
+                break
+        return value
+
+    value = stand_pat
+    if value <= alpha:
+        return value
+    beta = min(beta, value)
+    for move in captures:
+        sim = _copy_engine_for_search(engine)
+        _apply_move_sim(sim, move)
+        value = min(value, _quiescence(sim, alpha, beta, True, bot_color, stop, depth - 1))
+        beta = min(beta, value)
+        if alpha >= beta:
+            break
+    return value
 
 
 def _alpha_beta(
@@ -218,7 +299,7 @@ def _alpha_beta(
         return 100000 if engine.winner == bot_color else -100000
 
     if depth == 0:
-        return _evaluate(engine, bot_color)
+        return _quiescence(engine, alpha, beta, maximizing, bot_color, stop)
 
     moves = _sorted_moves(engine)
     if not moves:

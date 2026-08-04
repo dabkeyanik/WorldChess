@@ -51,6 +51,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   const [botThinking, setBotThinking] = useState(false);
   const botThinkingRef = useRef(false);
   const [showEndModal, setShowEndModal] = useState(true);
+  const [showRules, setShowRules] = useState(false);
 
   // Sync game state when parent session updates (App.tsx owns the poll)
   useEffect(() => {
@@ -466,6 +467,13 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   const bottomClock = isFlipped ? blackClock : whiteClock;
   const topActive    = isActive && (isFlipped ? gameState.current_player === 'white' : gameState.current_player === 'black');
   const bottomActive = isActive && (isFlipped ? gameState.current_player === 'black' : gameState.current_player === 'white');
+  const topColor: 'white' | 'black' = isFlipped ? 'white' : 'black';
+  const bottomColor: 'white' | 'black' = isFlipped ? 'black' : 'white';
+  const playerMeta = (color: 'white' | 'black') => {
+    const country = color === 'white' ? gameState.white_country : gameState.black_country;
+    const username = color === 'white' ? session.white_username : session.black_username;
+    return { username: username ?? color, country: COUNTRY_DESCRIPTIONS[country], color };
+  };
 
   const squares = [];
   for (let rank = 7; rank >= 0; rank--) {
@@ -515,6 +523,16 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   }
 
   const isCurrentPlayer = playerColor === gameState.current_player;
+  const endingLabel: Record<string, string> = {
+    royal_capture: 'The opposing royal piece was captured.',
+    royal_destroyed: 'The opposing royal piece was destroyed by a country ability.',
+    self_destruction: 'A country ability destroyed the moving side’s royal piece.',
+    timeout: 'The clock ran out.',
+    resignation: 'The game ended by resignation.',
+    abandonment: 'The absent player forfeited the game.',
+    draw_agreement: 'Both sides agreed to a draw.',
+    no_legal_moves: 'No legal moves remained.',
+  };
 
   return (
     <div className="game-container">
@@ -612,6 +630,9 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
                 </p>
               </>
             )}
+            {gameState.termination_reason && (
+              <p className="result-message">{endingLabel[gameState.termination_reason] ?? 'The game has ended.'}</p>
+            )}
             {/* Rating change for ranked games */}
             {playerColor && session.game_type === 'ranked' && (() => {
               const change = playerColor === 'white' ? session.white_elo_change : session.black_elo_change;
@@ -664,7 +685,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       <div className="game-info">
         <div className="game-status">
           <div className="game-status-header">
-            <h2>World Chess</h2>
+            <h2>Match</h2>
           </div>
 
           {/* Player rows */}
@@ -757,6 +778,9 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
               <button className="btn-resign" onClick={handleResign}>🏳 Resign</button>
             </div>
           )}
+          <button className="rules-toggle" onClick={() => setShowRules(true)}>
+            Country abilities
+          </button>
           {isColombiaPlayer && myCartelBossTarget && (
             <p style={{ marginTop: '8px' }}>
               Target: <strong>{myCartelBossTarget}</strong>
@@ -818,7 +842,11 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       </div>
 
       <div className="board-col" data-piece-theme={pieceTheme}>
-        <div className="captured-bar">
+        <div className={`captured-bar${topActive ? ' captured-bar--active' : ''}`}>
+          <div className="player-bar-identity">
+            <span className={`player-avatar player-avatar--${topColor}`}>{topColor === 'white' ? '♙' : '♟'}</span>
+            <span><strong>{playerMeta(topColor).username}</strong><small>{playerMeta(topColor).country?.emoji} {playerMeta(topColor).country?.name}</small></span>
+          </div>
           <div className="cap-pieces">
             {topBar.map((p, i) => (
               <span key={i} className={`cap-piece piece-${p.color}`}>{renderPieceContent(p.type, p.color, 'cap-piece-img')}</span>
@@ -829,7 +857,11 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
           </div>
         </div>
         <div className={`board ${isFlipped ? 'flipped' : ''}`}>{squares}</div>
-        <div className="captured-bar">
+        <div className={`captured-bar${bottomActive ? ' captured-bar--active' : ''}`}>
+          <div className="player-bar-identity">
+            <span className={`player-avatar player-avatar--${bottomColor}`}>{bottomColor === 'white' ? '♙' : '♟'}</span>
+            <span><strong>{playerMeta(bottomColor).username}</strong><small>{playerMeta(bottomColor).country?.emoji} {playerMeta(bottomColor).country?.name}</small></span>
+          </div>
           <div className="cap-pieces">
             {bottomBar.map((p, i) => (
               <span key={i} className={`cap-piece piece-${p.color}`}>{renderPieceContent(p.type, p.color, 'cap-piece-img')}</span>
@@ -841,8 +873,11 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
         </div>
       </div>
 
-      <div className="info-panel">
-        <h3>Rules</h3>
+      <div className={`info-panel${showRules ? ' info-panel--open' : ''}`}>
+        <div className="rules-panel-header">
+          <div><span>REFERENCE</span><h3>Country abilities</h3></div>
+          <button onClick={() => setShowRules(false)} aria-label="Close country abilities">✕</button>
+        </div>
         {[
           { label: 'White', country: gameState.white_country },
           { label: 'Black', country: gameState.black_country },

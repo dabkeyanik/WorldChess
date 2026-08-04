@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: worldchess
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health/ready
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: DEV
+        value: '0'
+      - key: WORKERS
+        value: '4'
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_JWT_SECRET
+        sync: false
+      - key: ALLOWED_ORIGINS
+        value: https://worldchess.onrender.com
