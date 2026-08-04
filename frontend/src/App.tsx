@@ -17,6 +17,7 @@ import GameHistory from './components/GameHistory';
 import AuthScreen from './components/AuthScreen';
 import UsernameScreen from './components/UsernameScreen';
 import FriendsPanel from './components/FriendsPanel';
+import CountryCodex from './components/CountryCodex';
 
 type AppScreen = 'lobby' | 'game';
 
@@ -56,6 +57,7 @@ const App: React.FC = () => {
   const [connectionState, setConnectionState] = useState<'live' | 'connecting' | 'reconnecting'>('connecting');
   const [searchingQueue, setSearchingQueue] = useState<'ranked' | 'casual_random' | 'casual_choice' | null>(null);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
+  const [showCodex, setShowCodex] = useState(false);
 
   // Effective player ID: registered account ID when logged in, guest ID otherwise
   const effectivePlayerId = authUser ? authUser.id : guestId;
@@ -607,6 +609,9 @@ const App: React.FC = () => {
         <div className="app-header-row">
           <button className="home-title-btn" onClick={handleGoHome}>World Chess</button>
           <div className="app-header-auth">
+            <button className="fp-toggle-btn" onClick={() => setShowCodex(true)} title="World Codex" aria-label="Open World Codex">
+              <UiIcon name="book" />
+            </button>
             {authUser ? (
               <>
                 <button
@@ -705,6 +710,8 @@ const App: React.FC = () => {
       {showLeaderboard && (
         <Leaderboard currentUserId={authUser?.id} onClose={() => setShowLeaderboard(false)} />
       )}
+
+      {showCodex && <CountryCodex onClose={() => setShowCodex(false)} />}
 
       {showAuth && !needsProfile && (
         <AuthScreen onAuth={handleAuth} onClose={() => setShowAuth(false)} />
