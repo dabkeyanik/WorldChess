@@ -425,6 +425,32 @@
 @media(max-width:760px){.queue-hunt-copy{left:8%;top:12%;width:84%}.queue-hunt-copy h2{font-size:42px}.queue-hunt-radar{left:50%;top:58%;width:78vw}.queue-hunt-footer{bottom:3%;gap:14px}.queue-hunt-footer strong{display:none}}
 @media(prefers-reduced-motion:reduce){.queue-hunt-map,.queue-hunt-sweep,.queue-hunt-ping,.queue-hunt-status>span{animation:none}}
 
+/* One five-route command wheel: all play modes share identical node geometry. */
+@media(min-width:901px){
+  .home-primary{left:7%;top:67%;bottom:auto;width:220px;padding:0}
+  .home-action-group:nth-of-type(3){right:2%;top:68%;bottom:auto;width:220px;padding:0}
+  .arena-mode-trigger,.home-action-group:nth-of-type(3) .home-action-btn{display:grid!important;grid-template-columns:32px 1fr 18px!important;gap:9px!important;width:220px!important;min-height:72px!important;padding:10px 5px!important;border:0!important;border-bottom:1px solid rgba(214,188,121,.16)!important;background:transparent!important;text-align:left!important}
+  .arena-mode-icon,.home-action-group:nth-of-type(3) .ha-icon{display:grid!important;place-items:center;width:29px!important;height:29px!important;margin:0!important;border:1px solid rgba(121,220,162,.46)!important;border-radius:50%!important;background:#081831!important;color:#79dca2!important}
+  .arena-mode-icon svg,.home-action-group:nth-of-type(3) .ha-icon svg{width:15px;height:15px}
+  .arena-mode-trigger strong,.home-action-group:nth-of-type(3) .ha-label{display:block!important;color:#eef2f4!important;font:500 24px/1 Georgia,serif!important;letter-spacing:.025em!important;text-transform:uppercase!important;white-space:normal!important}
+  .arena-mode-trigger small{display:block;margin-top:7px;color:#b6bed0;font:11px/1.35 Georgia,serif}.arena-mode-arrow,.home-action-group:nth-of-type(3) .ha-arrow{display:block!important;color:#79dca2!important;font-size:18px!important}
+  .arena-mode-copy{display:block}.arena-mode-copy small{display:block;margin-top:7px;color:#b6bed0;font:11px/1.35 Georgia,serif}
+  .arena-mode-trigger:hover,.home-action-group:nth-of-type(3) .home-action-btn:hover{transform:translateX(8px)!important}.arena-mode-trigger:hover strong,.home-action-group:nth-of-type(3) .home-action-btn:hover .ha-label{color:#dfc77f!important}
+  .arena-route--bot{transform:rotate(148deg)}.arena-route--bot::before{width:390px}.arena-route--bot span{left:385px}
+  .arena-route--friend{transform:rotate(39deg)}.arena-route--friend::before{width:385px}.arena-route--friend span{left:380px}
+}
+@media(min-width:901px) and (max-aspect-ratio:16/9){
+  .home-primary{left:3%;top:66%}.home-action-group:nth-of-type(3){right:0;top:67%}
+  .arena-route--bot::before{width:330px}.arena-route--bot span{left:325px}.arena-route--friend::before{width:325px}.arena-route--friend span{left:320px}
+}
+
+/* Each queue has its own search behavior rather than only a color swap. */
+.queue-hunt-ping--three{left:66%;top:19%;animation-delay:1.25s}
+.queue-hunt--ranked .queue-hunt-map{filter:saturate(.7)}.queue-hunt--ranked .queue-hunt-sweep{display:none}.queue-hunt--ranked .queue-hunt-ping{background:#dfc77f;animation:hunt-ranked-lock 1.9s ease-in-out infinite}.queue-hunt--ranked .queue-hunt-ping--one{left:50%;top:12%}.queue-hunt--ranked .queue-hunt-ping--two{right:12%;bottom:50%}.queue-hunt--ranked .queue-hunt-ping--three{left:50%;top:auto;bottom:12%}.queue-hunt--ranked .queue-hunt-radar::before{animation:hunt-ranked-ring 2.4s ease-in-out infinite}.queue-hunt--ranked .queue-hunt-radar::after{animation:hunt-ranked-ring 2.4s ease-in-out .4s infinite}
+.queue-hunt--random .queue-hunt-sweep{animation-duration:2.5s}.queue-hunt--random .queue-hunt-ping{background:#79dca2}
+.queue-hunt--choice .queue-hunt-sweep{background:linear-gradient(90deg,rgba(140,168,238,.8),transparent);animation-direction:reverse;animation-duration:4.2s}.queue-hunt--choice .queue-hunt-ping{width:12px;height:12px;background:#8ca8ee;box-shadow:0 0 0 9px rgba(140,168,238,.08),0 0 20px rgba(140,168,238,.7)}.queue-hunt--choice .queue-hunt-ping--one{left:22%;top:50%}.queue-hunt--choice .queue-hunt-ping--two{right:22%;bottom:48%}.queue-hunt--choice .queue-hunt-ping--three{left:50%;top:20%}
+@keyframes hunt-ranked-lock{50%{box-shadow:0 0 0 16px rgba(223,199,127,0);transform:scale(.8)}}@keyframes hunt-ranked-ring{50%{border-color:rgba(223,199,127,.62);transform:scale(1.035)}}
+
 @media(prefers-reduced-motion:reduce){.arena-core *,.queue-btn,.home-primary,.home-action-group{animation:none!important;transition:none!important}}
 @media(max-width:680px){
   .home-header{min-height:290px;padding:30px 24px}.home-hero-copy{max-width:100%}.home-hero-board{right:-35px;top:100px;width:170px;opacity:.2}

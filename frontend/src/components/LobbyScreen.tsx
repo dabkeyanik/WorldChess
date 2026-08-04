@@ -278,6 +278,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
           <span className="queue-hunt-sweep" />
           <span className="queue-hunt-ping queue-hunt-ping--one" />
           <span className="queue-hunt-ping queue-hunt-ping--two" />
+          <span className="queue-hunt-ping queue-hunt-ping--three" />
           <span className="queue-hunt-royal">♔</span>
         </div>
         <section className="queue-hunt-copy" aria-live="polite">
@@ -494,7 +495,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
             <div className="home-action-group">
               <button className={`home-action-btn${showPrivate ? ' is-open' : ''}`} onClick={() => openOnly('private')}>
                 <span className="ha-icon"><UiIcon name="handshake" /></span>
-                <span className="ha-label">Play a Friend</span>
+                <span className="arena-mode-copy"><span className="ha-label">Play a Friend</span><small>Private · Invite or join</small></span>
                 <span className="ha-arrow">{showPrivate ? '▲' : '▼'}</span>
               </button>
               {showPrivate && (
