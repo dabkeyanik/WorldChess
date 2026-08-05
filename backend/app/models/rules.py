@@ -704,6 +704,10 @@ class AustraliaRules(CountryRules):
                     "piece": captor,
                     "expiry": self.half_move_clock + duration,
                     "cure_rank": cure_rank,
+                    # An in-place USA pawn capture can poison a pawn while it
+                    # is already on its home rank. It must leave and return;
+                    # merely never moving is not an immediate cure.
+                    "left_home": captor.position.rank != cure_rank,
                 })
 
         self._bishop_count = current_count
@@ -723,7 +727,10 @@ class AustraliaRules(CountryRules):
             if board.get_piece(piece.position) is not piece:
                 continue  # already removed by other means
 
-            if piece.position.rank == cure_rank:
+            if piece.position.rank != cure_rank:
+                entry["left_home"] = True
+
+            if entry.get("left_home", True) and piece.position.rank == cure_rank:
                 continue  # cured — remove from list but keep piece alive
 
             if self.half_move_clock >= expiry:

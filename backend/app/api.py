@@ -139,7 +139,7 @@ async def analysis_setup(white_country: str, black_country: str):
         engine = GameEngine(Country(white_country), Country(black_country))
     except ValueError as exc:
         raise HTTPException(400, f"Invalid country matchup: {exc}") from exc
-    return {"pieces": engine.to_dict()["pieces"]}
+    return {"pieces": engine.get_game_state()["pieces"]}
 
 
 @limiter.limit("20/minute")

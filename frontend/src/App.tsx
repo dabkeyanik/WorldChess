@@ -18,7 +18,7 @@ import AuthScreen from './components/AuthScreen';
 import UsernameScreen from './components/UsernameScreen';
 import FriendsPanel from './components/FriendsPanel';
 import CountryCodex from './components/CountryCodex';
-import AnalysisLab from './components/AnalysisLab';
+const AnalysisLab = React.lazy(() => import('./components/AnalysisLab'));
 
 type AppScreen = 'lobby' | 'game';
 
@@ -854,7 +854,7 @@ const App: React.FC = () => {
       )}
 
       {showCodex && <CountryCodex onClose={() => setShowCodex(false)} />}
-      {showAnalysisLab && <AnalysisLab session={session} onClose={() => setShowAnalysisLab(false)} />}
+      {showAnalysisLab && <React.Suspense fallback={<div className="analysis-loading" role="status">Preparing Position Studio…</div>}><AnalysisLab session={session} onClose={() => setShowAnalysisLab(false)} /></React.Suspense>}
 
       {matchReveal && (() => {
         const mine = matchReveal.color === 'white' ? matchReveal.session.white_username : matchReveal.session.black_username;

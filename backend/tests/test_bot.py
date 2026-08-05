@@ -1,4 +1,4 @@
-from app.bot import _run_search
+from app.bot import _run_search, analyze_position
 from app.models.engine import GameEngine
 from app.models.types import Color, Country, Move, Position
 
@@ -84,3 +84,12 @@ def test_medium_bot_does_not_take_poisoned_h2_pawn_with_queen():
     selected = _run_search(engine, Color.BLACK, max_depth=2)
     assert selected is not None
     assert (selected.from_pos.to_notation(), selected.to_pos.to_notation()) != ("h4", "h2")
+
+
+def test_analysis_returns_ranked_distinct_candidate_lines():
+    result = analyze_position(GameEngine(Country.NORMAL, Country.USA), max_depth=2, time_limit=2)
+    lines = result["top_lines"]
+    assert 1 <= len(lines) <= 3
+    moves = [(line["move"]["from"], line["move"]["to"]) for line in lines]
+    assert len(moves) == len(set(moves))
+    assert result["best_move"] == lines[0]["move"]
