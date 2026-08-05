@@ -4,6 +4,7 @@ from unittest.mock import patch
 from app.models.session import GameSession
 from app.models.engine import GameEngine
 from app.models.types import Country, Move, PieceType, Position
+from app.api import _apply_abandonment_if_due
 
 
 def test_game_start_resets_abandonment_window():
@@ -19,6 +20,24 @@ def test_game_start_resets_abandonment_window():
     assert session.white_last_active >= before
     assert session.black_last_active >= before
     assert session.last_activity >= before
+
+
+def test_returning_after_abandonment_deadline_cannot_refresh_away_time():
+    session = GameSession("abandonment-test")
+    session.white_player_id = "white"
+    session.black_player_id = "black"
+    assert session.start_game(Country.USA, Country.UK)
+    now = time.time()
+    session.white_last_active = now - 301
+    session.black_last_active = now - 5
+
+    with patch("app.api.session_manager.save"), patch("app.api.notify_session"), patch("app.api._apply_elo"):
+        assert _apply_abandonment_if_due(session, now)
+
+    assert session.status == "finished"
+    assert session.engine.game_over is True
+    assert session.engine.winner.value == "black"
+    assert session.engine.termination_reason == "abandonment"
 
 
 def test_engine_timeout_is_detected_when_state_is_read():

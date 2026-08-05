@@ -1121,7 +1121,7 @@
 @keyframes wc-board-in { from{opacity:0;transform:translateY(18px) scale(.975)} to{opacity:1;transform:none} }
 @keyframes wc-piece-land { from{opacity:.45;transform:translateY(-9px) scale(.84)} to{opacity:1;transform:none} }
 @keyframes wc-piece-land-flipped { from{opacity:.45;transform:rotate(180deg) translateY(9px) scale(.84)} to{opacity:1;transform:rotate(180deg)} }
-@keyframes wc-legal-pop { from{opacity:0;transform:scale(.25)} to{opacity:1;transform:scale(1)} }
+@keyframes wc-legal-pop { from{opacity:0;transform:translate(-50%,-50%) scale(.25)} to{opacity:1;transform:translate(-50%,-50%) scale(1)} }
 @keyframes wc-selected { to{box-shadow:inset 0 0 0 4px rgba(237,255,156,.4)} }
 @keyframes wc-move-enter { from{opacity:0;transform:translateX(-7px)} to{opacity:1;transform:none} }
 @keyframes wc-turn-enter { from{opacity:0;transform:translateX(-8px)} to{opacity:1;transform:none} }
@@ -1211,11 +1211,12 @@
 .piece-drag-ghost{
   position:fixed;
   z-index:5000;
-  transform:translate(-50%,-50%) scale(1.04);
+  left:0;
+  top:0;
   object-fit:contain;
   pointer-events:none;
   user-select:none;
-  will-change:left,top;
+  will-change:transform;
   filter:drop-shadow(0 12px 10px rgba(0,0,0,.5));
   animation:piece-drag-lift .12s ease-out both;
 }
@@ -1298,8 +1299,8 @@
   z-index:6;
   top:3px;
   right:3px;
-  width:clamp(22px,28%,27px);
-  height:clamp(22px,28%,27px);
+  width:clamp(25px,32%,31px);
+  height:clamp(25px,32%,31px);
   object-fit:contain;
   filter:drop-shadow(0 2px 3px rgba(0,0,0,.72));
   pointer-events:none;
@@ -1309,10 +1310,36 @@
 .square.cartel-boss::after{content:none!important}
 .square.target-square{background:radial-gradient(circle,rgba(121,220,162,.24),rgba(9,46,49,.14))!important;box-shadow:inset 0 0 0 3px rgba(121,220,162,.62)}
 .square.target-square::after{content:''!important;width:32px;height:32px;background:url('/assets/power-badges/cartel.png') center/contain no-repeat;opacity:.48;filter:saturate(.75)}
-.square.poisoned-piece::after{content:''!important;top:3px;right:3px;width:19px;height:19px;background:url('/assets/power-badges/poison.png') center/contain no-repeat;filter:drop-shadow(0 2px 3px rgba(0,0,0,.7))}
+.square.poisoned-piece::after{content:none!important}
+.square.poisoned-piece .piece-img--generated{
+  filter:sepia(.28) saturate(.72) hue-rotate(72deg) drop-shadow(0 0 7px rgba(87,196,104,.9))!important;
+  animation:poisoned-piece-pulse 1.65s ease-in-out infinite!important;
+}
+.square.poisoned-piece .piece-generated::before{
+  content:'';
+  position:absolute;
+  z-index:4;
+  inset:13%;
+  border-radius:50%;
+  background:radial-gradient(circle,rgba(107,214,111,.22),rgba(38,117,61,.08) 48%,transparent 72%);
+  box-shadow:inset 0 0 16px rgba(91,199,103,.22);
+  pointer-events:none;
+  animation:poison-aura 1.65s ease-in-out infinite;
+}
+@keyframes poisoned-piece-pulse{50%{filter:sepia(.38) saturate(.9) hue-rotate(72deg) brightness(.88) drop-shadow(0 0 12px rgba(87,196,104,1))}}
+@keyframes poison-aura{50%{opacity:.48;transform:scale(.92)}}
 
 .legal-indicator{width:clamp(11px,17%,16px);height:clamp(11px,17%,16px);inset:50% auto auto 50%;transform:translate(-50%,-50%);z-index:7}
 .board.flipped .legal-indicator{transform:translate(-50%,-50%) rotate(180deg)}
+
+.medallion-intel{padding:18px 0 2px;border-top:1px solid rgba(214,188,121,.2)}
+.medallion-intel>h4{margin:0 0 12px;color:#8fa0b2;font:700 9px/1 Inter,system-ui,sans-serif;letter-spacing:.2em;text-transform:uppercase}
+.medallion-intel-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}
+.medallion-intel-item{display:flex;align-items:center;gap:9px;min-width:0;color:#dce5ec}
+.medallion-intel-item img{width:27px;height:27px;flex:0 0 27px;object-fit:contain;filter:drop-shadow(0 2px 4px rgba(0,0,0,.6))}
+.medallion-intel-item span{font:600 12px/1.15 Inter,system-ui,sans-serif;text-transform:capitalize}
+.match-rules-rail>.medallion-intel{margin-top:4px}
+.rules-card+.medallion-intel{margin-top:14px}
 
 @media(min-width:1321px){
   .game-container{grid-template-columns:minmax(290px,320px) auto minmax(260px,320px);gap:clamp(30px,3vw,52px);padding-left:clamp(28px,3vw,48px);padding-right:clamp(28px,3vw,48px)}
