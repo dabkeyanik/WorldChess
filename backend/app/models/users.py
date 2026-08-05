@@ -175,6 +175,12 @@ class UserDatabase:
             row = cur.fetchone()
         return self._user_from_row(row) if row else None
 
+    def get_user_by_username(self, username: str) -> Optional['User']:
+        with self._db() as cur:
+            cur.execute('SELECT * FROM wc_users WHERE LOWER(username)=LOWER(%s)', (username,))
+            row = cur.fetchone()
+        return self._user_from_row(row) if row else None
+
     def search_users(self, query: str, exclude_id: Optional[str] = None) -> list:
         pattern = f'%{query}%'
         with self._db() as cur:
@@ -423,6 +429,7 @@ class UserDatabase:
                     g.id,
                     g.result,
                     g.played_at,
+                    g.session_id,
                     g.white_rating_before,
                     g.black_rating_before,
                     g.white_rating_after,
@@ -464,6 +471,7 @@ class UserDatabase:
                 'rating_after':  round(rating_after)  if rating_after is not None else None,
                 'change':        round(change)         if change is not None else None,
                 'played_at':     r['played_at'],
+                'session_id':    r['session_id'],
                 'color':         'white' if is_white else 'black',
             })
         return results

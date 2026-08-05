@@ -31,9 +31,10 @@ interface GameBoardProps {
   onDeclineRematch: () => void;
   onSessionUpdate: (updated: GameSession) => void;
   onGoHome: () => void;
+  onOpenAnalysis: () => void;
 }
 
-const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, isSpectator, botColor, onRematch, onDeclineRematch, onSessionUpdate, onGoHome }) => {
+const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, isSpectator, botColor, onRematch, onDeclineRematch, onSessionUpdate, onGoHome, onOpenAnalysis }) => {
   const [gameState, setGameState] = useState<GameState | null>(session.game_state);
   const [selectedSquare, setSelectedSquare] = useState<string | null>(null);
   const [legalMoves, setLegalMoves] = useState<string[]>([]);
@@ -859,12 +860,9 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
             <button
               className="play-again-btn review-btn"
               style={{ marginTop: '8px' }}
-              onClick={() => {
-                setShowEndModal(false);
-                setViewingIndex((gameState.move_history?.length ?? 1) - 1);
-              }}
+              onClick={onOpenAnalysis}
             >
-              <UiIcon name="search" size={17} /> Review game
+              <UiIcon name="search" size={17} /> Open in Position Studio
             </button>
             <button
               onClick={onGoHome}

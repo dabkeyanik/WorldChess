@@ -50,6 +50,11 @@ export const authApi = {
     return res.data.games;
   },
 
+  async getPublicProfile(username: string): Promise<PublicProfile> {
+    const res = await api.get(`/auth/users/${encodeURIComponent(username)}`);
+    return res.data;
+  },
+
   async getSseTicket(token: string): Promise<string> {
     const res = await api.post('/friends/sse-ticket', {}, { headers: { Authorization: `Bearer ${token}` } });
     return res.data.ticket;
@@ -69,4 +74,11 @@ export interface GameHistoryEntry {
   change: number | null;
   played_at: number;
   color: 'white' | 'black';
+  session_id?: string | null;
+}
+
+export interface PublicProfile {
+  username: string; rating: number; rating_deviation: number; last_seen: number;
+  games_played: number; wins: number; draws: number; losses: number;
+  games: GameHistoryEntry[];
 }
