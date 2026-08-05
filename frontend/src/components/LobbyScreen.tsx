@@ -20,6 +20,8 @@ interface LobbyScreenProps {
   isSpectator: boolean;
   isLoggedIn: boolean;
   authLoading: boolean;
+  queuePlayerName: string;
+  queueRating?: number;
   searchingQueue: 'ranked' | 'casual_random' | 'casual_choice' | null;
   onJoinQueue: (type: 'ranked' | 'casual_random' | 'casual_choice', timeSeconds?: number, incrementSeconds?: number) => void;
   onLeaveQueue: () => void;
@@ -120,6 +122,8 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
   isSpectator,
   isLoggedIn,
   authLoading,
+  queuePlayerName,
+  queueRating,
   searchingQueue,
   onJoinQueue,
   onLeaveQueue,
@@ -137,6 +141,8 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
 }) => {
   const [difficulty, setDifficulty] = useState<'easy' | 'medium' | 'hard'>('medium');
   const [timeControl, setTimeControl] = useState('900+0');
+  const [timeOpen, setTimeOpen] = useState(false);
+  const [searchSeconds, setSearchSeconds] = useState(0);
   const [timeSeconds, incrementSeconds] = timeControl.split('+').map(Number);
   const [diffOpen, setDiffOpen] = useState(false);
   const [countries, setCountries] = useState<string[]>([]);
@@ -154,15 +160,24 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const [showBotSetup, setShowBotSetup] = useState(false);
   const [launching, setLaunching] = useState<{ label: string; tone: string } | null>(null);
   const diffRef = useRef<HTMLDivElement>(null);
+  const timeRef = useRef<HTMLDivElement>(null);
   const homeActionsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
       if (diffRef.current && !diffRef.current.contains(e.target as Node)) setDiffOpen(false);
+      if (timeRef.current && !timeRef.current.contains(e.target as Node)) setTimeOpen(false);
     };
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
   }, []);
+
+  useEffect(() => {
+    if (!searchingQueue) { setSearchSeconds(0); return; }
+    const started = Date.now();
+    const id = window.setInterval(() => setSearchSeconds(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => window.clearInterval(id);
+  }, [searchingQueue]);
 
   useEffect(() => {
     const closeHomePanels = (e: MouseEvent) => {
@@ -328,6 +343,12 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
           <h2>{queueMeta.title}</h2>
           <p>{queueMeta.detail}</p>
           <div className="queue-hunt-status"><span /> Searching the world arena</div>
+          <dl className="queue-profile">
+            <div><dt>Player</dt><dd>{queuePlayerName}</dd></div>
+            {searchingQueue === 'ranked' && <div><dt>Rating</dt><dd>{Math.round(queueRating ?? 1500)}</dd></div>}
+            <div><dt>Clock</dt><dd>{Math.round(timeSeconds / 60)}{incrementSeconds ? ` + ${incrementSeconds}` : ' min'}</dd></div>
+            <div><dt>Elapsed</dt><dd>{Math.floor(searchSeconds / 60)}:{String(searchSeconds % 60).padStart(2, '0')}</dd></div>
+          </dl>
         </section>
         <div className="queue-hunt-footer">
           <div><small>SEARCH STATUS</small><strong>Looking for a compatible opponent</strong></div>
@@ -355,13 +376,15 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
               <p className="home-tagline">Compete. Adapt. Conquer.</p>
             </div>
           </div>
-          <label className="home-time-control">Time control
-            <select value={timeControl} onChange={e => setTimeControl(e.target.value)}>
-              <option value="180+0">3 min</option><option value="300+0">5 min</option>
-              <option value="600+0">10 min</option><option value="900+0">15 min</option>
-              <option value="900+10">15 + 10</option><option value="1800+0">30 min</option>
-            </select>
-          </label>
+          <div className="home-time-control" ref={timeRef}>
+            <span>Clock</span>
+            <button type="button" onClick={() => setTimeOpen(v => !v)} aria-expanded={timeOpen}>
+              <strong>{Math.round(timeSeconds / 60)}{incrementSeconds ? ` + ${incrementSeconds}` : ' min'}</strong><small>{incrementSeconds ? 'Increment' : 'No increment'}</small><i>{timeOpen ? '▲' : '▼'}</i>
+            </button>
+            {timeOpen && <div className="time-control-menu">
+              {[['180+0','3 min','Blitz'],['300+0','5 min','Blitz'],['600+0','10 min','Rapid'],['900+0','15 min','Rapid'],['900+10','15 + 10','Classical'],['1800+0','30 min','Classical']].map(([value,label,kind])=><button key={value} className={timeControl===value?'is-active':''} onClick={()=>{setTimeControl(value);setTimeOpen(false)}}><span>{label}</span><small>{kind}</small></button>)}
+            </div>}
+          </div>
 
           <div className="arena-core" aria-hidden="true">
             <span className="arena-orbit arena-orbit--outer" />
