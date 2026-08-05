@@ -233,6 +233,7 @@ async def analyze_session(session_id: str, depth: int = 3, ply: Optional[int] = 
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
     result = await asyncio.to_thread(_bot.analyze_position, engine, depth, 4.0)
+    result["engine_state"] = engine.to_persistence_dict()
     return result
 
 
@@ -1122,7 +1123,10 @@ def _apply_glicko2(session) -> None:
             white_before=w_r_before, black_before=b_r_before,
             white_after=w_r_new,    black_after=b_r_new,
             played_at=time.time(),  session_id=session.session_id,
-            game_snapshot=session.to_dict(),
+            game_snapshot={
+                "session": session.to_dict(),
+                "engine_state": session.engine.to_persistence_dict(),
+            },
         )
 
         session.white_elo_change = round(w_r_new - w_r_before)

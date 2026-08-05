@@ -88,4 +88,28 @@ async def archived_game(game_id: int):
     snapshot = user_db.get_archived_game(game_id)
     if not snapshot:
         raise HTTPException(404, 'This game predates permanent analysis storage')
-    return snapshot
+    session = snapshot.get('session', snapshot)
+    return {**session, 'archive_game_id': game_id}
+
+
+@router.get('/games/{game_id}/analysis')
+async def archived_game_analysis(game_id: int, depth: int = 3, ply: int | None = None):
+    """Analyze an archived game by replaying its authoritative variant state."""
+    snapshot = user_db.get_archived_game(game_id)
+    engine_state = snapshot.get('engine_state') if snapshot else None
+    if not engine_state:
+        raise HTTPException(404, 'This game predates variant-aware analysis storage')
+    if depth < 1 or depth > 5:
+        raise HTTPException(400, 'Analysis depth must be between 1 and 5')
+    from .models.engine import GameEngine
+    from . import bot
+    import asyncio
+    engine = GameEngine.from_persistence_dict(engine_state)
+    if ply is not None:
+        try:
+            engine = bot.position_at_ply(engine, ply)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+    result = await asyncio.to_thread(bot.analyze_position, engine, depth, 4.0)
+    result['engine_state'] = engine.to_persistence_dict()
+    return result

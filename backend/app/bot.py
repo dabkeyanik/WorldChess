@@ -516,24 +516,66 @@ def analyze_position(engine: GameEngine, max_depth: int = 3,
 
     annotated_pv = annotate_line(pv)
     root_candidates.sort(key=lambda item: item[0], reverse=perspective == Color.WHITE)
+
+    def candidate_line(candidate_move: Move, plies: int = 4) -> list[dict]:
+        """Build a short, independently playable continuation for each MultiPV root.
+
+        The old response reused the main PV only for line one and returned a
+        single move for every alternative.  A bounded greedy continuation is
+        substantially cheaper than five full searches while still respecting
+        the variant engine's legal moves, explosions, poison and royal rules.
+        """
+        branch = _copy_engine_for_search(engine)
+        line: list[dict] = []
+        first = candidate_move
+        for _ in range(plies):
+            move = first
+            first = None
+            if move is None:
+                legal = _sorted_moves(branch)
+                if not legal or branch.game_over:
+                    break
+                scored = []
+                for reply in legal[:18]:
+                    sim = _copy_engine_for_search(branch)
+                    _apply_move_sim(sim, reply)
+                    scored.append((_evaluate(sim, Color.WHITE), reply))
+                move = (max(scored, key=lambda item: item[0]) if branch.current_player == Color.WHITE
+                        else min(scored, key=lambda item: item[0]))[1]
+            piece = branch.board.get_piece(move.from_pos)
+            if not piece:
+                break
+            line.append({
+                "from": move.from_pos.to_notation(),
+                "to": move.to_pos.to_notation(),
+                "promotion": move.promotion_to.value if move.promotion_to else None,
+            })
+            _apply_move_sim(branch, move)
+        return annotate_line(line)
+
+    def present(value: int) -> float:
+        # Terminal values are categorical, not a claim that a royal is worth
+        # one thousand pawns. Keep the ordering while avoiding absurd UI loss.
+        if abs(value) >= 90000:
+            return 99.0 if value > 0 else -99.0
+        return round(value / 100.0, 2)
+
     top_lines = [{
-        "score_pawns": round(candidate_score / 100.0, 2),
+        "score_pawns": present(candidate_score),
         "move": {
             "from": candidate_move.from_pos.to_notation(),
             "to": candidate_move.to_pos.to_notation(),
             "promotion": candidate_move.promotion_to.value if candidate_move.promotion_to else None,
         },
         "principal_variation": (annotated_pv if annotated_pv and annotated_pv[0]["from"] == candidate_move.from_pos.to_notation()
-                                and annotated_pv[0]["to"] == candidate_move.to_pos.to_notation() else annotate_line([{
-            "from": candidate_move.from_pos.to_notation(),
-            "to": candidate_move.to_pos.to_notation(),
-            "promotion": candidate_move.promotion_to.value if candidate_move.promotion_to else None,
-        }])),
+                                and annotated_pv[0]["to"] == candidate_move.to_pos.to_notation()
+                                else candidate_line(candidate_move)),
     } for candidate_score, candidate_move in root_candidates[:5]]
 
     return {
         "score": score,
-        "score_pawns": round(score / 100.0, 2),
+        "score_pawns": present(score),
+        "forced_result": ("white" if score >= 90000 else "black" if score <= -90000 else None),
         "best_move": pv[0] if pv else None,
         "principal_variation": pv,
         "top_lines": top_lines,

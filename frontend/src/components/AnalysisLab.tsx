@@ -7,7 +7,7 @@ import './AnalysisLab.css';
 type Tool = 'erase' | `${'white'|'black'}-${GamePiece['type']}`;
 type Move = {from:string;to:string;promotion?:string|null;notation?:string};
 type EngineLine = {score_pawns:number;move:Move;principal_variation?:Move[]};
-type Result = {score_pawns:number;depth:number;engine:string;best_move:Move|null;principal_variation:Move[];top_lines?:EngineLine[]};
+type Result = {score_pawns:number;depth:number;engine:string;best_move:Move|null;principal_variation:Move[];top_lines?:EngineLine[];engine_state?:Record<string,unknown>};
 type Classification='best'|'excellent'|'good'|'inaccuracy'|'mistake'|'blunder';
 type StudioTab='review'|'studio';
 const ANALYSIS_THRESHOLDS={excellent:.15,good:.4,inaccuracy:.9,mistake:1.8};
@@ -60,17 +60,20 @@ export default function AnalysisLab({session,onClose}:{session:GameSession|null;
   const [engineState,setEngineState]=useState<Record<string,unknown>|null>(null);
   const [variation,setVariation]=useState<{notation:string;pieces:GamePiece[]}[]>([]);
   const [undoStack,setUndoStack]=useState<GamePiece[][]>([]);
-  const reviewCacheKey=session?`worldchess_review_${session.session_id}_v1`:'';
+  const reviewCacheKey=session?`worldchess_review_${session.session_id}_v2`:'';
   const [reviewEvals,setReviewEvals]=useState<Record<number,Result>>(()=>{if(!reviewCacheKey)return{};try{return JSON.parse(sessionStorage.getItem(reviewCacheKey)??'{}')}catch{return{}}});
   const [reviewProgress,setReviewProgress]=useState(()=>Object.keys(reviewEvals).length);
   const history=source?.move_history??[]; const [ply,setPly]=useState(Math.max(0,history.length-1));
   const requestId=useRef(0); const map=useMemo(()=>new Map(pieces.map(p=>[p.position,p])),[pieces]);
+  const analyzeRecordedPly=(analysisDepth:number,index:number)=>session?.archive_game_id
+    ?gameAPI.analyzeArchivedGame(session.archive_game_id,analysisDepth,index+1)
+    :gameAPI.analyzeSession(session!.session_id,analysisDepth,index+1);
   useEffect(()=>{gameAPI.getCountries().then(setCountries).catch(()=>setError('Country data is unavailable.'));},[]);
   useEffect(()=>{if(session)return;gameAPI.getAnalysisSetup(whiteCountry,blackCountry).then(data=>setPieces(data.pieces)).catch(()=>setError('Could not load the opening formation.'));},[]);
 
   const playMove=async(from:string,to:string)=>{setError('');try{const data=await gameAPI.playAnalysisMove({white_country:whiteCountry,black_country:blackCountry,side_to_move:side,pieces,engine_state:engineState,from_square:from,to_square:to});setPieces(data.game_state.pieces);setSide(data.game_state.current_player);setEngineState(data.engine_state);setCustom(true);const last=data.game_state.move_history?.[data.game_state.move_history.length-1];setVariation(v=>[...v,{notation:last?.notation??`${from}${to}`,pieces:data.game_state.pieces}]);setSelectedSquare(null);setLegalMoves([])}catch(e:any){setError(e?.response?.data?.detail??'That move is not legal.');setSelectedSquare(null);setLegalMoves([])}};
   const selectPlayPiece=async(position:string)=>{const piece=map.get(position);if(!piece||piece.color!==side){setSelectedSquare(null);setLegalMoves([]);return}setSelectedSquare(position);try{setLegalMoves(await gameAPI.getAnalysisLegalMoves({white_country:whiteCountry,black_country:blackCountry,side_to_move:side,pieces,engine_state:engineState,from_square:position}))}catch{setLegalMoves([])}};
-  const playLine=async(line:Move[],through:number)=>{if(!playMode)return;let localPieces=pieces,localSide=side,localState=engineState;const additions:{notation:string;pieces:GamePiece[]}[]=[];try{for(let i=0;i<=through;i++){const move=line[i],data=await gameAPI.playAnalysisMove({white_country:whiteCountry,black_country:blackCountry,side_to_move:localSide,pieces:localPieces,engine_state:localState,from_square:move.from,to_square:move.to,promotion:move.promotion});localPieces=data.game_state.pieces;localSide=data.game_state.current_player;localState=data.engine_state;const last=data.game_state.move_history?.[data.game_state.move_history.length-1];additions.push({notation:last?.notation??`${move.from}${move.to}`,pieces:localPieces})}setPieces(localPieces);setSide(localSide);setEngineState(localState);setVariation(v=>[...v,...additions]);setCustom(true)}catch(e:any){setError(e?.response?.data?.detail??'The engine line could not be played from this branch.')}};
+  const playLine=async(line:Move[],through:number)=>{let localPieces=pieces,localSide=side,localState=engineState??result?.engine_state??null;const additions:{notation:string;pieces:GamePiece[]}[]=[];try{for(let i=0;i<=through;i++){const move=line[i],data=await gameAPI.playAnalysisMove({white_country:whiteCountry,black_country:blackCountry,side_to_move:localSide,pieces:localPieces,engine_state:localState,from_square:move.from,to_square:move.to,promotion:move.promotion});localPieces=data.game_state.pieces;localSide=data.game_state.current_player;localState=data.engine_state;const last=data.game_state.move_history?.[data.game_state.move_history.length-1];additions.push({notation:last?.notation??`${move.from}${move.to}`,pieces:localPieces})}setStudioTab('studio');setPlayMode(true);setPlaying(false);setPieces(localPieces);setSide(localSide);setEngineState(localState);setVariation(v=>[...v,...additions]);setCustom(true)}catch(e:any){setError(e?.response?.data?.detail??'The engine line could not be played from this branch.')}};
   const updateSquare=(position:string,moveFrom?:string)=>{if(!setupMode)return;if(playMode){if(moveFrom){void playMove(moveFrom,position);return}if(!selectedSquare){void selectPlayPiece(position);return}if(position===selectedSquare){setSelectedSquare(null);setLegalMoves([]);return}if(map.get(position)?.color===side){void selectPlayPiece(position);return}void playMove(selectedSquare,position);return}setEngineState(null);setCustom(true);setPieces(current=>{
     setUndoStack(stack=>[...stack.slice(-19),current]);
     if(moveFrom){const moving=current.find(p=>p.position===moveFrom);if(!moving)return current;return [...current.filter(p=>p.position!==moveFrom&&p.position!==position),{...moving,position,has_moved:true}];}
@@ -91,7 +94,7 @@ export default function AnalysisLab({session,onClose}:{session:GameSession|null;
   useEffect(()=>{if(!playing)return;const timer=window.setInterval(()=>setPly(current=>{if(current>=history.length-1){setPlaying(false);return current}const n=current+1;setPieces(history[n].pieces);setSide(history[n].player==='white'?'black':'white');setCustom(false);return n}),900);return()=>window.clearInterval(timer)},[playing,history]);
   useEffect(()=>{
     if(session?.status!=='finished'||history.length<2)return;let cancelled=false;
-    (async()=>{const cache:Record<number,Result>={...reviewEvals};for(let i=0;i<history.length;i++){if(cancelled)return;if(cache[i]){setReviewProgress(i+1);continue}try{cache[i]=await gameAPI.analyzeLab({white_country:whiteCountry,black_country:blackCountry,side_to_move:history[i].player==='white'?'black':'white',pieces:history[i].pieces,depth:2});if(!cancelled){setReviewEvals({...cache});setReviewProgress(i+1);try{sessionStorage.setItem(reviewCacheKey,JSON.stringify(cache))}catch{}}}catch{if(!cancelled)setReviewProgress(i+1)}}})();
+    (async()=>{const cache:Record<number,Result>={...reviewEvals};for(let i=0;i<history.length;i++){if(cancelled)return;if(cache[i]){setReviewProgress(i+1);continue}try{const analyzed=await analyzeRecordedPly(1,i);const {engine_state:_,...compact}=analyzed;cache[i]=compact}catch{try{cache[i]=await gameAPI.analyzeLab({white_country:whiteCountry,black_country:blackCountry,side_to_move:history[i].player==='white'?'black':'white',pieces:history[i].pieces,depth:1})}catch{}}if(!cancelled){setReviewEvals({...cache});setReviewProgress(i+1);try{sessionStorage.setItem(reviewCacheKey,JSON.stringify(cache))}catch{}}}})();
     return()=>{cancelled=true};
   },[session?.session_id,session?.status,history.length,reviewCacheKey]);
 
@@ -99,7 +102,9 @@ export default function AnalysisLab({session,onClose}:{session:GameSession|null;
     if(!pieces.length){setResult(null);setBusy(false);return;}
     const id=++requestId.current;setBusy(true);setError('');
     const timer=window.setTimeout(async()=>{try{
-      const data=await gameAPI.analyzeLab({white_country:whiteCountry,black_country:blackCountry,side_to_move:side,pieces,depth,engine_state:engineState});
+      const data=session&&studioTab==='review'&&!custom
+        ?await analyzeRecordedPly(depth,ply)
+        :await gameAPI.analyzeLab({white_country:whiteCountry,black_country:blackCountry,side_to_move:side,pieces,depth,engine_state:engineState});
       if(id===requestId.current)setResult(data);
     }catch(e:any){if(id===requestId.current){setResult(null);setError(e?.response?.data?.detail??'Add both royal pieces to analyze this position.');}}
     finally{if(id===requestId.current)setBusy(false);}},650);
@@ -126,7 +131,7 @@ export default function AnalysisLab({session,onClose}:{session:GameSession|null;
             <svg className="analysis-arrows" viewBox="0 0 8 8" aria-hidden="true"><defs><marker id="analysis-arrow" markerUnits="userSpaceOnUse" markerWidth=".34" markerHeight=".34" refX=".3" refY=".17" orient="auto"><path d="M0,0 L.34,.17 L0,.34 z"/></marker></defs>{lines[selectedLine]&&(()=>{const line=lines[selectedLine],a=point(line.move.from,flipped),b=point(line.move.to,flipped);return <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="line-1" markerEnd="url(#analysis-arrow)"/>})()}</svg>
           </div>
           <div className="analysis-player-bar analysis-player-bar--bottom"><span className="analysis-avatar">♙</span><div><strong>{flipped?blackName:whiteName}</strong><small>{COUNTRY_DESCRIPTIONS[flipped?blackCountry:whiteCountry]?.name??(flipped?blackCountry:whiteCountry)}</small></div></div>
-          {history.length>0&&!setupMode&&<div className="analysis-navigation"><button onClick={()=>goToPly(0)} aria-label="First position">|‹</button><button onClick={()=>goToPly(ply-1)} aria-label="Previous move">‹</button><button className="play" onClick={()=>setPlaying(v=>!v)} aria-label={playing?'Pause':'Play'}>{playing?'Ⅱ':'▶'}</button><button onClick={()=>goToPly(ply+1)} aria-label="Next move">›</button><button onClick={()=>goToPly(history.length-1)} aria-label="Final position">›|</button><span>{ply}/{history.length-1}</span></div>}
+          {history.length>0&&!setupMode&&<div className="analysis-navigation"><button onClick={()=>goToPly(0)} aria-label="First move"><b>|‹</b><small>First</small></button><button onClick={()=>goToPly(ply-1)} aria-label="Previous move"><b>‹</b><small>Back</small></button><button className="play" onClick={()=>setPlaying(v=>!v)} aria-label={playing?'Pause':'Play'}><b>{playing?'Ⅱ':'▶'}</b><small>{playing?'Pause':'Play'}</small></button><button onClick={()=>goToPly(ply+1)} aria-label="Next move"><b>›</b><small>Next</small></button><button onClick={()=>goToPly(history.length-1)} aria-label="Final position"><b>›|</b><small>Latest</small></button><span>Move {ply+1} / {history.length}</span></div>}
         </section>
         <aside className="analysis-console">
           <div className="analysis-console-head"><div><small>WORLDCHESS ENGINE</small><strong>Position Studio</strong></div><div className="analysis-engine-state"><span className={busy?'thinking':''}/><b>{busy?'Engine thinking':'Live analysis'}</b><small>Depth {result?.depth??depth}</small></div><button onClick={onClose}>Close</button></div>
