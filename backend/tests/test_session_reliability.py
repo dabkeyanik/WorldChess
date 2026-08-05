@@ -93,6 +93,20 @@ def test_new_player_seat_requires_private_token_to_rejoin():
     assert session.add_player("player_alpha", token)[0] is True
 
 
+def test_matchmaking_can_reserve_and_credential_both_seats():
+    """Queue-created sessions must be claimable by both matched browsers."""
+    session = GameSession("queue-seat-test")
+    white_added, white_color, white_token = session.add_player("queued_white")
+    black_added, black_color, black_token = session.add_player("queued_black")
+
+    assert white_added and white_color == "white" and white_token
+    assert black_added and black_color == "black" and black_token
+    assert session.add_player("queued_white", white_token)[:2] == (True, "white")
+    assert session.add_player("queued_black", black_token)[:2] == (True, "black")
+    assert session.add_player("queued_white", black_token)[0] is False
+    assert session.add_player("queued_black", white_token)[0] is False
+
+
 def test_engine_json_round_trip_preserves_playable_state():
     engine = GameEngine(Country.FRANCE, Country.INDIA)
     assert engine.make_move(Move(Position.from_notation("e2"), Position.from_notation("e4")))
