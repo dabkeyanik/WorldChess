@@ -64,15 +64,23 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   // Sync game state when parent session updates (App.tsx owns the poll)
   useEffect(() => {
     if (session.game_state) {
-      setGameState(session.game_state);
+      setGameState(previous => (
+        !previous || session.game_state!.move_count >= previous.move_count
+          ? session.game_state
+          : previous
+      ));
       if (session.game_state.game_over) { setGameEnded(true); setShowEndModal(true); }
     }
   }, [session.game_state?.move_count, session.game_state?.game_over]);
 
   // Sync clocks from server (authoritative) on every poll
   useEffect(() => {
-    if (session.game_state?.white_time !== undefined) setWhiteClock(session.game_state.white_time);
-    if (session.game_state?.black_time !== undefined) setBlackClock(session.game_state.black_time);
+    if (session.game_state?.white_time !== undefined) {
+      setWhiteClock(previous => Math.min(previous, session.game_state!.white_time));
+    }
+    if (session.game_state?.black_time !== undefined) {
+      setBlackClock(previous => Math.min(previous, session.game_state!.black_time));
+    }
   }, [session.game_state?.white_time, session.game_state?.black_time]);
 
   // Local countdown — keeps display smooth between server polls
@@ -616,6 +624,12 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     return { username: username ?? color, country: COUNTRY_DESCRIPTIONS[country], color };
   };
 
+  const countryCode = (country: string): string => ({
+    USA: 'US', UK: 'GB', FRANCE: 'FR', GERMANY: 'DE', RUSSIA: 'RU', INDIA: 'IN',
+    VATICAN_CITY: 'VA', SAUDI_ARABIA: 'SA', JEFF: 'JF', NDONGO: 'ND', JAPAN: 'JP',
+    AUSTRALIA: 'AU', MEXICO: 'MX', COLOMBIA: 'CO', NORMAL: '—',
+  }[country] ?? country.slice(0, 2).toUpperCase());
+
   const squares = [];
   for (let rank = 7; rank >= 0; rank--) {
     for (let file = 0; file < 8; file++) {
@@ -665,6 +679,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
               onPointerMove={handlePiecePointerMove}
               onPointerUp={handlePiecePointerUp}
               onPointerCancel={handlePiecePointerCancel}
+              onLostPointerCapture={handlePiecePointerCancel}
             >
               <img
                 className="piece-img piece-img--generated"
@@ -713,7 +728,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
         />
       )}
       {resignConfirming && (
-        <div className="game-end-modal">
+        <div className="game-end-modal promotion-pending">
           <div className="game-end-content resign-confirm-modal">
             <h2>RESIGN?</h2>
             <p className="resign-confirm-text">Are you sure you want to give up?</p>
@@ -733,7 +748,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
           <div className="game-end-content">
             <h2>Promote Pawn</h2>
             <p>Choose a piece to promote to:</p>
-            <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', marginTop: '12px' }}>
+            <div className="promotion-options">
               {['queen', 'rook', 'bishop', 'knight'].map((p) => (
                 <button key={p} className="play-again-btn" onClick={() => handlePromotion(p)}>
                   <img className="promotion-piece-img" src={`/assets/pieces/generated/${playerColor ?? 'white'}-${p}.png`} alt="" />
@@ -875,7 +890,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
                 <span className="gs-color-dot" style={{ background: color === 'white' ? '#e8eaff' : '#1a1c2c', border: '2px solid #5b6fff' }} />
                 <span className="gs-player-name">{username ?? (color === 'white' ? 'White' : 'Black')}</span>
                 <button className="gs-country gs-country-link" onClick={() => setShowRules(true)} title={`View ${desc?.name ?? country} abilities`}>
-                  {desc ? `${desc.emoji} ${desc.name}` : country}
+                  <span className="country-code-mark">{countryCode(country)}</span> {desc?.name ?? country}
                 </button>
               </div>
             );
@@ -1029,7 +1044,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
         <div className={`captured-bar${topActive ? ' captured-bar--active' : ''}`}>
           <div className="player-bar-identity">
             <span className={`player-avatar player-avatar--${topColor}`}>{topColor === 'white' ? '♙' : '♟'}</span>
-            <span><strong>{playerMeta(topColor).username}</strong><small>{playerMeta(topColor).country?.emoji} {playerMeta(topColor).country?.name}</small></span>
+            <span><strong>{playerMeta(topColor).username}</strong><small><b className="country-code-mark">{countryCode(topColor === 'white' ? gameState.white_country : gameState.black_country)}</b> {playerMeta(topColor).country?.name}</small></span>
           </div>
           <div className="cap-pieces">
             {topBar.map((p, i) => (
@@ -1044,7 +1059,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
         <div className={`captured-bar${bottomActive ? ' captured-bar--active' : ''}`}>
           <div className="player-bar-identity">
             <span className={`player-avatar player-avatar--${bottomColor}`}>{bottomColor === 'white' ? '♙' : '♟'}</span>
-            <span><strong>{playerMeta(bottomColor).username}</strong><small>{playerMeta(bottomColor).country?.emoji} {playerMeta(bottomColor).country?.name}</small></span>
+            <span><strong>{playerMeta(bottomColor).username}</strong><small><b className="country-code-mark">{countryCode(bottomColor === 'white' ? gameState.white_country : gameState.black_country)}</b> {playerMeta(bottomColor).country?.name}</small></span>
           </div>
           <div className="cap-pieces">
             {bottomBar.map((p, i) => (
@@ -1068,7 +1083,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
           return description ? (
             <section className={`match-rule-set match-rule-set--${color}`} key={color}>
               <button onClick={() => setShowRules(true)}>
-                <span>{description.emoji}</span>
+                <span className="country-code-mark">{countryCode(key)}</span>
                 <span><small>{color}</small><strong>{description.name}</strong></span>
               </button>
               <ul>{description.rules.map(rule => <li key={rule}>{rule}</li>)}</ul>
@@ -1089,7 +1104,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
               const key = color === 'white' ? gameState.white_country : gameState.black_country;
               const description = COUNTRY_DESCRIPTIONS[key];
               return description ? <section className={`rules-card rules-card--${color}`} key={color}>
-                <div className="rules-card-title"><span>{description.emoji}</span><div><small>{color} force</small><strong>{description.name}</strong></div></div>
+                <div className="rules-card-title"><span className="country-code-mark">{countryCode(key)}</span><div><small>{color} force</small><strong>{description.name}</strong></div></div>
                 <ul>{description.rules.map(rule => <li key={rule}>{rule}</li>)}</ul>
               </section> : null;
             })}

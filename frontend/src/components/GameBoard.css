@@ -1283,15 +1283,12 @@
   transform:none!important;
 }
 .piece-generated::after{
-  left:5px!important;
-  bottom:5px!important;
-  width:clamp(13px,19%,17px)!important;
-  height:clamp(13px,19%,17px)!important;
-  border:1px solid rgba(245,235,207,.72);
-  border-radius:50%!important;
-  background:linear-gradient(90deg,var(--army-primary,#d5bc78) 0 48%,var(--army-secondary,#17304f) 52% 100%)!important;
-  box-shadow:0 1px 4px rgba(0,0,0,.58)!important;
+  content:none!important;
 }
+
+/* The black-side view rotates the whole square. A slightly larger safe area
+   prevents detailed special silhouettes touching the clipped board edge. */
+.board.flipped .piece-generated .piece-img--generated{width:82%!important;height:82%!important}
 
 /* Mechanic medallions replace ambiguous emojis and remain readable at scale. */
 .piece-power-badge{
@@ -1340,6 +1337,10 @@
 .medallion-intel-item span{font:600 12px/1.15 Inter,system-ui,sans-serif;text-transform:capitalize}
 .match-rules-rail>.medallion-intel{margin-top:4px}
 .rules-card+.medallion-intel{margin-top:14px}
+.country-code-mark{display:inline-grid;place-items:center;min-width:20px;height:16px;padding:0 3px;border:1px solid rgba(214,188,121,.28);border-radius:3px;background:rgba(4,13,29,.64);color:#b9c7d6;font:700 8px/1 Inter,system-ui,sans-serif;letter-spacing:.08em;vertical-align:middle}
+.match-rule-set>button>.country-code-mark,.rules-card-title>.country-code-mark{font:700 8px/1 Inter,system-ui,sans-serif!important}
+.promotion-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}.promotion-options .play-again-btn{min-width:0;flex-direction:column}.promotion-pending .game-end-content{width:min(470px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}.promotion-pending .promotion-piece-img{width:48px;height:48px;margin:0 auto 3px}
+@media(max-width:520px),(max-height:590px){.promotion-options{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.promotion-options .play-again-btn{padding:7px 4px;font-size:10px}.promotion-pending .promotion-piece-img{width:36px;height:36px}.promotion-pending .game-end-content{padding:20px}.promotion-pending .game-end-content h2{font-size:26px}}
 
 /* Size the live match from both viewport axes. This prevents the captured bars
    or bottom board edge from falling below a normal laptop viewport. */

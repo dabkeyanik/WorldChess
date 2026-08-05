@@ -534,6 +534,26 @@ class TestAustralia:
 
         assert len(eng.white_rules.poisoned) == 1, "Capturing knight should be poisoned"
 
+    def test_usa_in_place_pawn_capture_of_bishop_is_poisoned(self):
+        """Australia poison follows a USA pawn that captures without moving."""
+        eng = engine(Country.AUSTRALIA, Country.USA)
+        # Isolate a black USA pawn on e7 and an Australian bishop on d6.
+        pawn = eng.board.get_piece(pos("e7"))
+        bishop = eng.board.get_piece(pos("c1"))
+        eng.board.remove_piece(pawn.position)
+        eng.board.remove_piece(bishop.position)
+        pawn.position = pos("e7")
+        bishop.position = pos("d6")
+        eng.board.place_piece(pawn)
+        eng.board.place_piece(bishop)
+        eng.current_player = Color.BLACK
+
+        apply(eng, "e7", "d6")
+
+        assert eng.board.get_piece(pos("e7")) is pawn
+        assert eng.white_rules.poisoned
+        assert eng.white_rules.poisoned[0]["piece"] is pawn
+
     def test_poisoned_piece_dies_after_timeout(self):
         """A poisoned piece that never returns home is removed after 2 turns."""
         eng = engine(Country.AUSTRALIA, Country.UK)

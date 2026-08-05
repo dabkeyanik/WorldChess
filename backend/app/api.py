@@ -1048,32 +1048,35 @@ def _apply_abandonment_if_due(session, now: float) -> bool:
 
 @limiter.limit("5/minute")
 @router.post("/session/{session_id}/heartbeat")
-def session_heartbeat(request: Request, session_id: str, body: HeartbeatRequest):
-    session = session_manager.get_session(session_id)
-    if not session:
-        raise HTTPException(status_code=404, detail="Session not found")
-    now = time.time()
-    if session.white_player_id == body.player_id:
-        if not session.verify_player_token("white", request.headers.get("x-player-token")):
-            raise HTTPException(status_code=403, detail="Invalid player seat credential")
-    elif session.black_player_id == body.player_id:
-        if not session.verify_player_token("black", request.headers.get("x-player-token")):
-            raise HTTPException(status_code=403, detail="Invalid player seat credential")
-    else:
-        raise HTTPException(status_code=403, detail="Player is not part of this session")
+async def session_heartbeat(request: Request, session_id: str, body: HeartbeatRequest):
+    # Heartbeats used to save a worker-local cached engine. On multi-worker
+    # Render deployments that could overwrite a newer move/clock every 30s.
+    # Serialize with moves and reload the authoritative row before changing
+    # presence metadata.
+    async with _session_mutation_lock(session_id):
+        session = await asyncio.to_thread(session_manager.reload_from_db, session_id)
+        if not session:
+            raise HTTPException(status_code=404, detail="Session not found")
+        now = time.time()
+        if session.white_player_id == body.player_id:
+            if not session.verify_player_token("white", request.headers.get("x-player-token")):
+                raise HTTPException(status_code=403, detail="Invalid player seat credential")
+        elif session.black_player_id == body.player_id:
+            if not session.verify_player_token("black", request.headers.get("x-player-token")):
+                raise HTTPException(status_code=403, detail="Invalid player seat credential")
+        else:
+            raise HTTPException(status_code=403, detail="Player is not part of this session")
 
-    # Adjudicate before refreshing presence: returning after the deadline must
-    # not erase an abandonment that the background sweep has not seen yet.
-    if _apply_abandonment_if_due(session, now):
-        return {"ok": True, "game_over": True, "reason": "abandonment"}
-    if session.white_player_id == body.player_id:
-        session.white_last_active = now
-    else:
-        session.black_last_active = now
-    session.touch()
-    session_manager.save(session_id)
-    notify_session(session_id)
-    return {"ok": True}
+        if _apply_abandonment_if_due(session, now):
+            return {"ok": True, "game_over": True, "reason": "abandonment"}
+        if session.white_player_id == body.player_id:
+            session.white_last_active = now
+        else:
+            session.black_last_active = now
+        session.touch()
+        session_manager.save(session_id)
+        notify_session(session_id)
+        return {"ok": True}
 
 
 async def _auto_concede_loop():
