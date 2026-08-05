@@ -34,7 +34,8 @@ _ENGINE_JSON_MAGIC = b"WCJSON1\n"
 class GameSession:
     """Manages a single game session."""
 
-    def __init__(self, session_id: Optional[str] = None):
+    def __init__(self, session_id: Optional[str] = None,
+                 initial_time_seconds: int = 900, increment_seconds: int = 0):
         self.session_id = session_id or str(uuid.uuid4())
         self.white_player_id: Optional[str] = None
         self.black_player_id: Optional[str] = None
@@ -69,6 +70,8 @@ class GameSession:
         self.white_glicko_rd: Optional[float] = None
         self.black_glicko_rating: Optional[float] = None
         self.black_glicko_rd: Optional[float] = None
+        self.initial_time_seconds = initial_time_seconds
+        self.increment_seconds = increment_seconds
 
     def touch(self) -> None:
         self.last_activity = time.time()
@@ -127,7 +130,11 @@ class GameSession:
         if not self.white_player_id or not self.black_player_id:
             return False
         try:
-            self.engine = GameEngine(white_country, black_country)
+            self.engine = GameEngine(
+                white_country, black_country,
+                initial_time_seconds=self.initial_time_seconds,
+                increment_seconds=self.increment_seconds,
+            )
             self.status = "playing"
             # Lobby time is not absence. Both players were present when the game
             # started, so the abandonment window must begin now.
@@ -173,6 +180,8 @@ class GameSession:
             "white_glicko_rd": self.white_glicko_rd,
             "black_glicko_rating": self.black_glicko_rating,
             "black_glicko_rd": self.black_glicko_rd,
+            "initial_time_seconds": self.initial_time_seconds,
+            "increment_seconds": self.increment_seconds,
         }
 
 
@@ -216,6 +225,8 @@ def _meta_dict(s: GameSession) -> dict:
         "white_glicko_rd": s.white_glicko_rd,
         "black_glicko_rating": s.black_glicko_rating,
         "black_glicko_rd": s.black_glicko_rd,
+        "initial_time_seconds": getattr(s, "initial_time_seconds", 900),
+        "increment_seconds": getattr(s, "increment_seconds", 0),
     }
 
 
@@ -227,6 +238,8 @@ def _session_from_row(meta: dict, engine_bytes: Optional[bytes]) -> GameSession:
     s.spectators = set(meta.get("spectators", []))
     s.white_player_token_hash = meta.get("white_player_token_hash")
     s.black_player_token_hash = meta.get("black_player_token_hash")
+    s.initial_time_seconds = int(meta.get("initial_time_seconds", 900))
+    s.increment_seconds = int(meta.get("increment_seconds", 0))
     if not engine_bytes:
         s.engine = None
     else:

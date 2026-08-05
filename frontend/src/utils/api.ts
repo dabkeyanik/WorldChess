@@ -39,13 +39,30 @@ class GameAPI {
     return response.data.countries;
   }
 
-  async createSession(): Promise<string> {
-    const response = await this.api.post('/session');
+  async analyzeSession(sessionId: string, depth = 3, ply?: number): Promise<{
+    score: number; score_pawns: number; depth: number; side_to_move: string;
+    engine: string; best_move: { from: string; to: string; promotion?: string | null } | null;
+    principal_variation: { from: string; to: string; promotion?: string | null }[];
+  }> {
+    const response = await this.api.get(`/session/${sessionId}/analysis`, { params: { depth, ply } });
+    return response.data;
+  }
+
+  async analyzeLab(position: {
+    white_country: string; black_country: string; side_to_move: 'white' | 'black';
+    pieces: { type: string; color: string; position: string; has_moved?: boolean }[]; depth?: number;
+  }) {
+    const response = await this.api.post('/analysis/lab', position);
+    return response.data;
+  }
+
+  async createSession(timeSeconds = 900, incrementSeconds = 0): Promise<string> {
+    const response = await this.api.post('/session', { time_seconds: timeSeconds, increment_seconds: incrementSeconds });
     return response.data.session_id;
   }
 
-  async createPublicSession(): Promise<string> {
-    const response = await this.api.post('/session', { public: true });
+  async createPublicSession(timeSeconds = 900, incrementSeconds = 0): Promise<string> {
+    const response = await this.api.post('/session', { public: true, time_seconds: timeSeconds, increment_seconds: incrementSeconds });
     return response.data.session_id;
   }
 
@@ -150,10 +167,10 @@ class GameAPI {
     return response.data;
   }
 
-  async joinQueue(queueType: string, playerId: string, username?: string, token?: string): Promise<{ matched: boolean; session_id?: string; player_color?: string; player_token?: string }> {
+  async joinQueue(queueType: string, playerId: string, username?: string, token?: string, timeSeconds = 900, incrementSeconds = 0): Promise<{ matched: boolean; session_id?: string; player_color?: string; player_token?: string }> {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (token) headers['Authorization'] = `Bearer ${token}`;
-    const res = await this.api.post(`/queue/${queueType}`, { player_id: playerId, username }, { headers });
+    const res = await this.api.post(`/queue/${queueType}`, { player_id: playerId, username, time_seconds: timeSeconds, increment_seconds: incrementSeconds }, { headers });
     return res.data;
   }
 

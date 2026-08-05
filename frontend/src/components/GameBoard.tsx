@@ -342,15 +342,18 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       setLegalMoves([]);
       setError('');
       if (newGameState.game_over) setGameEnded(true);
-    } catch (err) {
+    } catch (err: any) {
       if (optimistic) setGameState(stateBeforeMove);
+      const detail = err?.response?.data?.detail;
+      const requestId = err?.response?.headers?.['x-request-id'];
       const opponentCountry = playerColor === 'white' ? gameState.black_country : gameState.white_country;
       if (targetPiece && targetPiece.color !== playerColor && opponentCountry === 'INDIA') {
         setError("India's 2-attacker rule: you need a second piece also attacking that square to capture it.");
       } else {
-        setError(isPromotion ? 'Failed to promote cartel boss' : 'Failed to make move');
+        const fallback = isPromotion ? 'Failed to promote cartel boss' : 'Failed to make move';
+        setError(`${detail || fallback}${requestId ? ` · Ref ${requestId}` : ''}`);
       }
-      console.error(err);
+      console.error('Move rejected', { detail, requestId, error: err });
     }
   };
 

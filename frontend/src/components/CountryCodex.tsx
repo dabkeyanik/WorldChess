@@ -23,7 +23,7 @@ export default function CountryCodex({ onClose }: { onClose: () => void }) {
   const active = COUNTRY_DESCRIPTIONS[selected] ?? countries[0]?.[1];
 
   return (
-    <div className="codex-overlay" role="dialog" aria-modal="true" aria-label="World Codex">
+    <div className="codex-overlay" role="dialog" aria-modal="true" aria-label="World Codex" onClick={event => event.target === event.currentTarget && onClose()}>
       <section className="codex-shell">
         <button className="codex-close" onClick={onClose} aria-label="Close World Codex">×</button>
         <header className="codex-hero">

@@ -40,8 +40,18 @@ def _match_key(queue_type: str, player_id: str) -> str:
     return f"queue_match:{queue_type}:{player_id}"
 
 
-def _entry_json(username: str) -> str:
-    return json.dumps({"joined_at": time.time(), "username": username})
+def _entry_json(username: str, time_seconds: int = 900, increment_seconds: int = 0) -> str:
+    return json.dumps({"joined_at": time.time(), "username": username,
+                       "time_seconds": time_seconds, "increment_seconds": increment_seconds})
+
+
+def _queue_username(player_id: str, supplied: Optional[str]) -> str:
+    name = (supplied or '').strip()
+    if name:
+        return name
+    if player_id.startswith('player_'):
+        return 'Guest ' + player_id[7:12].upper()
+    return player_id[:8]
 
 
 def _decode_entry(raw: str, fallback_username: str) -> dict:
@@ -50,12 +60,16 @@ def _decode_entry(raw: str, fallback_username: str) -> dict:
         return {
             "joined_at": float(entry["joined_at"]),
             "username": str(entry.get("username") or fallback_username),
+            "time_seconds": int(entry.get("time_seconds", 900)),
+            "increment_seconds": int(entry.get("increment_seconds", 0)),
         }
     except (TypeError, ValueError, KeyError, json.JSONDecodeError):
-        return {"joined_at": 0.0, "username": fallback_username}
+        return {"joined_at": 0.0, "username": fallback_username,
+                "time_seconds": 900, "increment_seconds": 0}
 
 
-def _claim_or_enqueue(queue_type: str, pid: str, username: str) -> Optional[dict]:
+def _claim_or_enqueue(queue_type: str, pid: str, username: str,
+                      time_seconds: int = 900, increment_seconds: int = 0) -> Optional[dict]:
     """Atomically claim the oldest opponent or persist this player.
 
     WATCH/MULTI works on ordinary Redis deployments and avoids the production
@@ -63,7 +77,7 @@ def _claim_or_enqueue(queue_type: str, pid: str, username: str) -> Optional[dict
     hash entry. Contending requests retry from a fresh snapshot.
     """
     key = QUEUE_KEYS[queue_type]
-    new_raw = _entry_json(username)
+    new_raw = _entry_json(username, time_seconds, increment_seconds)
     cutoff = time.time() - _QUEUE_TTL
 
     for _ in range(8):
@@ -84,6 +98,8 @@ def _claim_or_enqueue(queue_type: str, pid: str, username: str) -> Optional[dict
                     (entry[1]["joined_at"], queued_pid, entry)
                     for queued_pid, entry in valid.items()
                     if queued_pid != pid
+                    and entry[1]["time_seconds"] == time_seconds
+                    and entry[1]["increment_seconds"] == increment_seconds
                 ]
                 opponent = min(opponents, default=None)
                 my_raw, my_entry = valid.get(pid, (new_raw, _decode_entry(new_raw, username)))
@@ -111,6 +127,8 @@ def _claim_or_enqueue(queue_type: str, pid: str, username: str) -> Optional[dict
                     "other_username": other_entry["username"],
                     "my_joined_at": my_entry["joined_at"],
                     "other_joined_at": other_entry["joined_at"],
+                    "time_seconds": time_seconds,
+                    "increment_seconds": increment_seconds,
                 }
             except WatchError:
                 continue
@@ -128,9 +146,10 @@ def _require_ranked_identity(request: Request, queue_type: str, player_id: str) 
         raise HTTPException(403, 'Queue player does not match authenticated account')
 
 
-def _try_match(queue_type: str, pid: str, username: str):
+def _try_match(queue_type: str, pid: str, username: str,
+               time_seconds: int = 900, increment_seconds: int = 0):
     """Claim a queue opponent and create a credentialed game session."""
-    result = _claim_or_enqueue(queue_type, pid, username)
+    result = _claim_or_enqueue(queue_type, pid, username, time_seconds, increment_seconds)
     if not result:
         return None
 
@@ -151,6 +170,8 @@ def _try_match(queue_type: str, pid: str, username: str):
 
     session = session_manager.create_session()
     session.game_type = queue_type
+    session.initial_time_seconds = result["time_seconds"]
+    session.increment_seconds = result["increment_seconds"]
 
     # Reserve both seats through the normal admission path.  Assigning the
     # player ids directly leaves the seats without credential hashes, so the
@@ -193,6 +214,8 @@ def _try_match(queue_type: str, pid: str, username: str):
 class JoinQueueBody(BaseModel):
     player_id: str
     username: Optional[str] = None
+    time_seconds: int = 900
+    increment_seconds: int = 0
 
 
 # ---------------------------------------------------------------------------
@@ -208,7 +231,9 @@ def join_queue(request: Request, queue_type: str, body: JoinQueueBody):
     _require_ranked_identity(request, queue_type, body.player_id)
 
     pid      = body.player_id
-    username = (body.username or '').strip() or pid[:8]
+    username = _queue_username(pid, body.username)
+    if body.time_seconds not in (60, 180, 300, 600, 900, 1800) or body.increment_seconds not in (0, 1, 2, 3, 5, 10, 15, 30):
+        raise HTTPException(400, 'Unsupported time control')
 
     try:
         # Check if this player already has a pending match result.
@@ -219,7 +244,7 @@ def join_queue(request: Request, queue_type: str, body: JoinQueueBody):
             data = json.loads(raw)
             return {"matched": True, **data}
 
-        result = _try_match(queue_type, pid, username)
+        result = _try_match(queue_type, pid, username, body.time_seconds, body.increment_seconds)
         if result:
             return result
         return {"matched": False}
@@ -247,9 +272,11 @@ def queue_status(request: Request, queue_type: str, player_id: str):
         raw_entry = redis_sync.hget(QUEUE_KEYS[queue_type], pid)
         if not raw_entry:
             return {"in_queue": False, "matched": False}
-        username = _decode_entry(raw_entry, pid[:8])["username"]
+        entry = _decode_entry(raw_entry, pid[:8])
+        username = entry["username"]
 
-        result = _try_match(queue_type, pid, username)
+        result = _try_match(queue_type, pid, username,
+                            entry["time_seconds"], entry["increment_seconds"])
         if result:
             return {"in_queue": True, **result}
         return {"in_queue": True, "matched": False}

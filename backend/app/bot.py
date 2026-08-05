@@ -427,6 +427,96 @@ def _run_search(engine: GameEngine, bot_color: Color, max_depth: int) -> Optiona
     return best_move
 
 
+def analyze_position(engine: GameEngine, max_depth: int = 3,
+                     time_limit: float = 4.0) -> dict:
+    """Return a variant-aware evaluation and principal variation.
+
+    Scores are always from White's point of view, which keeps the evaluation
+    bar stable as the side to move changes. The PV is produced by repeatedly
+    searching the resulting position; this is deliberately bounded so an
+    analysis request cannot monopolise a web worker.
+    """
+    root = _copy_engine_for_search(engine)
+    perspective = root.current_player
+    deadline = _time.monotonic() + max(0.5, min(time_limit, 8.0))
+    pv = []
+    score = _evaluate(root, perspective)
+    completed_depth = 0
+
+    for ply in range(max(1, min(max_depth, 5))):
+        remaining = deadline - _time.monotonic()
+        if remaining <= 0.05 or root.game_over:
+            break
+        legal = _sorted_moves(root)
+        if not legal:
+            break
+        stop = threading.Event()
+        timer = threading.Timer(remaining, stop.set)
+        timer.daemon = True
+        timer.start()
+        best = None
+        best_score = -999999
+        try:
+            search_depth = max(1, min(max_depth - ply, 3))
+            for move in legal:
+                if stop.is_set():
+                    raise _SearchAborted()
+                sim = _copy_engine_for_search(root)
+                _apply_move_sim(sim, move)
+                candidate = _alpha_beta(
+                    sim, search_depth - 1, -999999, 999999, False,
+                    root.current_player, stop,
+                )
+                if candidate > best_score:
+                    best_score, best = candidate, move
+        except _SearchAborted:
+            pass
+        finally:
+            timer.cancel()
+            stop.set()
+        if best is None:
+            break
+        pv.append({
+            "from": best.from_pos.to_notation(),
+            "to": best.to_pos.to_notation(),
+            "promotion": best.promotion_to.value if best.promotion_to else None,
+        })
+        if ply == 0:
+            score = best_score if perspective == Color.WHITE else -best_score
+            completed_depth = search_depth
+        _apply_move_sim(root, best)
+
+    return {
+        "score": score,
+        "score_pawns": round(score / 100.0, 2),
+        "best_move": pv[0] if pv else None,
+        "principal_variation": pv,
+        "depth": completed_depth,
+        "side_to_move": engine.current_player.value,
+        "engine": "WorldChess Variant Engine",
+    }
+
+
+def position_at_ply(engine: GameEngine, ply: int) -> GameEngine:
+    """Rebuild a historical variant position by replaying authoritative moves."""
+    if ply < 0 or ply > len(engine.move_history):
+        raise ValueError("Move index is outside this game")
+    replay = GameEngine(engine.white_country, engine.black_country,
+                        getattr(engine, "initial_time_seconds", 900),
+                        getattr(engine, "increment_seconds", 0))
+    for recorded, _ in engine.move_history[:ply]:
+        legal = next((candidate
+                      for piece in replay.board.get_all_pieces(replay.current_player)
+                      for candidate in replay.get_effective_legal_moves(piece)
+                      if candidate.from_pos == recorded.from_pos and candidate.to_pos == recorded.to_pos), None)
+        if legal is None:
+            raise ValueError(f"Could not replay move {recorded.from_pos.to_notation()}-{recorded.to_pos.to_notation()}")
+        if recorded.promotion_to:
+            legal.promotion_to = recorded.promotion_to
+        _apply_move_sim(replay, legal)
+    return replay
+
+
 # ---------------------------------------------------------------------------
 # Random fallback
 # ---------------------------------------------------------------------------

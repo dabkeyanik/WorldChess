@@ -201,6 +201,7 @@
   object-fit: contain;
   vertical-align: middle;
 }
+.cap-piece-img[src*="black-"]{filter:brightness(1.48) contrast(.88) drop-shadow(0 0 1px rgba(232,239,246,.92)) drop-shadow(0 2px 3px rgba(0,0,0,.7));background:radial-gradient(circle,rgba(230,237,244,.12),transparent 67%);border-radius:50%}
 
 .piece-white {
   color: #e8eaff;
@@ -1198,6 +1199,7 @@
   place-items:center;
   color:inherit!important;
   filter:drop-shadow(0 5px 4px rgba(1,5,13,.42))!important;
+  animation:none!important;
 }
 .piece-generated .piece-img--generated{
   display:block;

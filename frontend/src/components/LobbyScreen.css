@@ -1626,3 +1626,5 @@
   .queue-btn--ranked{top:28%!important}.queue-btn--casual-random{top:14%!important}.queue-btn--casual-choice{top:39%!important}.home-primary,.home-action-group:nth-of-type(3){top:63%!important}
   .match-lobby-art{opacity:.24}.lobby-section--ingame .players-row{margin-top:12px;min-height:92px}.country-pick-section{padding-top:10px}.country-card-wrap{max-height:92px}
 }
+.home-time-control{position:absolute;left:2.5%;top:25%;z-index:8;display:flex;align-items:center;gap:10px;color:#7f91a2;font:700 9px/1 Inter,sans-serif;letter-spacing:.15em;text-transform:uppercase}.home-time-control select{padding:7px 24px 7px 9px;border:0;border-bottom:1px solid rgba(214,188,121,.35);background:#071529;color:#e9dfca;font:500 13px Georgia,serif}
+@media(max-width:760px){.home-time-control{position:relative;left:auto;top:auto;margin:8px 0 14px}}

@@ -18,6 +18,7 @@ import AuthScreen from './components/AuthScreen';
 import UsernameScreen from './components/UsernameScreen';
 import FriendsPanel from './components/FriendsPanel';
 import CountryCodex from './components/CountryCodex';
+import AnalysisLab from './components/AnalysisLab';
 
 type AppScreen = 'lobby' | 'game';
 
@@ -57,8 +58,10 @@ const App: React.FC = () => {
   const seenInviteIds = useRef<Set<number>>(new Set());
   const [connectionState, setConnectionState] = useState<'live' | 'connecting' | 'reconnecting'>('connecting');
   const [searchingQueue, setSearchingQueue] = useState<'ranked' | 'casual_random' | 'casual_choice' | null>(null);
+  const queueTimeRef = useRef({ timeSeconds: 900, incrementSeconds: 0 });
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [showCodex, setShowCodex] = useState(false);
+  const [showAnalysisLab, setShowAnalysisLab] = useState(false);
   const [confirmingRejoinDismiss, setConfirmingRejoinDismiss] = useState(false);
 
   // Effective player ID: registered account ID when logged in, guest ID otherwise
@@ -349,10 +352,10 @@ const App: React.FC = () => {
 
   // ── Session handlers ────────────────────────────────────────────────────────
 
-  const handleCreatePublicSession = async () => {
+  const handleCreatePublicSession = async (timeSeconds = 900, incrementSeconds = 0) => {
     setError('');
     try {
-      const sessionId = await gameAPI.createPublicSession();
+      const sessionId = await gameAPI.createPublicSession(timeSeconds, incrementSeconds);
       const joinResult = await gameAPI.joinSession(sessionId, effectivePlayerId, authUser?.username ?? undefined);
       const newSession = await gameAPI.getSession(sessionId, effectivePlayerId);
       setSession(newSession);
@@ -365,10 +368,10 @@ const App: React.FC = () => {
     }
   };
 
-  const handleCreateBotGame = async (difficulty: 'easy' | 'medium' | 'hard' = 'medium') => {
+  const handleCreateBotGame = async (difficulty: 'easy' | 'medium' | 'hard' = 'medium', timeSeconds = 900, incrementSeconds = 0) => {
     setError('');
     try {
-      const sessionId = await gameAPI.createSession();
+      const sessionId = await gameAPI.createSession(timeSeconds, incrementSeconds);
       await gameAPI.joinSession(sessionId, effectivePlayerId, authUser?.username ?? undefined);
       await gameAPI.joinBot(sessionId, difficulty);
       const newSession = await gameAPI.getSession(sessionId, effectivePlayerId);
@@ -384,10 +387,10 @@ const App: React.FC = () => {
     }
   };
 
-  const handleCreateSession = async () => {
+  const handleCreateSession = async (timeSeconds = 900, incrementSeconds = 0) => {
     setError('');
     try {
-      const sessionId = await gameAPI.createSession();
+      const sessionId = await gameAPI.createSession(timeSeconds, incrementSeconds);
       const joinResult = await gameAPI.joinSession(sessionId, effectivePlayerId, authUser?.username ?? undefined);
       const newSession = await gameAPI.getSession(sessionId, effectivePlayerId);
       setSession(newSession);
@@ -468,11 +471,12 @@ const App: React.FC = () => {
 
   // ── Queue handlers ─────────────────────────────────────────────────────────
 
-  const handleJoinQueue = async (type: 'ranked' | 'casual_random' | 'casual_choice') => {
+  const handleJoinQueue = async (type: 'ranked' | 'casual_random' | 'casual_choice', timeSeconds = 900, incrementSeconds = 0) => {
     setError('');
     setSearchingQueue(type);
+    queueTimeRef.current = { timeSeconds, incrementSeconds };
     try {
-      const result = await gameAPI.joinQueue(type, effectivePlayerId, authUser?.username ?? undefined, authToken ?? undefined);
+      const result = await gameAPI.joinQueue(type, effectivePlayerId, authUser?.username ?? undefined, authToken ?? undefined, timeSeconds, incrementSeconds);
       if (result.matched && result.session_id) {
         setSearchingQueue(null);
         await handleJoinSession(result.session_id, result.player_token);
@@ -509,6 +513,8 @@ const App: React.FC = () => {
               effectivePlayerId,
               authUser?.username ?? undefined,
               authToken ?? undefined,
+              queueTimeRef.current.timeSeconds,
+              queueTimeRef.current.incrementSeconds,
             ),
           };
         }
@@ -693,6 +699,9 @@ const App: React.FC = () => {
         <div className="app-header-row">
           <button className="home-title-btn" onClick={handleGoHome}>World Chess</button>
           <div className="app-header-auth">
+            <button className="fp-toggle-btn analysis-header-btn" onClick={() => setShowAnalysisLab(true)} title="Analysis Lab" aria-label="Open Analysis Lab">
+              <span aria-hidden="true">±</span>
+            </button>
             <button className="fp-toggle-btn" onClick={() => setShowCodex(true)} title="World Codex" aria-label="Open World Codex">
               <UiIcon name="book" />
             </button>
@@ -796,6 +805,7 @@ const App: React.FC = () => {
       )}
 
       {showCodex && <CountryCodex onClose={() => setShowCodex(false)} />}
+      {showAnalysisLab && <AnalysisLab session={session} onClose={() => setShowAnalysisLab(false)} />}
 
       {showAuth && !needsProfile && (
         <AuthScreen onAuth={handleAuth} onClose={() => setShowAuth(false)} />
