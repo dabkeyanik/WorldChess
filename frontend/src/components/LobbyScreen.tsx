@@ -27,6 +27,7 @@ interface LobbyScreenProps {
   onLeaveQueue: () => void;
   onShowLeaderboard: () => void;
   onOpenAnalysis: () => void;
+  onOpenCodex: () => void;
   rejoinSession: { sess: GameSession; color: 'white' | 'black' } | null;
   onRejoin: () => void;
   onDismissRejoin: () => void;
@@ -128,7 +129,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
   searchingQueue,
   onJoinQueue,
   onLeaveQueue,
-  onShowLeaderboard, onOpenAnalysis,
+  onShowLeaderboard, onOpenAnalysis, onOpenCodex,
   rejoinSession,
   onRejoin,
   onDismissRejoin,
@@ -631,6 +632,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     <li>Each country has <strong>unique rules</strong> that change how pieces move, capture, or interact</li>
                   </ul>
                   <p className="how-to-play-tip">Tip: always keep an eye on your king — one unguarded move and it can be taken immediately</p>
+                  <button className="btn btn-secondary" onClick={onOpenCodex}><UiIcon name="book" size={16}/> Open the World Codex</button>
                 </div>
               )}
             </div>

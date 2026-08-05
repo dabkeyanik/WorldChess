@@ -33,6 +33,7 @@ body {
 .App[data-theme="pixel"] .home-title-btn { padding:0; border:0; background:transparent; box-shadow:none; color:#f1f5f9; font-family:Inter,ui-sans-serif,system-ui,sans-serif; font-size:18px; font-weight:780; letter-spacing:-.025em; text-shadow:none; text-transform:none; }
 .App[data-theme="pixel"] .home-title-btn::before { content:'♔'; display:inline-grid; place-items:center; width:30px; height:30px; margin-right:10px; border-radius:50%; background:#6f83e8; color:#08101f; font-size:19px; vertical-align:middle; }
 .App[data-theme="pixel"] .home-title-btn:hover { color:#8fa2ff; transform:none; text-shadow:none; }
+.App[data-theme="pixel"] button.auth-username{padding:7px 9px;border:0;border-bottom:1px solid transparent;background:transparent;cursor:pointer}.App[data-theme="pixel"] button.auth-username:hover{border-bottom-color:#79dca2;color:#79dca2}
 .App[data-theme="pixel"] .fp-toggle-btn,.App[data-theme="pixel"] .auth-login-btn,.App[data-theme="pixel"] .auth-logout-btn { border:0; border-radius:8px; box-shadow:none; font-family:Inter,ui-sans-serif,system-ui,sans-serif; }
 .App[data-theme="pixel"] .lobby,.App[data-theme="pixel"] .lobby button,.App[data-theme="pixel"] .lobby input,.App[data-theme="pixel"] .lobby code { font-family:Inter,ui-sans-serif,system-ui,sans-serif; text-shadow:none; letter-spacing:0; }
 .App[data-theme="pixel"] .lobby .home-tagline { font-family:Inter,ui-sans-serif,system-ui,sans-serif; letter-spacing:.01em; text-transform:none; }

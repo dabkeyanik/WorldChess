@@ -60,3 +60,24 @@ async def my_games(payload: dict = Depends(get_token_payload)):
     if not user:
         raise HTTPException(404, 'Profile not found')
     return {'games': user_db.get_game_history(uid, limit=50)}
+
+
+@router.get('/users/{username}')
+async def public_profile(username: str):
+    user = user_db.get_user_by_username(username)
+    if not user:
+        raise HTTPException(404, 'Player not found')
+    games = user_db.get_game_history(user.id, limit=30)
+    wins = sum(game['outcome'] == 'win' for game in games)
+    draws = sum(game['outcome'] == 'draw' for game in games)
+    return {
+        'username': user.username,
+        'rating': round(user.glicko_rating),
+        'rating_deviation': round(user.glicko_rd),
+        'last_seen': user.last_seen,
+        'games_played': len(games),
+        'wins': wins,
+        'draws': draws,
+        'losses': len(games) - wins - draws,
+        'games': games,
+    }

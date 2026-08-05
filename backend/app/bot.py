@@ -455,8 +455,14 @@ def analyze_position(engine: GameEngine, max_depth: int = 3,
         timer = threading.Timer(remaining, stop.set)
         timer.daemon = True
         timer.start()
-        best = None
-        best_score = -999999
+        # Always keep a legal fallback. Dense variant openings can consume the
+        # whole time budget before alpha-beta finishes its first candidate;
+        # returning an evaluation with no move made the Studio falsely claim
+        # that an ordinary opening position was invalid.
+        best = legal[0]
+        fallback = _copy_engine_for_search(root)
+        _apply_move_sim(fallback, best)
+        best_score = _evaluate(fallback, root.current_player)
         try:
             search_depth = max(1, min(max_depth - ply, 3))
             for move in legal:
@@ -478,6 +484,9 @@ def analyze_position(engine: GameEngine, max_depth: int = 3,
         finally:
             timer.cancel()
             stop.set()
+        if ply == 0 and not root_candidates:
+            white_score = best_score if perspective == Color.WHITE else -best_score
+            root_candidates.append((white_score, best))
         if best is None:
             break
         pv.append({

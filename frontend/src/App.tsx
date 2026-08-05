@@ -13,12 +13,12 @@ import LobbyScreen from './components/LobbyScreen';
 import UiIcon from './components/UiIcon';
 import BanPhase from './components/BanPhase';
 import Leaderboard from './components/Leaderboard';
-import GameHistory from './components/GameHistory';
 import AuthScreen from './components/AuthScreen';
 import UsernameScreen from './components/UsernameScreen';
 import FriendsPanel from './components/FriendsPanel';
 import CountryCodex from './components/CountryCodex';
 const AnalysisLab = React.lazy(() => import('./components/AnalysisLab'));
+const ProfilePage = React.lazy(() => import('./components/ProfilePage'));
 
 type AppScreen = 'lobby' | 'game';
 
@@ -46,7 +46,6 @@ const App: React.FC = () => {
 
   // Friends state
   const [showFriendsPanel, setShowFriendsPanel] = useState(false);
-  const [showGameHistory, setShowGameHistory] = useState(false);
   const [friendsData, setFriendsData] = useState<FriendsData>(EMPTY_FRIENDS);
 
   const [playerColor, setPlayerColor] = useState<'white' | 'black' | null>(null);
@@ -63,6 +62,7 @@ const App: React.FC = () => {
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [showCodex, setShowCodex] = useState(false);
   const [showAnalysisLab, setShowAnalysisLab] = useState(() => window.location.pathname === '/studio');
+  const [profileUsername,setProfileUsername] = useState<string|null>(() => window.location.pathname.startsWith('/profile/') ? decodeURIComponent(window.location.pathname.slice(9)) : null);
   const [matchReveal, setMatchReveal] = useState<{ session: GameSession; color: 'white'|'black' } | null>(null);
   const [confirmingRejoinDismiss, setConfirmingRejoinDismiss] = useState(false);
 
@@ -77,7 +77,10 @@ const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    const syncStudioRoute = () => setShowAnalysisLab(window.location.pathname === '/studio');
+    const syncStudioRoute = () => {
+      setShowAnalysisLab(window.location.pathname === '/studio');
+      setProfileUsername(window.location.pathname.startsWith('/profile/') ? decodeURIComponent(window.location.pathname.slice(9)) : null);
+    };
     window.addEventListener('popstate', syncStudioRoute);
     return () => window.removeEventListener('popstate', syncStudioRoute);
   }, []);
@@ -91,6 +94,8 @@ const App: React.FC = () => {
     if (window.location.pathname === '/studio') window.history.pushState({}, '', '/');
     setShowAnalysisLab(false);
   };
+  const openProfile=(username:string)=>{window.history.pushState({},'',`/profile/${encodeURIComponent(username)}`);setProfileUsername(username)};
+  const closeProfile=()=>{window.history.pushState({},'','/');setProfileUsername(null)};
 
   // Auth init via Supabase — must complete before session rejoin runs
   useEffect(() => {
@@ -361,12 +366,15 @@ const App: React.FC = () => {
     setAuthUser(null);
     setAuthToken(null);
     setShowFriendsPanel(false);
+    setProfileUsername(null);
+    window.history.replaceState({}, '', '/');
     setFriendsData(EMPTY_FRIENDS);
   };
 
   // ── Navigation ─────────────────────────────────────────────────────────────
 
   const handleGoHome = async () => {
+    setShowAnalysisLab(false);
     if (session?.status === 'waiting' && playerColor) {
       selfCancellingSessionRef.current = session.session_id;
       try {
@@ -764,9 +772,6 @@ const App: React.FC = () => {
         <div className="app-header-row">
           <button className="home-title-btn" onClick={handleGoHome}>World Chess</button>
           <div className="app-header-auth">
-            <button className="fp-toggle-btn" onClick={() => setShowCodex(true)} title="World Codex" aria-label="Open World Codex">
-              <UiIcon name="book" />
-            </button>
             {authUser ? (
               <>
                 <button
@@ -777,15 +782,7 @@ const App: React.FC = () => {
                   <UiIcon name="friends" />
                   {friendsBadge > 0 && <span className="header-badge">{friendsBadge}</span>}
                 </button>
-                <button
-                  className="fp-toggle-btn"
-                  onClick={() => setShowGameHistory(v => !v)}
-                  title="Game history"
-                >
-                  <UiIcon name="history" />
-                </button>
-                <span className="auth-username">{authUser.username} <span className="auth-elo">{authUser.glicko_rating ? Math.round(authUser.glicko_rating) : (authUser.elo ?? 1500)}</span></span>
-                <button className="auth-logout-btn" onClick={handleLogout}>Logout</button>
+                <button className="auth-username" onClick={()=>openProfile(authUser.username)}>{authUser.username} <span className="auth-elo">{authUser.glicko_rating ? Math.round(authUser.glicko_rating) : (authUser.elo ?? 1500)}</span></button>
               </>
             ) : (
               <button className="auth-login-btn" onClick={() => setShowAuth(true)}>
@@ -833,6 +830,7 @@ const App: React.FC = () => {
             onLeaveQueue={handleLeaveQueue}
             onShowLeaderboard={() => setShowLeaderboard(true)}
             onOpenAnalysis={openStudio}
+            onOpenCodex={() => setShowCodex(true)}
             rejoinSession={rejoinSession}
             onRejoin={handleRejoin}
             onDismissRejoin={handleDeclineRejoin}
@@ -858,11 +856,8 @@ const App: React.FC = () => {
           onDeclineRematch={handleDeclineRematch}
           onSessionUpdate={setSession}
           onGoHome={handleGoHome}
+          onOpenAnalysis={openStudio}
         />
-      )}
-
-      {showGameHistory && authToken && (
-        <GameHistory token={authToken} onClose={() => setShowGameHistory(false)} />
       )}
 
       {showLeaderboard && (
@@ -871,6 +866,7 @@ const App: React.FC = () => {
 
       {showCodex && <CountryCodex onClose={() => setShowCodex(false)} />}
       {showAnalysisLab && <React.Suspense fallback={<div className="analysis-loading" role="status">Preparing Position Studio…</div>}><AnalysisLab session={session} onClose={closeStudio} /></React.Suspense>}
+      {profileUsername&&<React.Suspense fallback={<div className="analysis-loading" role="status">Loading player profile…</div>}><ProfilePage username={profileUsername} isMine={profileUsername.toLowerCase()===authUser?.username.toLowerCase()} onClose={closeProfile} onLogout={handleLogout}/></React.Suspense>}
 
       {matchReveal && (() => {
         const mine = matchReveal.color === 'white' ? matchReveal.session.white_username : matchReveal.session.black_username;
