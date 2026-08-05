@@ -57,6 +57,11 @@ class GameAPI {
     return response.data;
   }
 
+  async getAnalysisSetup(whiteCountry: string, blackCountry: string): Promise<{ pieces: import('../types/game').GamePiece[] }> {
+    const response = await this.api.get('/analysis/setup', { params: { white_country: whiteCountry, black_country: blackCountry } });
+    return response.data;
+  }
+
   async createSession(timeSeconds = 900, incrementSeconds = 0): Promise<string> {
     const response = await this.api.post('/session', { time_seconds: timeSeconds, increment_seconds: incrementSeconds });
     return response.data.session_id;

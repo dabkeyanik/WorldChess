@@ -132,6 +132,16 @@ async def analyze_lab(body: LabAnalysisRequest):
     return result
 
 
+@router.get("/analysis/setup")
+async def analysis_setup(white_country: str, black_country: str):
+    """Return the authoritative opening army for a country matchup."""
+    try:
+        engine = GameEngine(Country(white_country), Country(black_country))
+    except ValueError as exc:
+        raise HTTPException(400, f"Invalid country matchup: {exc}") from exc
+    return {"pieces": engine.to_dict()["pieces"]}
+
+
 @limiter.limit("20/minute")
 @router.post("/session")
 async def create_session(request: Request):
