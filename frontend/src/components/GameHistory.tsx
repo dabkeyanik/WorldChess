@@ -48,7 +48,7 @@ const GameHistory: React.FC<GameHistoryProps> = ({ token, onClose }) => {
                   {g.outcome === 'win' ? 'W' : g.outcome === 'loss' ? 'L' : 'D'}
                 </span>
                 <span className="gh-opponent">vs {g.opponent}</span>
-                <span className="gh-color">{g.color === 'white' ? '⬜' : '⬛'}</span>
+                <span className={`gh-color gh-color--${g.color}`} aria-label={`Played ${g.color}`} />
                 <span className={`gh-change ${g.change !== null && g.change >= 0 ? 'gh-change--pos' : 'gh-change--neg'}`}>
                   {g.change !== null ? (g.change >= 0 ? `+${g.change}` : `${g.change}`) : '—'}
                 </span>

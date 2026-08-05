@@ -38,6 +38,7 @@ export interface GameInvite {
   status: string;
   created_at: number;
   expires_at: number;
+  invite_type?: 'game' | 'rematch';
 }
 
 export interface FriendsData {

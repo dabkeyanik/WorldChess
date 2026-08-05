@@ -93,7 +93,7 @@ app.include_router(queue_router, prefix="/api")
 
 @app.get("/api/health/ready")
 async def readiness():
-    """Dependency-aware readiness check for deploys and incident diagnosis."""
+    """Dependency-aware readiness check with a real Redis persistence probe."""
     checks = {"postgres": False, "redis": False}
     try:
         await asyncio.to_thread(session_manager._get_conn)
@@ -101,7 +101,24 @@ async def readiness():
     except Exception:
         log.exception("Postgres readiness check failed")
     try:
-        checks["redis"] = bool(await asyncio.to_thread(redis_sync.ping))
+        def verify_redis_round_trip() -> bool:
+            token = uuid.uuid4().hex
+            string_key = f"health:string-probe:{token}"
+            hash_key = f"health:hash-probe:{token}"
+            value = uuid.uuid4().hex
+            try:
+                if not redis_sync.set(string_key, value, ex=15):
+                    return False
+                redis_sync.hset(hash_key, "field", value)
+                redis_sync.expire(hash_key, 15)
+                return (
+                    redis_sync.get(string_key) == value
+                    and redis_sync.hget(hash_key, "field") == value
+                )
+            finally:
+                redis_sync.delete(string_key, hash_key)
+
+        checks["redis"] = bool(await asyncio.to_thread(verify_redis_round_trip))
     except Exception:
         log.exception("Redis readiness check failed")
     if not all(checks.values()):

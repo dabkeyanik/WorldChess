@@ -1286,9 +1286,22 @@
   content:none!important;
 }
 
-/* The black-side view rotates the whole square. A slightly larger safe area
-   prevents detailed special silhouettes touching the clipped board edge. */
+/* The black-side view rotates each piece back upright. The generic landing
+   animation uses a low (72%) pivot, which displaced rotated pieces upward and
+   cropped the back ranks. Generated pieces must rotate around their true
+   center; white-side geometry remains unchanged. */
+.board.flipped .piece-generated{
+  transform-origin:50% 50%!important;
+}
 .board.flipped .piece-generated .piece-img--generated{width:82%!important;height:82%!important}
+
+/* Filtering the button itself creates an offscreen surface clipped to the
+   square in Chromium. That made any detailed silhouette near an edge lose its
+   head on hover. Brighten the image and use an inset hover ring instead. */
+.square:hover{
+  filter:none!important;
+  box-shadow:inset 0 0 0 2px rgba(223,199,127,.2);
+}
 
 /* Mechanic medallions replace ambiguous emojis and remain readable at scale. */
 .piece-power-badge{

@@ -1,10 +1,10 @@
 """Matchmaking queues: ranked, casual_random, casual_choice.
 
-Queue state lives in Redis hashes (`queue:ranked`, etc.).
-A Lua script atomically evicts stale entries, then either matches the caller
-with the longest-waiting opponent or enqueues them.  When a match is found the
+Queue state lives in Redis hashes (`queue:ranked`, etc.). Redis WATCH/MULTI
+transactions atomically evict stale entries, then either match the caller with
+the longest-waiting opponent or enqueue them. When a match is found the
 caller's Python creates the session and drops a short-lived Redis key for the
-opponent so their next status-poll can pick it up.
+opponent so their next status poll can pick it up.
 """
 
 import json
@@ -15,6 +15,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 from slowapi import Limiter
 from slowapi.util import get_remote_address
+from redis.exceptions import RedisError, WatchError
 
 from .auth import decode_token
 from .state import session_manager, redis_sync
@@ -32,71 +33,6 @@ QUEUE_KEYS = {
 }
 
 # ---------------------------------------------------------------------------
-# Lua script — atomic enqueue-or-match
-# ---------------------------------------------------------------------------
-# Returns a JSON string: {"match": false} or
-# {"match": true, "other_pid": "...", "other_username": "...",
-#  "my_joined_at": 0.0, "other_joined_at": 0.0}
-# ---------------------------------------------------------------------------
-_LUA_ENQUEUE_OR_MATCH = """
-local key      = KEYS[1]
-local pid      = ARGV[1]
-local entry    = ARGV[2]
-local cutoff   = tonumber(ARGV[3])
-
--- 1. Evict stale entries
-local all = redis.call('HGETALL', key)
-for i = 1, #all, 2 do
-    local e = cjson.decode(all[i+1])
-    if e['joined_at'] < cutoff then
-        redis.call('HDEL', key, all[i])
-    end
-end
-
--- 2. Find oldest unmatched opponent
-local all2 = redis.call('HGETALL', key)
-local best_pid   = nil
-local best_time  = math.huge
-local best_entry = nil
-for i = 1, #all2, 2 do
-    local p = all2[i]
-    if p ~= pid then
-        local e = cjson.decode(all2[i+1])
-        if e['joined_at'] < best_time then
-            best_time  = e['joined_at']
-            best_pid   = p
-            best_entry = all2[i+1]
-        end
-    end
-end
-
-if best_pid then
-    -- Match: remove both atomically
-    local my_raw = redis.call('HGET', key, pid)
-    local my_e   = cjson.decode(my_raw or entry)
-    local other_e = cjson.decode(best_entry)
-    redis.call('HDEL', key, pid)
-    redis.call('HDEL', key, best_pid)
-    return cjson.encode({
-        match          = true,
-        other_pid      = best_pid,
-        other_username = other_e['username'],
-        my_joined_at   = my_e['joined_at'],
-        other_joined_at = other_e['joined_at']
-    })
-end
-
--- 3. Enqueue (upsert so re-joins don't reset their position)
-if not redis.call('HEXISTS', key, pid) then
-    redis.call('HSET', key, pid, entry)
-end
-return cjson.encode({match = false})
-"""
-
-_enqueue_script = redis_sync.register_script(_LUA_ENQUEUE_OR_MATCH)
-
-
-# ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 
@@ -108,8 +44,77 @@ def _entry_json(username: str) -> str:
     return json.dumps({"joined_at": time.time(), "username": username})
 
 
-def _ttl_cutoff() -> str:
-    return str(time.time() - _QUEUE_TTL)
+def _decode_entry(raw: str, fallback_username: str) -> dict:
+    try:
+        entry = json.loads(raw)
+        return {
+            "joined_at": float(entry["joined_at"]),
+            "username": str(entry.get("username") or fallback_username),
+        }
+    except (TypeError, ValueError, KeyError, json.JSONDecodeError):
+        return {"joined_at": 0.0, "username": fallback_username}
+
+
+def _claim_or_enqueue(queue_type: str, pid: str, username: str) -> Optional[dict]:
+    """Atomically claim the oldest opponent or persist this player.
+
+    WATCH/MULTI works on ordinary Redis deployments and avoids the production
+    Lua compatibility failure that acknowledged enqueues without retaining the
+    hash entry. Contending requests retry from a fresh snapshot.
+    """
+    key = QUEUE_KEYS[queue_type]
+    new_raw = _entry_json(username)
+    cutoff = time.time() - _QUEUE_TTL
+
+    for _ in range(8):
+        with redis_sync.pipeline() as pipe:
+            try:
+                pipe.watch(key)
+                snapshot = pipe.hgetall(key)
+                valid = {}
+                stale = []
+                for queued_pid, raw in snapshot.items():
+                    entry = _decode_entry(raw, queued_pid[:8])
+                    if entry["joined_at"] < cutoff:
+                        stale.append(queued_pid)
+                    else:
+                        valid[queued_pid] = (raw, entry)
+
+                opponents = [
+                    (entry[1]["joined_at"], queued_pid, entry)
+                    for queued_pid, entry in valid.items()
+                    if queued_pid != pid
+                ]
+                opponent = min(opponents, default=None)
+                my_raw, my_entry = valid.get(pid, (new_raw, _decode_entry(new_raw, username)))
+
+                pipe.multi()
+                if stale:
+                    pipe.hdel(key, *stale)
+                if opponent:
+                    _, other_pid, (other_raw, other_entry) = opponent
+                    pipe.hdel(key, pid, other_pid)
+                else:
+                    # Re-polling preserves the original queue time.
+                    pipe.hset(key, pid, my_raw)
+                pipe.execute()
+
+                if not opponent:
+                    # Some misconfigured Redis proxies acknowledge a write but
+                    # do not retain it. Never tell the UI it is searching when
+                    # its entry has already vanished.
+                    if redis_sync.hget(key, pid) != my_raw:
+                        raise RedisError("Redis did not retain matchmaking entry")
+                    return None
+                return {
+                    "other_pid": other_pid,
+                    "other_username": other_entry["username"],
+                    "my_joined_at": my_entry["joined_at"],
+                    "other_joined_at": other_entry["joined_at"],
+                }
+            except WatchError:
+                continue
+    raise RedisError("Matchmaking queue remained busy after repeated retries")
 
 
 def _require_ranked_identity(request: Request, queue_type: str, player_id: str) -> None:
@@ -124,15 +129,9 @@ def _require_ranked_identity(request: Request, queue_type: str, player_id: str) 
 
 
 def _try_match(queue_type: str, pid: str, username: str):
-    """Run the Lua script; if a match is found create the session and store
-    result keys for both players.  Returns a FastAPI-ready dict or None."""
-    result = json.loads(
-        _enqueue_script(
-            keys=[QUEUE_KEYS[queue_type]],
-            args=[pid, _entry_json(username), _ttl_cutoff()],
-        )
-    )
-    if not result.get("match"):
+    """Claim a queue opponent and create a credentialed game session."""
+    result = _claim_or_enqueue(queue_type, pid, username)
+    if not result:
         return None
 
     other_pid      = result["other_pid"]
@@ -169,15 +168,15 @@ def _try_match(queue_type: str, pid: str, username: str):
     # Store result for the opponent (they may be polling /status)
     their_token = white_token if their_color == "white" else black_token
     my_token = white_token if my_color == "white" else black_token
-    redis_sync.setex(
-        _match_key(queue_type, other_pid),
-        _MATCH_KEY_TTL,
-        json.dumps({
-            "session_id": session.session_id,
-            "player_color": their_color,
-            "player_token": their_token,
-        }),
-    )
+    opponent_key = _match_key(queue_type, other_pid)
+    opponent_result = json.dumps({
+        "session_id": session.session_id,
+        "player_color": their_color,
+        "player_token": their_token,
+    })
+    redis_sync.setex(opponent_key, _MATCH_KEY_TTL, opponent_result)
+    if redis_sync.get(opponent_key) != opponent_result:
+        raise RedisError("Redis did not retain opponent match result")
 
     return {
         "matched": True,
@@ -211,18 +210,21 @@ def join_queue(request: Request, queue_type: str, body: JoinQueueBody):
     pid      = body.player_id
     username = (body.username or '').strip() or pid[:8]
 
-    # Check if this player already has a pending match result
-    key = _match_key(queue_type, pid)
-    raw = redis_sync.get(key)
-    if raw:
-        redis_sync.delete(key)
-        data = json.loads(raw)
-        return {"matched": True, **data}
+    try:
+        # Check if this player already has a pending match result.
+        key = _match_key(queue_type, pid)
+        raw = redis_sync.get(key)
+        if raw:
+            redis_sync.delete(key)
+            data = json.loads(raw)
+            return {"matched": True, **data}
 
-    result = _try_match(queue_type, pid, username)
-    if result:
-        return result
-    return {"matched": False}
+        result = _try_match(queue_type, pid, username)
+        if result:
+            return result
+        return {"matched": False}
+    except RedisError as exc:
+        raise HTTPException(503, "Matchmaking storage is temporarily unavailable") from exc
 
 
 @router.get('/{queue_type}/status')
@@ -233,29 +235,26 @@ def queue_status(request: Request, queue_type: str, player_id: str):
 
     pid = player_id
 
-    # Fast path: match result already stored by the other player's join call
-    key = _match_key(queue_type, pid)
-    raw = redis_sync.get(key)
-    if raw:
-        redis_sync.delete(key)
-        data = json.loads(raw)
-        return {"in_queue": True, "matched": True, **data}
+    try:
+        # Fast path: match result already stored by the other player's join call
+        key = _match_key(queue_type, pid)
+        raw = redis_sync.get(key)
+        if raw:
+            redis_sync.delete(key)
+            data = json.loads(raw)
+            return {"in_queue": True, "matched": True, **data}
 
-    # Check we're still in the queue, then try to match
-    in_queue = redis_sync.hexists(QUEUE_KEYS[queue_type], pid)
-    if not in_queue:
-        return {"in_queue": False, "matched": False}
+        raw_entry = redis_sync.hget(QUEUE_KEYS[queue_type], pid)
+        if not raw_entry:
+            return {"in_queue": False, "matched": False}
+        username = _decode_entry(raw_entry, pid[:8])["username"]
 
-    # Re-use same logic: enqueue is a no-op if already present
-    username = pid[:8]
-    raw_entry = redis_sync.hget(QUEUE_KEYS[queue_type], pid)
-    if raw_entry:
-        username = json.loads(raw_entry).get("username", pid[:8])
-
-    result = _try_match(queue_type, pid, username)
-    if result:
-        return {"in_queue": True, **result}
-    return {"in_queue": True, "matched": False}
+        result = _try_match(queue_type, pid, username)
+        if result:
+            return {"in_queue": True, **result}
+        return {"in_queue": True, "matched": False}
+    except RedisError as exc:
+        raise HTTPException(503, "Matchmaking storage is temporarily unavailable") from exc
 
 
 @router.delete('/{queue_type}')

@@ -131,7 +131,7 @@ class GameAPI {
     await this.api.post(`/session/${sessionId}/unready`, { player_color: playerColor, player_id: playerId });
   }
 
-  async requestRematch(sessionId: string, playerColor: string, playerId: string): Promise<{ rematch_session_id: string | null; rematch_requested_by: string | null }> {
+  async requestRematch(sessionId: string, playerColor: string, playerId: string): Promise<{ rematch_session_id: string | null; rematch_requested_by: string | null; player_token?: string }> {
     const response = await this.api.post(`/session/${sessionId}/rematch`, { player_color: playerColor, player_id: playerId });
     return response.data;
   }

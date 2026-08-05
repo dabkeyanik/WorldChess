@@ -576,9 +576,14 @@ def rematch(request: Request, session_id: str, body: RematchRequest):
     bot_color = getattr(session, 'bot_color', None)
     if bot_color:
         new_session = GameSession()
-        # Keep same sides so the human stays on the same color
-        new_session.white_player_id = session.white_player_id
-        new_session.black_player_id = session.black_player_id
+        human_color = 'black' if bot_color == 'white' else 'white'
+        human_id = session.black_player_id if human_color == 'black' else session.white_player_id
+        if bot_color == 'white':
+            new_session.add_player(BOT_PLAYER_ID)
+            _, _, human_token = new_session.add_player(human_id)
+        else:
+            _, _, human_token = new_session.add_player(human_id)
+            new_session.black_player_id = BOT_PLAYER_ID
         new_session.bot_color = bot_color
         new_session.bot_depth = getattr(session, 'bot_depth', 3)
         session_manager.sessions[new_session.session_id] = new_session
@@ -587,7 +592,8 @@ def rematch(request: Request, session_id: str, body: RematchRequest):
         session.touch()
         session_manager.save(session_id)
         notify_session(session_id)
-        return {"rematch_session_id": new_session.session_id, "rematch_requested_by": None}
+        return {"rematch_session_id": new_session.session_id, "rematch_requested_by": None,
+                "player_token": human_token}
 
     requested_by = getattr(session, 'rematch_requested_by', None)
     if requested_by is None or requested_by == player_color:
@@ -595,18 +601,34 @@ def rematch(request: Request, session_id: str, body: RematchRequest):
         session.touch()
         session_manager.save(session_id)
         notify_session(session_id)
+        opponent_id = session.black_player_id if player_color == 'white' else session.white_player_id
+        if opponent_id and opponent_id != BOT_PLAYER_ID:
+            try:
+                if _user_db.get_user_by_id(body.player_id) and _user_db.get_user_by_id(opponent_id):
+                    _user_db.create_invite(body.player_id, opponent_id, session_id, 'rematch')
+                    from .api_friends import _notify
+                    _notify(opponent_id)
+            except Exception:
+                log.exception("Failed to create persistent rematch notification for %s", session_id)
         return {"rematch_session_id": None, "rematch_requested_by": player_color}
 
     # Other player already requested — both agreed, create the rematch session
+    # Leave PvP seats open so each authenticated browser receives a fresh
+    # private seat credential through the normal /join flow.
     new_session = GameSession()
-    new_session.white_player_id = session.black_player_id
-    new_session.black_player_id = session.white_player_id
     session_manager.sessions[new_session.session_id] = new_session
     session_manager.save(new_session.session_id)
     session.rematch_session_id = new_session.session_id
     session.rematch_requested_by = None
     session.touch()
     session_manager.save(session_id)
+    try:
+        _user_db.resolve_rematch_invites(session_id, 'accepted')
+        from .api_friends import _notify
+        _notify(session.white_player_id)
+        _notify(session.black_player_id)
+    except Exception:
+        log.exception("Failed to resolve rematch notification for %s", session_id)
     notify_session(session_id)
     return {"rematch_session_id": new_session.session_id, "rematch_requested_by": None}
 
@@ -627,6 +649,13 @@ def decline_rematch(request: Request, session_id: str, body: DeclineRematchReque
     session.rematch_requested_by = None
     session.touch()
     session_manager.save(session_id)
+    try:
+        _user_db.resolve_rematch_invites(session_id, 'declined')
+        from .api_friends import _notify
+        _notify(session.white_player_id)
+        _notify(session.black_player_id)
+    except Exception:
+        log.exception("Failed to resolve declined rematch notification for %s", session_id)
     notify_session(session_id)
     return {"ok": True}
 

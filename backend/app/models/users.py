@@ -109,6 +109,7 @@ class UserDatabase:
             cur.execute('ALTER TABLE wc_users ADD COLUMN IF NOT EXISTS glicko_rating DOUBLE PRECISION NOT NULL DEFAULT 1500')
             cur.execute('ALTER TABLE wc_users ADD COLUMN IF NOT EXISTS glicko_rd DOUBLE PRECISION NOT NULL DEFAULT 350')
             cur.execute('ALTER TABLE wc_users ADD COLUMN IF NOT EXISTS glicko_volatility DOUBLE PRECISION NOT NULL DEFAULT 0.06')
+            cur.execute("ALTER TABLE wc_game_invites ADD COLUMN IF NOT EXISTS invite_type TEXT NOT NULL DEFAULT 'game'")
             # Permanent game history
             cur.execute('''
                 CREATE TABLE IF NOT EXISTS wc_games (
@@ -307,17 +308,30 @@ class UserDatabase:
 
     # ── Game Invites ──────────────────────────────────────────────────────────
 
-    def create_invite(self, from_id: str, to_id: str, session_id: str) -> dict:
+    def create_invite(self, from_id: str, to_id: str, session_id: str,
+                      invite_type: str = 'game') -> dict:
         now = time.time()
         with self._db() as cur:
+            if invite_type == 'rematch':
+                cur.execute(
+                    "DELETE FROM wc_game_invites WHERE session_id=%s AND invite_type='rematch' AND status='pending'",
+                    (session_id,),
+                )
             cur.execute(
-                'INSERT INTO wc_game_invites (from_id,to_id,session_id,status,created_at,expires_at)'
-                ' VALUES (%s,%s,%s,%s,%s,%s) RETURNING id',
-                (from_id, to_id, session_id, 'pending', now, now + 600),
+                'INSERT INTO wc_game_invites (from_id,to_id,session_id,status,created_at,expires_at,invite_type)'
+                ' VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id',
+                (from_id, to_id, session_id, 'pending', now, now + 600, invite_type),
             )
             iid = cur.fetchone()['id']
             cur.execute(_GI_JOIN + 'WHERE gi.id=%s', (iid,))
             return dict(cur.fetchone())
+
+    def resolve_rematch_invites(self, session_id: str, status: str):
+        with self._db() as cur:
+            cur.execute(
+                "UPDATE wc_game_invites SET status=%s WHERE session_id=%s AND invite_type='rematch' AND status='pending'",
+                (status, session_id),
+            )
 
     def get_pending_invites(self, uid: str) -> list:
         now = time.time()
