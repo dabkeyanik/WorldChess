@@ -440,6 +440,7 @@ def analyze_position(engine: GameEngine, max_depth: int = 3,
     perspective = root.current_player
     deadline = _time.monotonic() + max(0.5, min(time_limit, 8.0))
     pv = []
+    root_candidates = []
     score = _evaluate(root, perspective)
     completed_depth = 0
 
@@ -467,6 +468,9 @@ def analyze_position(engine: GameEngine, max_depth: int = 3,
                     sim, search_depth - 1, -999999, 999999, False,
                     root.current_player, stop,
                 )
+                if ply == 0:
+                    white_score = candidate if perspective == Color.WHITE else -candidate
+                    root_candidates.append((white_score, move))
                 if candidate > best_score:
                     best_score, best = candidate, move
         except _SearchAborted:
@@ -486,11 +490,27 @@ def analyze_position(engine: GameEngine, max_depth: int = 3,
             completed_depth = search_depth
         _apply_move_sim(root, best)
 
+    root_candidates.sort(key=lambda item: item[0], reverse=perspective == Color.WHITE)
+    top_lines = [{
+        "score_pawns": round(candidate_score / 100.0, 2),
+        "move": {
+            "from": candidate_move.from_pos.to_notation(),
+            "to": candidate_move.to_pos.to_notation(),
+            "promotion": candidate_move.promotion_to.value if candidate_move.promotion_to else None,
+        },
+        "principal_variation": [{
+            "from": candidate_move.from_pos.to_notation(),
+            "to": candidate_move.to_pos.to_notation(),
+            "promotion": candidate_move.promotion_to.value if candidate_move.promotion_to else None,
+        }],
+    } for candidate_score, candidate_move in root_candidates[:3]]
+
     return {
         "score": score,
         "score_pawns": round(score / 100.0, 2),
         "best_move": pv[0] if pv else None,
         "principal_variation": pv,
+        "top_lines": top_lines,
         "depth": completed_depth,
         "side_to_move": engine.current_player.value,
         "engine": "WorldChess Variant Engine",

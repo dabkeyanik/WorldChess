@@ -43,6 +43,7 @@ class GameAPI {
     score: number; score_pawns: number; depth: number; side_to_move: string;
     engine: string; best_move: { from: string; to: string; promotion?: string | null } | null;
     principal_variation: { from: string; to: string; promotion?: string | null }[];
+    top_lines?: { score_pawns: number; move: { from: string; to: string; promotion?: string | null }; principal_variation: { from: string; to: string; promotion?: string | null }[] }[];
   }> {
     const response = await this.api.get(`/session/${sessionId}/analysis`, { params: { depth, ply } });
     return response.data;
