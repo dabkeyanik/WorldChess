@@ -1628,24 +1628,23 @@
 }
 .home-time-control{position:absolute;left:2.5%;top:24%;z-index:30;width:220px;color:#7f91a2;font:700 9px/1 Inter,sans-serif;letter-spacing:.15em;text-transform:uppercase}.home-time-control>span{display:block;margin-bottom:7px}.home-time-control>button{display:grid;grid-template-columns:1fr auto;grid-template-rows:auto auto;width:100%;padding:10px 12px;border:1px solid rgba(214,188,121,.26);border-radius:8px;background:rgba(5,17,35,.82);color:#e9dfca;text-align:left;cursor:pointer;box-shadow:0 10px 26px rgba(0,0,0,.2)}.home-time-control>button strong{font:500 16px Georgia,serif;letter-spacing:0;text-transform:none}.home-time-control>button small{grid-column:1;color:#73869a;font:9px Inter,sans-serif;letter-spacing:.06em;text-transform:none}.home-time-control>button i{grid-column:2;grid-row:1/3;align-self:center;color:#79dca2;font-style:normal}.time-control-menu{position:absolute;top:calc(100% + 7px);left:0;width:100%;overflow:hidden;border:1px solid rgba(214,188,121,.25);border-radius:9px;background:#07162a;box-shadow:0 22px 55px rgba(0,0,0,.55)}.time-control-menu button{display:flex;justify-content:space-between;width:100%;padding:10px 12px;border:0;border-bottom:1px solid rgba(255,255,255,.05);background:transparent;color:#dce4e9;cursor:pointer}.time-control-menu button:hover,.time-control-menu button.is-active{background:rgba(121,220,162,.09);color:#79dca2}.time-control-menu button span{font:500 13px Georgia,serif}.time-control-menu button small{color:#708397;font:9px Inter,sans-serif;letter-spacing:.08em;text-transform:uppercase}
 .queue-profile{display:grid;grid-template-columns:repeat(2,minmax(110px,1fr));gap:1px;margin:18px 0 0;background:rgba(214,188,121,.14);border:1px solid rgba(214,188,121,.14)}.queue-profile div{padding:10px 12px;background:rgba(4,14,29,.9)}.queue-profile dt{color:#6f8193;font:700 8px/1 Inter,sans-serif;letter-spacing:.16em;text-transform:uppercase}.queue-profile dd{margin:5px 0 0;color:#e3e9ed;font:500 13px Georgia,serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-/* Time is a sixth arena instrument, anchored to the crown's upper-left orbit. */
+/* Time governs every route, so it occupies the arena command center. */
 @media(min-width:901px){
-  .home-time-control{left:calc(52% - 345px);top:calc(54% - 270px);z-index:60;width:220px;color:#79dca2;letter-spacing:.18em}
-  .home-time-control::before{content:'';position:absolute;z-index:-1;left:198px;top:75px;width:190px;height:1px;transform:rotate(29deg);transform-origin:left;background:linear-gradient(90deg,rgba(121,220,162,.58),rgba(214,188,121,.32),transparent)}
-  .home-time-control::after{content:'';position:absolute;left:371px;top:165px;width:7px;height:7px;transform:rotate(45deg);background:#d6bc79;box-shadow:0 0 10px rgba(214,188,121,.55)}
-  .home-time-control>span{margin:0 0 8px 46px;font-size:8px}
-  .home-time-control>button{display:grid;grid-template-columns:32px minmax(0,1fr) 18px;grid-template-rows:auto;align-items:center;gap:11px;min-height:70px;padding:9px 7px;border:0;border-bottom:1px solid rgba(214,188,121,.22);border-radius:0;background:linear-gradient(90deg,rgba(4,13,29,.28),rgba(4,13,29,.04));box-shadow:none}
-  .home-time-control>button:hover,.home-time-control>button[aria-expanded="true"]{border-bottom-color:rgba(121,220,162,.68);background:linear-gradient(90deg,rgba(121,220,162,.07),transparent)}
-  .home-time-control>button>b{display:grid;place-items:center;width:31px;height:31px;border:1px solid rgba(121,220,162,.48);border-radius:50%;background:#081831;color:#79dca2;font:18px/1 Georgia,serif}
-  .home-time-control>button>span{display:flex;min-width:0;flex-direction:column;gap:5px}
-  .home-time-control>button strong{color:#eef2f4;font:500 22px/1 Georgia,serif;white-space:nowrap}
-  .home-time-control>button small{grid-column:auto;color:#9ba9ba;font-size:10px;white-space:nowrap}
-  .home-time-control>button i{grid-column:auto;grid-row:auto;color:#79dca2;font-size:18px}
-  .home-time-control .time-control-menu{z-index:100;top:calc(100% + 7px);width:220px}
+  .arena-core-royal{opacity:.12;font-size:64px}
+  .home-time-control{left:52%;top:54%;z-index:60;width:132px;transform:translate(-50%,-50%);color:#79dca2;text-align:center;letter-spacing:.18em}
+  .home-time-control::before,.home-time-control::after{display:none}
+  .home-time-control>span{position:absolute;left:50%;bottom:calc(100% + 16px);width:150px;margin:0;transform:translateX(-50%);color:#d8bd79;font-size:8px;text-align:center}
+  .home-time-control>button{display:grid;place-items:center;width:132px;height:132px;padding:23px 12px 17px;border:1px solid rgba(121,220,162,.68);border-radius:50%;background:radial-gradient(circle,rgba(9,27,53,.98),rgba(5,17,36,.98));box-shadow:0 0 0 11px rgba(121,220,162,.045),0 0 42px rgba(25,77,103,.26),inset 0 0 28px rgba(3,9,22,.72);text-align:center;transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease}
+  .home-time-control>button:hover,.home-time-control>button[aria-expanded="true"]{transform:scale(1.045);border-color:#dfc77f;box-shadow:0 0 0 14px rgba(121,220,162,.055),0 0 54px rgba(25,77,103,.36),inset 0 0 28px rgba(3,9,22,.72)}
+  .home-time-control>button>b{position:absolute;top:15px;color:#d8bd79;font:17px/1 Georgia,serif}
+  .home-time-control>button>span{display:flex;align-items:center;flex-direction:column;gap:4px}
+  .home-time-control>button strong{color:#f0e4c8;font:500 24px/1 Georgia,serif;white-space:nowrap}
+  .home-time-control>button small{grid-column:auto;color:#8fa0b0;font-size:8px;letter-spacing:.08em;white-space:nowrap;text-transform:uppercase}
+  .home-time-control>button i{position:absolute;bottom:12px;color:#79dca2;font-size:16px;transform:rotate(90deg)}
+  .home-time-control .time-control-menu{z-index:100;top:calc(100% + 18px);left:50%;width:220px;transform:translateX(-50%);text-align:left}
 }
 @media(min-width:901px) and (max-aspect-ratio:16/9){
-  .home-time-control{left:calc(53% - 310px);top:calc(48% - 225px)}
-  .home-time-control::before{width:150px;transform:rotate(31deg)}
-  .home-time-control::after{left:334px;top:145px}
+  .home-time-control{left:53%;top:48%;transform:translate(-50%,-50%) scale(.86)}
+  .home-time-control .time-control-menu{transform:translateX(-50%) scale(1.16);transform-origin:top center}
 }
 @media(max-width:760px){.home-time-control{position:relative;left:auto;top:auto;margin:8px 0 14px}.queue-profile{grid-template-columns:repeat(2,1fr)}}
