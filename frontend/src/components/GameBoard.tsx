@@ -16,7 +16,7 @@ function _g2project(r: number, rd: number, rOpp: number, rdOpp: number, score: n
 }
 import { GameSession, GameState, GamePiece, HistoryEntry } from '../types/game';
 import { gameAPI } from '../utils/api';
-import { notationToCoordinates, coordinatesToNotation, getPieceSymbol } from '../utils/chess';
+import { notationToCoordinates, coordinatesToNotation } from '../utils/chess';
 import { COUNTRY_DESCRIPTIONS } from '../utils/countryDescriptions';
 import UiIcon from './UiIcon';
 import './GameBoard.css';
@@ -158,11 +158,6 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
 
   const BACK_RANK = ['rook', 'knight', 'bishop', 'queen', 'king', 'bishop', 'knight', 'rook'];
   const FILES = 'abcdefgh';
-  const _symColor = playerColor ?? 'white';
-  const PIECE_SYMBOLS: Record<string, string> = Object.fromEntries(
-    ['king','queen','rook','bishop','knight','pawn'].map(t => [t, getPieceSymbol(t, _symColor, 'pixel')])
-  );
-
   const getStartingPiece = (file: number, rank: number): string | null => {
     if (playerColor === 'white') {
       if (rank === 0) return BACK_RANK[file];
@@ -201,28 +196,35 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     const country = piece.color === 'white' ? gameState.white_country : gameState.black_country;
     const bossPos = piece.color === 'white' ? gameState.white_cartel_boss : gameState.black_cartel_boss;
 
-    if ((country === 'GERMANY'      && piece.type === 'knight') ||
-        (country === 'SAUDI_ARABIA' && piece.type === 'bishop') ||
-        (country === 'JEFF'         && piece.type === 'queen')  ||
-        (country === 'JAPAN'        && piece.type === 'bishop')) return '💥';
-
     if (country === 'COLOMBIA' && piece.position === bossPos && piece.color === playerColor) return '👑';
-
-    if (country === 'USA' && piece.type === 'rook') return '🛡';
-
-    if (country === 'AUSTRALIA' && piece.type === 'bishop') return '☠';
-
-    if (country === 'MEXICO' && piece.type === 'pawn') {
-      const wallRank = piece.color === 'white' ? '4' : '5';
-      if (piece.position.endsWith(wallRank)) return '🧱';
-    }
 
     return null;
   };
 
-  const renderPieceContent = (type: string, color: string) => {
-    return getPieceSymbol(type, color, 'pixel');
+  const getPieceImage = (piece: GamePiece): string => {
+    if (!gameState) return `/assets/pieces/generated/${piece.color}-${piece.type}.png`;
+    const country = piece.color === 'white' ? gameState.white_country : gameState.black_country;
+    const special: Record<string, string | undefined> = {
+      USA: piece.type === 'rook' ? 'tank-rook' : undefined,
+      FRANCE: piece.type === 'king' ? 'napoleon-king' : undefined,
+      RUSSIA: piece.type === 'king' ? 'russia-king' : undefined,
+      VATICAN_CITY: piece.type === 'king' ? 'pope-king' : undefined,
+      UK: piece.type === 'king' ? 'uk-king' : undefined,
+      GERMANY: piece.type === 'knight' ? 'explosive-knight' : undefined,
+      SAUDI_ARABIA: piece.type === 'bishop' ? 'desert-bishop' : undefined,
+      JAPAN: piece.type === 'bishop' ? 'sakura-bishop' : undefined,
+      JEFF: piece.type === 'queen' ? 'nuclear-queen' : undefined,
+      AUSTRALIA: piece.type === 'bishop' ? 'poison-bishop' : undefined,
+      INDIA: piece.type === 'knight' ? 'shield-knight' : undefined,
+      NDONGO: piece.type === 'queen' ? 'ndongo-queen' : undefined,
+      MEXICO: piece.type === 'pawn' && piece.position.endsWith(piece.color === 'white' ? '4' : '5') ? 'wall-pawn' : undefined,
+    };
+    return `/assets/pieces/generated/${piece.color}-${special[country] ?? piece.type}.png`;
   };
+
+  const getPieceCountry = (piece: GamePiece): string => (
+    piece.color === 'white' ? gameState?.white_country : gameState?.black_country
+  ) ?? 'NORMAL';
 
   const handleCartelBossSelect = async (pos: string) => {
     if (!playerColor) return;
@@ -494,10 +496,16 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
           {showFile && <span className="coord-file">{'abcdefgh'[file]}</span>}
           {piece && (
             <span
-              className={`piece piece-${piece.color} ${getPieceSpecialClass(piece)}`}
+              className={`piece piece-generated piece-${piece.color} ${getPieceSpecialClass(piece)}`}
               data-piece={`${piece.color}-${piece.type}`}
+              data-country={getPieceCountry(piece)}
             >
-              {renderPieceContent(piece.type, piece.color)}
+              <img
+                className="piece-img piece-img--generated"
+                src={getPieceImage(piece)}
+                alt=""
+                draggable={false}
+              />
             </span>
           )}
           {overlay && <span className="piece-badge">{overlay}</span>}
@@ -549,6 +557,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
             <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', marginTop: '12px' }}>
               {['queen', 'rook', 'bishop', 'knight'].map((p) => (
                 <button key={p} className="play-again-btn" onClick={() => handlePromotion(p)}>
+                  <img className="promotion-piece-img" src={`/assets/pieces/generated/${playerColor ?? 'white'}-${p}.png`} alt="" />
                   {p.charAt(0).toUpperCase() + p.slice(1)}
                 </button>
               ))}
@@ -578,9 +587,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
                     onClick={() => handleCartelBossSelect(p.position)}
                     title={`${p.type} at ${p.position}`}
                   >
-                    <span className={`cartel-boss-pawn-symbol piece-${p.color}`}>
-                      {getPieceSymbol(p.type, p.color, 'pixel')}
-                    </span>
+                    <img className="cartel-boss-piece-img" src={getPieceImage(p)} alt="" />
                     <span className="cartel-boss-pawn-label">{p.position}</span>
                   </button>
                 ))}
@@ -847,7 +854,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
           </div>
           <div className="cap-pieces">
             {topBar.map((p, i) => (
-              <span key={i} className={`cap-piece piece-${p.color}`}>{renderPieceContent(p.type, p.color)}</span>
+              <img key={i} className="cap-piece-img" src={`/assets/pieces/generated/${p.color}-${p.type}.png`} alt={`${p.color} ${p.type} captured`} />
             ))}
           </div>
           <div className={`clock${topActive ? ' clock-active' : ''}${topClock < 60 && botColor !== (isFlipped ? 'white' : 'black') ? ' clock-low' : ''}`}>
@@ -862,7 +869,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
           </div>
           <div className="cap-pieces">
             {bottomBar.map((p, i) => (
-              <span key={i} className={`cap-piece piece-${p.color}`}>{renderPieceContent(p.type, p.color)}</span>
+              <img key={i} className="cap-piece-img" src={`/assets/pieces/generated/${p.color}-${p.type}.png`} alt={`${p.color} ${p.type} captured`} />
             ))}
           </div>
           <div className={`clock${bottomActive ? ' clock-active' : ''}${bottomClock < 60 && botColor !== (isFlipped ? 'black' : 'white') ? ' clock-low' : ''}`}>

@@ -1184,6 +1184,71 @@
 .in-game-actions{display:grid;grid-template-columns:1fr;gap:8px}.btn-offer-draw,.btn-resign{box-sizing:border-box;width:100%;min-height:40px;padding:9px 12px;border:1px solid rgba(163,177,194,.12);border-radius:7px;background:rgba(5,14,30,.36);color:#c5d0dc;backdrop-filter:blur(5px)}.btn-offer-draw svg,.btn-resign svg{opacity:.72}.btn-offer-draw{border-left:2px solid rgba(121,220,162,.42)}.btn-resign{border-left:2px solid rgba(235,139,149,.4);color:#d9a3a8}.btn-offer-draw:hover{border-color:rgba(121,220,162,.4);background:rgba(121,220,162,.055)}.btn-resign:hover{border-color:rgba(235,139,149,.38);background:rgba(164,45,58,.055)}
 @media(max-width:1320px){.game-container{grid-template-columns:minmax(210px,250px) auto;grid-template-areas:'activity board';gap:30px}.match-rules-rail{display:none}.board-col{--sq:clamp(56px,5.5vw,70px)}}
 
+/* Generated production piece set — raster assets remain crisp at board scale. */
+.piece.piece-generated{
+  position:absolute;
+  z-index:2;
+  inset:0;
+  display:grid;
+  width:100%;
+  height:100%;
+  place-items:center;
+  color:inherit!important;
+  filter:drop-shadow(0 5px 4px rgba(1,5,13,.42))!important;
+}
+.piece-generated .piece-img--generated{
+  display:block;
+  width:94%;
+  height:94%;
+  object-fit:contain;
+  user-select:none;
+  pointer-events:none;
+  animation:none!important;
+  image-rendering:auto;
+}
+.piece-generated::after{
+  content:'';
+  position:absolute;
+  z-index:3;
+  left:23%;
+  bottom:7%;
+  width:54%;
+  height:5%;
+  border-radius:999px;
+  background:linear-gradient(90deg,var(--army-primary,#d5bc78) 0 48%,var(--army-secondary,#17304f) 52% 100%);
+  box-shadow:0 0 0 1px rgba(4,10,20,.5),0 0 7px color-mix(in srgb,var(--army-primary,#d5bc78) 42%,transparent);
+  opacity:.9;
+  pointer-events:none;
+}
+.piece-generated[data-country="USA"]{--army-primary:#c83e4d;--army-secondary:#315fa8}
+.piece-generated[data-country="UK"]{--army-primary:#d04452;--army-secondary:#31528f}
+.piece-generated[data-country="FRANCE"]{--army-primary:#315dac;--army-secondary:#d84a55}
+.piece-generated[data-country="GERMANY"]{--army-primary:#d1a33a;--army-secondary:#b63737}
+.piece-generated[data-country="RUSSIA"]{--army-primary:#d64651;--army-secondary:#3d61a7}
+.piece-generated[data-country="INDIA"]{--army-primary:#e08b32;--army-secondary:#329064}
+.piece-generated[data-country="VATICAN_CITY"]{--army-primary:#e4c84c;--army-secondary:#f2eee0}
+.piece-generated[data-country="SAUDI_ARABIA"]{--army-primary:#31865c;--army-secondary:#d7bd71}
+.piece-generated[data-country="JEFF"]{--army-primary:#a4c53d;--army-secondary:#6c4d9d}
+.piece-generated[data-country="NDONGO"]{--army-primary:#b5579d;--army-secondary:#d3ad54}
+.piece-generated[data-country="JAPAN"]{--army-primary:#d84b59;--army-secondary:#eee6da}
+.piece-generated[data-country="AUSTRALIA"]{--army-primary:#3c66a7;--army-secondary:#d8494d}
+.piece-generated[data-country="MEXICO"]{--army-primary:#2e8b62;--army-secondary:#c7474e}
+.piece-generated[data-country="COLOMBIA"]{--army-primary:#e2c43c;--army-secondary:#3e65a7}
+.piece-generated[data-country="NORMAL"]{--army-primary:#d5bc78;--army-secondary:#17304f}
+.square:hover .piece-generated .piece-img--generated{filter:brightness(1.045)}
+.square.selected .piece-generated .piece-img--generated{filter:drop-shadow(0 0 7px rgba(121,220,162,.8)) brightness(1.06)}
+
+/* A quieter tournament board lets the detailed pieces carry the scene. */
+.board{
+  border-color:#0b1a2d!important;
+  background:#0b1a2d;
+  box-shadow:0 30px 90px rgba(0,0,0,.58),0 0 0 1px rgba(214,188,121,.35),inset 0 0 0 1px rgba(255,255,255,.035)!important;
+}
+.square.light{background:linear-gradient(145deg,#e7d8bd,#d9c7a8)!important}
+.square.dark{background:linear-gradient(145deg,#7890a0,#647c8d)!important}
+.square.light .coord-rank,.square.light .coord-file{color:#728494!important}.square.dark .coord-rank,.square.dark .coord-file{color:#e9ddc7!important}
+.promotion-piece-img{display:block;width:54px;height:54px;margin:-8px auto 2px;object-fit:contain}.cartel-boss-piece-img{width:58px;height:58px;object-fit:contain;filter:drop-shadow(0 3px 3px rgba(0,0,0,.45))}
+
 @media(min-width:1321px){
   .game-container{grid-template-columns:minmax(290px,320px) auto minmax(260px,320px);gap:clamp(30px,3vw,52px);padding-left:clamp(28px,3vw,48px);padding-right:clamp(28px,3vw,48px)}
   .game-info{box-sizing:border-box;width:100%;padding-right:30px;padding-left:4px}
