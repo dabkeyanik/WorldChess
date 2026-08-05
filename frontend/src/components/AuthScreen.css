@@ -197,3 +197,5 @@
 .auth-submit:hover:not(:disabled){transform:translateY(-1px);box-shadow:none;color:#07130e}
 .auth-google-btn { border:0; border-radius:9px; font-family:Inter,ui-sans-serif,system-ui,sans-serif; font-size:14px; letter-spacing:0; }
 .auth-divider,.auth-guest-note { font-family:Inter,ui-sans-serif,system-ui,sans-serif; letter-spacing:0; font-size:12px; }
+
+@media(max-height:720px){.auth-modal{max-height:calc(100dvh - 24px);overflow:auto;padding-bottom:22px}.auth-art{height:112px;margin-bottom:16px}.auth-title{font-size:28px}.auth-form{gap:9px}.auth-form input{padding:10px 12px}}

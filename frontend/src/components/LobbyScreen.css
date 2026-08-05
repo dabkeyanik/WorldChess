@@ -1589,3 +1589,40 @@
 .country-card-wrap{max-height:175px;scrollbar-width:thin;scrollbar-color:rgba(214,188,121,.28) transparent}.country-card-wrap::-webkit-scrollbar{width:5px}.country-card-wrap::-webkit-scrollbar-track{background:transparent}.country-card-wrap::-webkit-scrollbar-thumb{border-radius:8px;background:rgba(214,188,121,.26)}
 .random-toggle-btn{width:auto!important;min-height:36px!important;padding:7px 2px!important;border-width:0 0 1px!important;background:transparent!important}.ready-section{align-self:start}.ready-btn{min-height:40px!important;padding:8px 18px!important}
 @media(max-width:760px){.ingame-header{align-items:flex-start}.lobby-command-actions{align-items:flex-end;flex-direction:column;gap:5px}.session-code{display:none}}
+
+/* Desktop viewport contract: primary matchmaking controls remain above the fold
+   on common 1366×768 and 1440×900 displays. Long lists scroll internally. */
+@media (min-width:901px) and (max-height:900px){
+  .lobby,.lobby:has(.lobby-section--ingame){min-height:calc(100dvh - 68px);height:calc(100dvh - 68px);overflow:hidden}
+  .lobby-section:not(.lobby-section--ingame):has(.arena-core){height:100%;min-height:0}
+  .home-header{top:3.5%}.lobby-section .home-header h2{font-size:clamp(34px,5.2vh,46px)}
+  .arena-core{top:48%;transform:translate(-50%,-50%) scale(clamp(.78,calc(100dvh / 900),1))}
+  .queue-btn--ranked{top:31%!important}.queue-btn--casual-random{top:17%!important}.queue-btn--casual-choice{top:41%!important}
+  .home-primary,.home-action-group:nth-of-type(3){top:65%!important}
+  .home-secondary::before{height:60px}.home-action-group:nth-of-type(2),.home-action-group:nth-of-type(4),.queue-lb-btn{bottom:.5%!important}
+
+  .queue-hunt{height:calc(100dvh - 68px);min-height:0}
+  .queue-hunt-copy{top:24%;width:min(330px,27vw)}.queue-hunt-copy h2{font-size:clamp(38px,6vh,62px)}.queue-hunt-status{margin-top:18px}
+  .ranked-pairing,.random-globe,.choice-scout{top:46%;height:min(58vh,510px)}
+  .ranked-contender{min-height:min(310px,43vh)}.ranked-contender>span{width:90px;height:90px;margin:16px;font-size:62px}.ranked-rating-gate i{height:68px}.ranked-rating-gate em{margin-top:230px}
+  .random-globe{width:min(45vw,520px);height:auto}.random-earth{width:145px;height:145px;font-size:86px}
+  .choice-scout{gap:13px;padding:20px}.choice-passport{min-height:115px;padding:16px}.choice-passport strong{font-size:22px}.choice-compass{width:112px;height:112px}.choice-compass span{font-size:62px}
+  .queue-hunt-footer{bottom:2%;padding-top:12px}
+
+  .lobby-section--ingame{height:calc(100dvh - 68px);min-height:0;padding-bottom:18px}
+  .ingame-header{padding:16px 0 8px}
+  .lobby-section--ingame .players-row{min-height:112px;margin-top:clamp(20px,5vh,44px);margin-bottom:8px}
+  .lobby-section--ingame .player-slot{min-height:78px;padding:13px 18px}.player-slot-name{font-size:23px}.lobby-section--ingame .players-vs{width:58px;height:58px}
+  .lobby-radar{top:25%;width:260px;height:260px}
+  .country-pick-section{padding-top:16px;gap:clamp(28px,5vw,70px)}
+  .pick-row{gap:8px}.cs-btn{min-height:40px!important}.random-toggle-btn{min-height:32px!important}
+  .country-card-wrap{max-height:min(128px,17vh)}.country-card{padding:9px 0!important}.country-card li{margin:3px 0;font-size:11px}
+  .ready-btn{min-height:38px!important}
+}
+
+@media (min-width:901px) and (max-height:720px){
+  .home-header{top:2%}.home-tagline{display:none}.arena-core{transform:translate(-50%,-50%) scale(.72)}
+  .queue-btn,.arena-mode-trigger,.home-action-group:nth-of-type(3) .home-action-btn{min-height:64px!important;padding-block:7px!important}
+  .queue-btn--ranked{top:28%!important}.queue-btn--casual-random{top:14%!important}.queue-btn--casual-choice{top:39%!important}.home-primary,.home-action-group:nth-of-type(3){top:63%!important}
+  .match-lobby-art{opacity:.24}.lobby-section--ingame .players-row{margin-top:12px;min-height:92px}.country-pick-section{padding-top:10px}.country-card-wrap{max-height:92px}
+}
