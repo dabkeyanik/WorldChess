@@ -64,3 +64,23 @@ def test_medium_bot_avoids_reported_c5_king_safety_blunder():
     selected = _run_search(engine, Color.BLACK, max_depth=2)
     assert selected is not None
     assert (selected.from_pos.to_notation(), selected.to_pos.to_notation()) == ("e8", "f7")
+
+
+def test_medium_bot_does_not_take_poisoned_h2_pawn_with_queen():
+    """Regression for the reported USA–Colombia queen trap.
+
+    After ...Qh4 and ...f6, Qxh2 looks like a free pawn at depth one, but Rh1
+    leaves the queen without a viable retreat and it is lost immediately.
+    """
+    engine = GameEngine(Country.USA, Country.COLOMBIA)
+    for start, end in [
+        ("e2", "e4"), ("e7", "e5"),
+        ("f1", "c4"), ("d8", "h4"),
+        ("d1", "f3"), ("f7", "f6"),
+        ("g2", "g3"),
+    ]:
+        _move(engine, start, end)
+
+    selected = _run_search(engine, Color.BLACK, max_depth=2)
+    assert selected is not None
+    assert (selected.from_pos.to_notation(), selected.to_pos.to_notation()) != ("h4", "h2")
