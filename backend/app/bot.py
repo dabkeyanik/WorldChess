@@ -499,6 +499,22 @@ def analyze_position(engine: GameEngine, max_depth: int = 3,
             completed_depth = search_depth
         _apply_move_sim(root, best)
 
+    def annotate_line(raw_line: list[dict]) -> list[dict]:
+        replay = _copy_engine_for_search(engine)
+        annotated = []
+        for item in raw_line:
+            frm, to = Position.from_notation(item["from"]), Position.from_notation(item["to"])
+            piece = replay.board.get_piece(frm)
+            if not piece:
+                break
+            matched = next((move for move in replay.get_effective_legal_moves(piece) if move.to_pos == to), None)
+            if not matched:
+                break
+            annotated.append({**item, "notation": replay._compute_san(matched, piece)})
+            _apply_move_sim(replay, matched)
+        return annotated
+
+    annotated_pv = annotate_line(pv)
     root_candidates.sort(key=lambda item: item[0], reverse=perspective == Color.WHITE)
     top_lines = [{
         "score_pawns": round(candidate_score / 100.0, 2),
@@ -507,12 +523,13 @@ def analyze_position(engine: GameEngine, max_depth: int = 3,
             "to": candidate_move.to_pos.to_notation(),
             "promotion": candidate_move.promotion_to.value if candidate_move.promotion_to else None,
         },
-        "principal_variation": [{
+        "principal_variation": (annotated_pv if annotated_pv and annotated_pv[0]["from"] == candidate_move.from_pos.to_notation()
+                                and annotated_pv[0]["to"] == candidate_move.to_pos.to_notation() else annotate_line([{
             "from": candidate_move.from_pos.to_notation(),
             "to": candidate_move.to_pos.to_notation(),
             "promotion": candidate_move.promotion_to.value if candidate_move.promotion_to else None,
-        }],
-    } for candidate_score, candidate_move in root_candidates[:3]]
+        }])),
+    } for candidate_score, candidate_move in root_candidates[:5]]
 
     return {
         "score": score,

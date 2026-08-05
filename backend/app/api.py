@@ -91,6 +91,39 @@ class LabAnalysisRequest(BaseModel):
     side_to_move: str
     pieces: list[LabPiece]
     depth: int = 3
+    engine_state: Optional[dict] = None
+
+
+class LabMoveRequest(LabAnalysisRequest):
+    from_square: str
+    to_square: str
+    promotion: Optional[str] = None
+
+
+class LabLegalMovesRequest(LabAnalysisRequest):
+    from_square: str
+
+
+def _engine_from_lab(body: LabAnalysisRequest) -> GameEngine:
+    if body.engine_state:
+        engine = GameEngine.from_persistence_dict(body.engine_state)
+        engine.white_time = engine.black_time = 999999.0
+        engine.turn_start = time.time()
+        return engine
+    engine = GameEngine(Country(body.white_country), Country(body.black_country))
+    engine.board.board = [[None for _ in range(8)] for _ in range(8)]
+    seen = set()
+    for item in body.pieces:
+        pos = Position.from_notation(item.position)
+        if item.position in seen:
+            raise ValueError("Two pieces occupy the same square")
+        seen.add(item.position)
+        engine.board.place_piece(Piece(PieceType(item.type), Color(item.color), pos, has_moved=item.has_moved))
+    engine.current_player = Color(body.side_to_move)
+    engine.game_over = False
+    engine.winner = None
+    engine._initial_snapshot = engine._get_pieces_snapshot()
+    return engine
 
 
 @router.get("/health")
@@ -111,25 +144,38 @@ async def analyze_lab(body: LabAnalysisRequest):
     if len(body.pieces) > 64:
         raise HTTPException(400, "A board cannot contain more than 64 pieces")
     try:
-        engine = GameEngine(Country(body.white_country), Country(body.black_country))
-        engine.board.board = [[None for _ in range(8)] for _ in range(8)]
-        seen = set()
-        for item in body.pieces:
-            pos = Position.from_notation(item.position)
-            if item.position in seen:
-                raise ValueError("Two pieces occupy the same square")
-            seen.add(item.position)
-            engine.board.place_piece(Piece(
-                PieceType(item.type), Color(item.color), pos,
-                has_moved=item.has_moved,
-            ))
-        engine.current_player = Color(body.side_to_move)
-        engine.game_over = False
-        engine.winner = None
+        engine = _engine_from_lab(body)
     except (ValueError, KeyError) as exc:
         raise HTTPException(400, f"Invalid lab position: {exc}") from exc
     result = await asyncio.to_thread(_bot.analyze_position, engine, body.depth, 4.0)
     return result
+
+
+@router.post("/analysis/move")
+async def play_lab_move(body: LabMoveRequest):
+    try:
+        engine = _engine_from_lab(body)
+        move = Move(Position.from_notation(body.from_square), Position.from_notation(body.to_square),
+                    PieceType(body.promotion) if body.promotion else None)
+        if not engine.make_move(move):
+            raise HTTPException(400, "That move is not legal in this variant position")
+        return {"game_state": engine.get_game_state(), "engine_state": engine.to_persistence_dict()}
+    except HTTPException:
+        raise
+    except (ValueError, KeyError) as exc:
+        raise HTTPException(400, f"Could not play analysis move: {exc}") from exc
+
+
+@router.post("/analysis/legal-moves")
+async def lab_legal_moves(body: LabLegalMovesRequest):
+    try:
+        engine = _engine_from_lab(body)
+        piece = engine.board.get_piece(Position.from_notation(body.from_square))
+        if not piece or piece.color != engine.current_player:
+            return {"moves": []}
+        return {"moves": [move.to_pos.to_notation() for move in engine.get_effective_legal_moves(piece)]}
+    except (ValueError, KeyError) as exc:
+        raise HTTPException(400, f"Could not calculate legal moves: {exc}") from exc
 
 
 @router.get("/analysis/setup")

@@ -51,10 +51,28 @@ class GameAPI {
 
   async analyzeLab(position: {
     white_country: string; black_country: string; side_to_move: 'white' | 'black';
-    pieces: { type: string; color: string; position: string; has_moved?: boolean }[]; depth?: number;
+    pieces: { type: string; color: string; position: string; has_moved?: boolean }[]; depth?: number; engine_state?: Record<string,unknown>|null;
   }) {
     const response = await this.api.post('/analysis/lab', position);
     return response.data;
+  }
+
+  async playAnalysisMove(position: {
+    white_country: string; black_country: string; side_to_move: 'white'|'black';
+    pieces: { type: string; color: string; position: string; has_moved?: boolean }[];
+    engine_state?: Record<string,unknown>|null; from_square: string; to_square: string; promotion?: string|null;
+  }): Promise<{game_state: import('../types/game').GameState;engine_state:Record<string,unknown>}> {
+    const response = await this.api.post('/analysis/move', {...position, depth: 1});
+    return response.data;
+  }
+
+  async getAnalysisLegalMoves(position: {
+    white_country:string;black_country:string;side_to_move:'white'|'black';
+    pieces:{type:string;color:string;position:string;has_moved?:boolean}[];
+    engine_state?:Record<string,unknown>|null;from_square:string;
+  }):Promise<string[]> {
+    const response=await this.api.post('/analysis/legal-moves',{...position,depth:1});
+    return response.data.moves;
   }
 
   async getAnalysisSetup(whiteCountry: string, blackCountry: string): Promise<{ pieces: import('../types/game').GamePiece[] }> {
