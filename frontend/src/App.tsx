@@ -62,6 +62,7 @@ const App: React.FC = () => {
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [showCodex, setShowCodex] = useState(false);
   const [showAnalysisLab, setShowAnalysisLab] = useState(false);
+  const [matchReveal, setMatchReveal] = useState<{ session: GameSession; color: 'white'|'black' } | null>(null);
   const [confirmingRejoinDismiss, setConfirmingRejoinDismiss] = useState(false);
 
   // Effective player ID: registered account ID when logged in, guest ID otherwise
@@ -411,11 +412,15 @@ const App: React.FC = () => {
     }
   };
 
-  const handleJoinSession = async (sessionId: string, issuedToken?: string) => {
+  const handleJoinSession = async (sessionId: string, issuedToken?: string, revealMatch = false) => {
     try {
       const joinResult = await gameAPI.joinSession(sessionId, effectivePlayerId, authUser?.username ?? undefined, issuedToken);
       const updatedSession = await gameAPI.getSession(sessionId, effectivePlayerId);
       setSession(updatedSession);
+      if (revealMatch && joinResult.player_color !== 'spectator') {
+        setMatchReveal({ session: updatedSession, color: joinResult.player_color as 'white'|'black' });
+        window.setTimeout(() => setMatchReveal(null), 2400);
+      }
       if (joinResult.player_color === 'spectator') {
         setPlayerColor(null);
         setIsSpectator(true);
@@ -479,7 +484,7 @@ const App: React.FC = () => {
       const result = await gameAPI.joinQueue(type, effectivePlayerId, authUser?.username ?? undefined, authToken ?? undefined, timeSeconds, incrementSeconds);
       if (result.matched && result.session_id) {
         setSearchingQueue(null);
-        await handleJoinSession(result.session_id, result.player_token);
+        await handleJoinSession(result.session_id, result.player_token, true);
       }
     } catch (err: any) {
       setSearchingQueue(null);
@@ -520,7 +525,7 @@ const App: React.FC = () => {
         }
         if (result.matched && result.session_id) {
           setSearchingQueue(null);
-          await handleJoinSession(result.session_id, result.player_token);
+          await handleJoinSession(result.session_id, result.player_token, true);
           return;
         }
       } catch (err: any) {
@@ -764,6 +769,8 @@ const App: React.FC = () => {
             isSpectator={isSpectator}
             isLoggedIn={!!authUser}
             authLoading={!authInitialized}
+            queuePlayerName={authUser?.username ?? `Guest ${guestId.slice(7, 12).toUpperCase()}`}
+            queueRating={authUser?.glicko_rating ?? authUser?.elo}
             searchingQueue={searchingQueue}
             onJoinQueue={handleJoinQueue}
             onLeaveQueue={handleLeaveQueue}
@@ -806,6 +813,19 @@ const App: React.FC = () => {
 
       {showCodex && <CountryCodex onClose={() => setShowCodex(false)} />}
       {showAnalysisLab && <AnalysisLab session={session} onClose={() => setShowAnalysisLab(false)} />}
+
+      {matchReveal && (() => {
+        const mine = matchReveal.color === 'white' ? matchReveal.session.white_username : matchReveal.session.black_username;
+        const opponent = matchReveal.color === 'white' ? matchReveal.session.black_username : matchReveal.session.white_username;
+        const myRating = matchReveal.color === 'white' ? matchReveal.session.white_glicko_rating : matchReveal.session.black_glicko_rating;
+        const opponentRating = matchReveal.color === 'white' ? matchReveal.session.black_glicko_rating : matchReveal.session.white_glicko_rating;
+        return <div className="match-found-reveal" role="status" aria-live="assertive">
+          <div className="match-found-art" />
+          <div className="match-found-title"><small>MATCH CONFIRMED</small><h2>Opponent found</h2><p>{Math.round((matchReveal.session.initial_time_seconds ?? 900)/60)}{matchReveal.session.increment_seconds ? ` + ${matchReveal.session.increment_seconds}` : ' minute'} · {matchReveal.session.game_type.replace(/_/g,' ')}</p></div>
+          <div className="match-found-players"><div><span>YOUR SEAT</span><strong>{mine}</strong>{myRating&&<em>{Math.round(myRating)}</em>}</div><b>VS</b><div><span>OPPONENT</span><strong>{opponent}</strong>{opponentRating&&<em>{Math.round(opponentRating)}</em>}</div></div>
+          <div className="match-found-progress"><span /></div>
+        </div>;
+      })()}
 
       {showAuth && !needsProfile && (
         <AuthScreen onAuth={handleAuth} onClose={() => setShowAuth(false)} />
