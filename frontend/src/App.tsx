@@ -63,6 +63,7 @@ const App: React.FC = () => {
   const [showCodex, setShowCodex] = useState(false);
   const [showAnalysisLab, setShowAnalysisLab] = useState(() => window.location.pathname === '/studio');
   const [profileUsername,setProfileUsername] = useState<string|null>(() => window.location.pathname.startsWith('/profile/') ? decodeURIComponent(window.location.pathname.slice(9)) : null);
+  const [archivedReview,setArchivedReview] = useState<GameSession|null>(null);
   const [matchReveal, setMatchReveal] = useState<{ session: GameSession; color: 'white'|'black' } | null>(null);
   const [confirmingRejoinDismiss, setConfirmingRejoinDismiss] = useState(false);
 
@@ -96,6 +97,7 @@ const App: React.FC = () => {
   };
   const openProfile=(username:string)=>{window.history.pushState({},'',`/profile/${encodeURIComponent(username)}`);setProfileUsername(username)};
   const closeProfile=()=>{window.history.pushState({},'','/');setProfileUsername(null)};
+  const openArchivedReview=async(gameId:number)=>{try{const archived=await authApi.getArchivedGame(gameId);setArchivedReview(archived);setProfileUsername(null);window.history.pushState({},'','/studio');setShowAnalysisLab(true)}catch{setError('This older game does not have a permanent move archive.')}};
 
   // Auth init via Supabase — must complete before session rejoin runs
   useEffect(() => {
@@ -865,8 +867,8 @@ const App: React.FC = () => {
       )}
 
       {showCodex && <CountryCodex onClose={() => setShowCodex(false)} />}
-      {showAnalysisLab && <React.Suspense fallback={<div className="analysis-loading" role="status">Preparing Position Studio…</div>}><AnalysisLab session={session} onClose={closeStudio} /></React.Suspense>}
-      {profileUsername&&<React.Suspense fallback={<div className="analysis-loading" role="status">Loading player profile…</div>}><ProfilePage username={profileUsername} isMine={profileUsername.toLowerCase()===authUser?.username.toLowerCase()} onClose={closeProfile} onLogout={handleLogout}/></React.Suspense>}
+      {showAnalysisLab && <React.Suspense fallback={<div className="analysis-loading" role="status">Preparing Position Studio…</div>}><AnalysisLab session={archivedReview??session} onClose={closeStudio} /></React.Suspense>}
+      {profileUsername&&<React.Suspense fallback={<div className="analysis-loading" role="status">Loading player profile…</div>}><ProfilePage username={profileUsername} isMine={profileUsername.toLowerCase()===authUser?.username.toLowerCase()} onClose={closeProfile} onLogout={handleLogout} onAnalyze={openArchivedReview}/></React.Suspense>}
 
       {matchReveal && (() => {
         const mine = matchReveal.color === 'white' ? matchReveal.session.white_username : matchReveal.session.black_username;

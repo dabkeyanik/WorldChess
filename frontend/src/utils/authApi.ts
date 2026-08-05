@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { supabase } from './supabase';
 import { User } from '../types/user';
+import { GameSession } from '../types/game';
 
 const API_BASE = import.meta.env.VITE_API_URL || '/api';
 const api = axios.create({ baseURL: API_BASE, headers: { 'Content-Type': 'application/json' } });
@@ -52,6 +53,10 @@ export const authApi = {
 
   async getPublicProfile(username: string): Promise<PublicProfile> {
     const res = await api.get(`/auth/users/${encodeURIComponent(username)}`);
+    return res.data;
+  },
+  async getArchivedGame(gameId: number): Promise<GameSession> {
+    const res = await api.get(`/auth/games/${gameId}`);
     return res.data;
   },
 
