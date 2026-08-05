@@ -9,6 +9,11 @@ const FEATURE_LABELS: Record<string, string> = {
   SAUDI_ARABIA: 'Blast', JEFF: 'Nuclear', NDONGO: 'Two royals', JAPAN: 'Bishop storm',
   AUSTRALIA: 'Poison', MEXICO: 'Terrain', NORMAL: 'Classic', COLOMBIA: 'Secret mission',
 };
+const COUNTRY_CODES: Record<string, string> = {
+  USA: 'US', UK: 'GB', FRANCE: 'FR', GERMANY: 'DE', RUSSIA: 'RU', INDIA: 'IN',
+  VATICAN_CITY: 'VA', SAUDI_ARABIA: 'SA', JEFF: 'JF', NDONGO: 'ND', JAPAN: 'JP',
+  AUSTRALIA: 'AU', MEXICO: 'MX', COLOMBIA: 'CO', NORMAL: '—',
+};
 
 export default function CountryCodex({ onClose }: { onClose: () => void }) {
   const [query, setQuery] = useState('');
@@ -36,7 +41,7 @@ export default function CountryCodex({ onClose }: { onClose: () => void }) {
             <div className="codex-country-list">
               {countries.map(([key, d]) => (
                 <button key={key} className={key === selected ? 'is-active' : ''} onClick={() => setSelected(key)}>
-                  <span className="codex-flag">{d.emoji}</span>
+                  <span className="codex-flag">{COUNTRY_CODES[key]}</span>
                   <span><strong>{d.name}</strong><small>{FEATURE_LABELS[key]}</small></span>
                 </button>
               ))}
@@ -44,7 +49,7 @@ export default function CountryCodex({ onClose }: { onClose: () => void }) {
           </aside>
           {active && <article className="codex-detail">
             <div className="codex-detail-heading">
-              <span className="codex-detail-flag">{active.emoji}</span>
+              <span className="codex-detail-flag">{COUNTRY_CODES[selected]}</span>
               <div><span>{FEATURE_LABELS[selected]}</span><h3>{active.name}</h3></div>
             </div>
             <ol className="codex-rules">

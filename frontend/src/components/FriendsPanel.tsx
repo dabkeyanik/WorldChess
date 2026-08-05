@@ -10,8 +10,8 @@ interface FriendsPanelProps {
   friendsData: FriendsData;
   onClose: () => void;
   onChallengeFriend: (friendId: string) => Promise<void>;
-  onAcceptInvite: (inviteId: number, sessionId: string) => void;
-  onDeclineInvite: (inviteId: number) => void;
+  onAcceptInvite: (inviteId: number, sessionId: string, inviteType?: 'game' | 'rematch') => Promise<void>;
+  onDeclineInvite: (inviteId: number, sessionId: string, inviteType?: 'game' | 'rematch') => Promise<void>;
 }
 
 const FriendsPanel: React.FC<FriendsPanelProps> = ({
@@ -26,6 +26,21 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
   const [copiedCode, setCopiedCode] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<{ id: string; name: string } | null>(null);
   const [actionError, setActionError] = useState('');
+  const [pendingActions, setPendingActions] = useState<Set<string>>(new Set());
+  const [dismissedActions, setDismissedActions] = useState<Set<string>>(new Set());
+
+  const runAction = async (key: string, action: () => Promise<void>) => {
+    setPendingActions(prev => new Set(prev).add(key));
+    setDismissedActions(prev => new Set(prev).add(key));
+    setActionError('');
+    try { await action(); }
+    catch (err: any) {
+      setDismissedActions(prev => { const next = new Set(prev); next.delete(key); return next; });
+      setActionError(err?.response?.data?.detail ?? 'Action failed. Please try again.');
+    } finally {
+      setPendingActions(prev => { const next = new Set(prev); next.delete(key); return next; });
+    }
+  };
 
   useEffect(() => {
     if (searchQ.length < 2) { setSearchResults([]); return; }
@@ -41,27 +56,25 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
 
   const handleSendRequest = async (targetId: string) => {
     setActionError('');
+    setSentIds(prev => new Set(prev).add(targetId));
     try {
       await friendsApi.sendRequest(targetId, authToken);
-      setSentIds(prev => new Set(prev).add(targetId));
     } catch (err: any) {
+      setSentIds(prev => { const next = new Set(prev); next.delete(targetId); return next; });
       setActionError(err?.response?.data?.detail ?? 'Failed to send request');
     }
   };
 
   const handleCancelRequest = async (reqId: number) => {
-    try { await friendsApi.cancelRequest(reqId, authToken); }
-    catch { /* SSE will update */ }
+    await runAction(`outgoing-${reqId}`, () => friendsApi.cancelRequest(reqId, authToken));
   };
 
   const handleAcceptRequest = async (req: FriendRequest) => {
-    try { await friendsApi.acceptRequest(req.id, authToken); }
-    catch (err: any) { setActionError(err?.response?.data?.detail ?? 'Failed'); }
+    await runAction(`request-${req.id}`, () => friendsApi.acceptRequest(req.id, authToken));
   };
 
   const handleDeclineRequest = async (req: FriendRequest) => {
-    try { await friendsApi.declineRequest(req.id, authToken); }
-    catch { /* silently ignore */ }
+    await runAction(`request-${req.id}`, () => friendsApi.declineRequest(req.id, authToken));
   };
 
   const handleRemoveFriend = async (otherId: string, name: string) => {
@@ -161,7 +174,7 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
         {incoming_requests.length > 0 && (
           <div className="fp-section">
             <div className="fp-section-title">Requests ({incoming_requests.length})</div>
-            {incoming_requests.map(req => (
+            {incoming_requests.filter(req => !dismissedActions.has(`request-${req.id}`)).map(req => (
               <div key={req.id} className="fp-row">
                 <span className="fp-row-name">{req.from_username}</span>
                 <button className="fp-action-btn fp-accept-btn" onClick={() => handleAcceptRequest(req)} title="Accept">✓</button>
@@ -174,7 +187,7 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
         {outgoing_requests.length > 0 && (
           <div className="fp-section">
             <div className="fp-section-title">Pending ({outgoing_requests.length})</div>
-            {outgoing_requests.map(req => (
+            {outgoing_requests.filter(req => !dismissedActions.has(`outgoing-${req.id}`)).map(req => (
               <div key={req.id} className="fp-row">
                 <span className="fp-row-name fp-row-name--muted">{req.to_username}</span>
                 <button
@@ -190,13 +203,14 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
         {invites.length > 0 && (
           <div className="fp-section">
             <div className="fp-section-title">Game Invites ({invites.length})</div>
-            {invites.map((inv: GameInvite) => (
+            {invites.filter(inv => !dismissedActions.has(`invite-${inv.id}`)).map((inv: GameInvite) => (
               <div key={inv.id} className="fp-row">
-                <span className="fp-row-name">⚔ {inv.from_username}</span>
-                <button className="fp-action-btn fp-join-btn" onClick={() => onAcceptInvite(inv.id, inv.session_id)}>
-                  Join
+                <UiIcon name={inv.invite_type === 'rematch' ? 'refresh' : 'friends'} size={16} />
+                <span className="fp-row-name">{inv.from_username}<small>{inv.invite_type === 'rematch' ? 'Rematch requested' : 'Arena duel'}</small></span>
+                <button className="fp-action-btn fp-join-btn" disabled={pendingActions.has(`invite-${inv.id}`)} onClick={() => runAction(`invite-${inv.id}`, () => onAcceptInvite(inv.id, inv.session_id, inv.invite_type))}>
+                  {inv.invite_type === 'rematch' ? 'Accept' : 'Join'}
                 </button>
-                <button className="fp-action-btn fp-decline-btn" onClick={() => onDeclineInvite(inv.id)} title="Decline">✗</button>
+                <button className="fp-action-btn fp-decline-btn" onClick={() => runAction(`invite-${inv.id}`, () => onDeclineInvite(inv.id, inv.session_id, inv.invite_type))} title="Decline"><UiIcon name="close" size={14} /></button>
               </div>
             ))}
           </div>
@@ -219,14 +233,14 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
                 disabled={challengingId === f.id}
                 title="Challenge to a game"
               >
-                {challengingId === f.id ? '...' : '⚔'}
+                {challengingId === f.id ? <span className="fp-spinner" /> : <UiIcon name="friends" size={15} />}
               </button>
               <button
                 className="fp-action-btn fp-remove-btn"
                 onClick={() => handleRemoveFriend(f.id, f.username)}
                 title="Remove friend"
               >
-                ✗
+                <UiIcon name="close" size={14} />
               </button>
             </div>
           ))}

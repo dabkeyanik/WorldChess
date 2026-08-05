@@ -1,6 +1,6 @@
 /**Main App component */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import './App.css';
 import { GameSession } from './types/game';
 import { User, FriendsData } from './types/user';
@@ -54,6 +54,7 @@ const App: React.FC = () => {
   const [opponentLeftPopup, setOpponentLeftPopup] = useState(false);
   const [error, setError] = useState<string>('');
   const [notification, setNotification] = useState<string>('');
+  const seenInviteIds = useRef<Set<number>>(new Set());
   const [connectionState, setConnectionState] = useState<'live' | 'connecting' | 'reconnecting'>('connecting');
   const [searchingQueue, setSearchingQueue] = useState<'ranked' | 'casual_random' | 'casual_choice' | null>(null);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
@@ -103,6 +104,19 @@ const App: React.FC = () => {
     const iv = setInterval(() => authApi.heartbeat(authToken).catch(() => {}), 60_000);
     return () => clearInterval(iv);
   }, [authToken]);
+
+  // Persistent social notifications remain visible even after the player has
+  // left the finished-game screen. The invite itself stays in Postgres until
+  // accepted, declined, or expired.
+  useEffect(() => {
+    for (const invite of friendsData.invites) {
+      if (seenInviteIds.current.has(invite.id)) continue;
+      seenInviteIds.current.add(invite.id);
+      if (invite.invite_type === 'rematch') {
+        setNotification(`${invite.from_username} requested a rematch`);
+      }
+    }
+  }, [friendsData.invites]);
 
   // Friends SSE stream — reconnects automatically with a new ticket on close
   useEffect(() => {
@@ -421,7 +435,7 @@ const App: React.FC = () => {
     try {
       const result = await gameAPI.requestRematch(session.session_id, playerColor, effectivePlayerId);
       if (result.rematch_session_id) {
-        await handleJoinSession(result.rematch_session_id);
+        await handleJoinSession(result.rematch_session_id, result.player_token);
       }
     } catch (err) {
       setError('Failed to request rematch');
@@ -478,17 +492,47 @@ const App: React.FC = () => {
 
   useEffect(() => {
     if (!searchingQueue) return;
-    const id = setInterval(async () => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const poll = async () => {
       try {
-        const result = await gameAPI.queueStatus(searchingQueue, effectivePlayerId, authToken ?? undefined);
+        let result = await gameAPI.queueStatus(searchingQueue, effectivePlayerId, authToken ?? undefined);
+        // Recover from a lost/expired entry instead of leaving the searching
+        // scene spinning forever. The backend preserves queue age on normal
+        // polls, so this only runs when storage actually lost the player.
+        if (!result.in_queue && !result.matched) {
+          result = {
+            in_queue: true,
+            ...await gameAPI.joinQueue(
+              searchingQueue,
+              effectivePlayerId,
+              authUser?.username ?? undefined,
+              authToken ?? undefined,
+            ),
+          };
+        }
         if (result.matched && result.session_id) {
           setSearchingQueue(null);
           await handleJoinSession(result.session_id, result.player_token);
+          return;
         }
-      } catch { /* ignore */ }
-    }, 2000);
-    return () => clearInterval(id);
-  }, [searchingQueue, effectivePlayerId, authToken]); // eslint-disable-line react-hooks/exhaustive-deps
+      } catch (err: any) {
+        if (!cancelled && err?.response?.status === 503) {
+          setSearchingQueue(null);
+          setError(err?.response?.data?.detail ?? 'Matchmaking is temporarily unavailable');
+          return;
+        }
+      }
+      if (!cancelled) timer = setTimeout(poll, 2000);
+    };
+
+    timer = setTimeout(poll, 2000);
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [searchingQueue, effectivePlayerId, authToken, authUser?.username]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Friends handlers ────────────────────────────────────────────────────────
 
@@ -511,7 +555,7 @@ const App: React.FC = () => {
     }
   };
 
-  const handleAcceptInvite = async (inviteId: number, sessionId: string) => {
+  const handleAcceptInvite = async (inviteId: number, sessionId: string, inviteType?: 'game' | 'rematch') => {
     if (!authToken) return;
     try {
       await friendsApi.respondInvite(inviteId, 'accepted', authToken);
@@ -520,13 +564,28 @@ const App: React.FC = () => {
       setError(detail.includes('not found') ? 'Invite expired — ask your friend to send a new one.' : 'Failed to accept invite.');
       return;
     }
-    await handleJoinSession(sessionId);
+    if (inviteType === 'rematch') {
+      const finished = await gameAPI.getSession(sessionId, effectivePlayerId);
+      const color = finished.white_player_id === effectivePlayerId ? 'white' : 'black';
+      const result = await gameAPI.requestRematch(sessionId, color, effectivePlayerId);
+      if (!result.rematch_session_id) throw new Error('Rematch was not created');
+      await handleJoinSession(result.rematch_session_id, result.player_token);
+    } else {
+      await handleJoinSession(sessionId);
+    }
     setShowFriendsPanel(false);
   };
 
-  const handleDeclineInvite = async (inviteId: number) => {
+  const handleDeclineInvite = async (inviteId: number, sessionId: string, inviteType?: 'game' | 'rematch') => {
     if (!authToken) return;
-    try { await friendsApi.respondInvite(inviteId, 'declined', authToken); }
+    try {
+      await friendsApi.respondInvite(inviteId, 'declined', authToken);
+      if (inviteType === 'rematch') {
+        const finished = await gameAPI.getSession(sessionId, effectivePlayerId);
+        const color = finished.white_player_id === effectivePlayerId ? 'white' : 'black';
+        await gameAPI.declineRematch(sessionId, color, effectivePlayerId);
+      }
+    }
     catch { /* ignore */ }
   };
 
