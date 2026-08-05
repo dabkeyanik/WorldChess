@@ -394,9 +394,9 @@ const App: React.FC = () => {
     }
   };
 
-  const handleJoinSession = async (sessionId: string) => {
+  const handleJoinSession = async (sessionId: string, issuedToken?: string) => {
     try {
-      const joinResult = await gameAPI.joinSession(sessionId, effectivePlayerId, authUser?.username ?? undefined);
+      const joinResult = await gameAPI.joinSession(sessionId, effectivePlayerId, authUser?.username ?? undefined, issuedToken);
       const updatedSession = await gameAPI.getSession(sessionId, effectivePlayerId);
       setSession(updatedSession);
       if (joinResult.player_color === 'spectator') {
@@ -461,7 +461,7 @@ const App: React.FC = () => {
       const result = await gameAPI.joinQueue(type, effectivePlayerId, authUser?.username ?? undefined, authToken ?? undefined);
       if (result.matched && result.session_id) {
         setSearchingQueue(null);
-        await handleJoinSession(result.session_id);
+        await handleJoinSession(result.session_id, result.player_token);
       }
     } catch (err: any) {
       setSearchingQueue(null);
@@ -483,7 +483,7 @@ const App: React.FC = () => {
         const result = await gameAPI.queueStatus(searchingQueue, effectivePlayerId, authToken ?? undefined);
         if (result.matched && result.session_id) {
           setSearchingQueue(null);
-          await handleJoinSession(result.session_id);
+          await handleJoinSession(result.session_id, result.player_token);
         }
       } catch { /* ignore */ }
     }, 2000);

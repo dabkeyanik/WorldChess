@@ -10,6 +10,10 @@ export function getSeatToken(sessionId: string): string | null {
   return localStorage.getItem(seatTokenKey(sessionId));
 }
 
+export function setSeatToken(sessionId: string, token?: string): void {
+  if (token) localStorage.setItem(seatTokenKey(sessionId), token);
+}
+
 class GameAPI {
   private api: AxiosInstance;
 
@@ -69,7 +73,11 @@ class GameAPI {
     return response.data.ticket;
   }
 
-  async joinSession(sessionId: string, playerId: string, username?: string): Promise<{ player_color: string; player_token?: string }> {
+  async joinSession(sessionId: string, playerId: string, username?: string, issuedToken?: string): Promise<{ player_color: string; player_token?: string }> {
+    // Matchmaking reserves seats server-side and returns the private seat
+    // credential with its result. Persist it before /join so the reservation
+    // can be claimed by this browser.
+    setSeatToken(sessionId, issuedToken);
     const existingToken = getSeatToken(sessionId);
     const response = await this.api.post(`/session/${sessionId}/join`, {
       player_id: playerId,
@@ -142,14 +150,14 @@ class GameAPI {
     return response.data;
   }
 
-  async joinQueue(queueType: string, playerId: string, username?: string, token?: string): Promise<{ matched: boolean; session_id?: string; player_color?: string }> {
+  async joinQueue(queueType: string, playerId: string, username?: string, token?: string): Promise<{ matched: boolean; session_id?: string; player_color?: string; player_token?: string }> {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (token) headers['Authorization'] = `Bearer ${token}`;
     const res = await this.api.post(`/queue/${queueType}`, { player_id: playerId, username }, { headers });
     return res.data;
   }
 
-  async queueStatus(queueType: string, playerId: string, token?: string): Promise<{ in_queue: boolean; matched: boolean; session_id?: string; player_color?: string }> {
+  async queueStatus(queueType: string, playerId: string, token?: string): Promise<{ in_queue: boolean; matched: boolean; session_id?: string; player_color?: string; player_token?: string }> {
     const headers = token ? { Authorization: `Bearer ${token}` } : undefined;
     const res = await this.api.get(`/queue/${queueType}/status`, { params: { player_id: playerId }, headers });
     return res.data;

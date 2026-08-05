@@ -151,22 +151,40 @@ def _try_match(queue_type: str, pid: str, username: str):
         my_color, their_color = "black", "white"
 
     session = session_manager.create_session()
-    session.game_type      = queue_type
-    session.white_player_id = white_pid
-    session.black_player_id = black_pid
+    session.game_type = queue_type
+
+    # Reserve both seats through the normal admission path.  Assigning the
+    # player ids directly leaves the seats without credential hashes, so the
+    # subsequent /join request rejects both matched players as impostors.
+    white_added, white_color, white_token = session.add_player(white_pid)
+    black_added, black_color, black_token = session.add_player(black_pid)
+    if not (white_added and black_added and white_color == "white" and black_color == "black"):
+        raise RuntimeError("Could not reserve matchmaking session seats")
+
     session.white_username  = white_user
     session.black_username  = black_user
     session.touch()
     session_manager.save(session.session_id)
 
     # Store result for the opponent (they may be polling /status)
+    their_token = white_token if their_color == "white" else black_token
+    my_token = white_token if my_color == "white" else black_token
     redis_sync.setex(
         _match_key(queue_type, other_pid),
         _MATCH_KEY_TTL,
-        json.dumps({"session_id": session.session_id, "player_color": their_color}),
+        json.dumps({
+            "session_id": session.session_id,
+            "player_color": their_color,
+            "player_token": their_token,
+        }),
     )
 
-    return {"matched": True, "session_id": session.session_id, "player_color": my_color}
+    return {
+        "matched": True,
+        "session_id": session.session_id,
+        "player_color": my_color,
+        "player_token": my_token,
+    }
 
 
 # ---------------------------------------------------------------------------
