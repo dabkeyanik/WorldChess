@@ -1631,4 +1631,8 @@
 /* Laptop arena: preserve a deliberate gap above the Ranked route while the
    wide-monitor composition keeps its original placement. */
 @media (min-width:761px) and (max-width:1400px){.home-time-control{top:20.5%;width:205px}.home-time-control>span{margin-bottom:5px}.home-time-control>button{padding:8px 11px}.home-time-control>button strong{font-size:15px}}
+/* Retina laptops can expose a CSS viewport wider than 1400px. Their taller
+   aspect ratio is the reliable signal: lift the clock clear of Ranked while
+   ultra-wide/stretched monitors retain the 24% composition. */
+@media (min-width:901px) and (max-aspect-ratio:16/9){.home-time-control{top:17%;width:205px}.home-time-control>span{margin-bottom:5px}.home-time-control>button{padding:8px 11px}.home-time-control>button strong{font-size:15px}}
 @media(max-width:760px){.home-time-control{position:relative;left:auto;top:auto;margin:8px 0 14px}.queue-profile{grid-template-columns:repeat(2,1fr)}}
