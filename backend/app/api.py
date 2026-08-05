@@ -1072,9 +1072,7 @@ def _glicko2_update(r: float, rd: float, sigma: float,
 
 
 def _apply_glicko2(session) -> None:
-    """Calculate and persist Glicko-2 rating changes for a finished ranked game."""
-    if getattr(session, 'game_type', 'casual_choice') != 'ranked':
-        return
+    """Archive every human game; update ratings only for ranked games."""
     if getattr(session, 'elo_applied', False):
         return
     if not session.engine or not session.engine.game_over:
@@ -1103,6 +1101,27 @@ def _apply_glicko2(session) -> None:
         w_r_before = w.glicko_rating
         b_r_before = b.glicko_rating
 
+        game_type = getattr(session, 'game_type', 'casual_choice')
+        snapshot = {
+            "session": session.to_dict(),
+            "engine_state": session.engine.to_persistence_dict(),
+        }
+        if game_type != 'ranked':
+            _udb.record_game(
+                white_id=white_uid, black_id=black_uid,
+                white_username=getattr(session, 'white_username', None),
+                black_username=getattr(session, 'black_username', None),
+                result=winner or 'draw', game_type=game_type,
+                white_before=w_r_before, black_before=b_r_before,
+                white_after=w_r_before, black_after=b_r_before,
+                played_at=time.time(), session_id=session.session_id,
+                game_snapshot=snapshot,
+            )
+            session.white_elo_change = 0
+            session.black_elo_change = 0
+            session.elo_applied = True
+            return
+
         w_r_new, w_rd_new, w_vol_new = _glicko2_update(
             w.glicko_rating, w.glicko_rd, w.volatility,
             b.glicko_rating, b.glicko_rd, w_score,
@@ -1123,10 +1142,7 @@ def _apply_glicko2(session) -> None:
             white_before=w_r_before, black_before=b_r_before,
             white_after=w_r_new,    black_after=b_r_new,
             played_at=time.time(),  session_id=session.session_id,
-            game_snapshot={
-                "session": session.to_dict(),
-                "engine_state": session.engine.to_persistence_dict(),
-            },
+            game_snapshot=snapshot,
         )
 
         session.white_elo_change = round(w_r_new - w_r_before)
