@@ -52,6 +52,12 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   const botThinkingRef = useRef(false);
   const [showEndModal, setShowEndModal] = useState(true);
   const [showRules, setShowRules] = useState(false);
+  const [draggingSquare, setDraggingSquare] = useState<string | null>(null);
+  const [dragGhost, setDragGhost] = useState<{ src: string; size: number; x: number; y: number } | null>(null);
+  const dragGhostRef = useRef<HTMLImageElement>(null);
+  const dragStartRef = useRef<{ x: number; y: number; from: string } | null>(null);
+  const dragMovesRef = useRef<Promise<string[]>>(Promise.resolve([]));
+  const suppressClickRef = useRef(false);
 
   // Sync game state when parent session updates (App.tsx owns the poll)
   useEffect(() => {
@@ -174,7 +180,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     const country = piece.color === 'white' ? gameState.white_country : gameState.black_country;
     if (country === 'USA'          && piece.type === 'rook')   return 'px-tank';
     if (country === 'FRANCE'       && piece.type === 'king')   return 'px-napoleon';
-    if (country === 'RUSSIA'       && piece.type === 'king')   return 'px-russia-king';
+    if (country === 'RUSSIA'       && piece.type === 'queen')  return 'px-russia-king';
     if (country === 'VATICAN_CITY' && piece.type === 'king')   return 'px-pope';
     if (country === 'UK'           && piece.type === 'king')   return 'px-uk-king';
     if (country === 'GERMANY'      && piece.type === 'knight') return 'px-explosion';
@@ -191,13 +197,23 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     return '';
   };
 
-  const getPieceOverlay = (piece: GamePiece): string | null => {
+  const getPiecePower = (piece: GamePiece, visibleCartelBoss: boolean): string | null => {
     if (!gameState) return null;
     const country = piece.color === 'white' ? gameState.white_country : gameState.black_country;
-    const bossPos = piece.color === 'white' ? gameState.white_cartel_boss : gameState.black_cartel_boss;
-
-    if (country === 'COLOMBIA' && piece.position === bossPos && piece.color === playerColor) return '👑';
-
+    if (visibleCartelBoss) return 'cartel';
+    if ((country === 'GERMANY' && piece.type === 'knight') ||
+        (country === 'SAUDI_ARABIA' && piece.type === 'bishop') ||
+        (country === 'JAPAN' && piece.type === 'bishop') ||
+        (country === 'JEFF' && piece.type === 'queen')) return 'blast';
+    if ((country === 'USA' && piece.type === 'rook') ||
+        (country === 'INDIA' && piece.type === 'knight') ||
+        (country === 'MEXICO' && piece.type === 'pawn' && piece.position.endsWith(piece.color === 'white' ? '4' : '5'))) return 'fortified';
+    if (country === 'AUSTRALIA' && piece.type === 'bishop') return 'poison';
+    if (country === 'RUSSIA' && piece.type === 'queen') return 'respawn';
+    if ((country === 'FRANCE' && piece.type === 'king') ||
+        (country === 'UK' && piece.type === 'king') ||
+        (country === 'VATICAN_CITY' && piece.type === 'king') ||
+        (country === 'NDONGO' && piece.type === 'queen')) return 'royal';
     return null;
   };
 
@@ -207,7 +223,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     const special: Record<string, string | undefined> = {
       USA: piece.type === 'rook' ? 'tank-rook' : undefined,
       FRANCE: piece.type === 'king' ? 'napoleon-king' : undefined,
-      RUSSIA: piece.type === 'king' ? 'russia-king' : undefined,
+      RUSSIA: piece.type === 'queen' ? 'russia-king' : undefined,
       VATICAN_CITY: piece.type === 'king' ? 'pope-king' : undefined,
       UK: piece.type === 'king' ? 'uk-king' : undefined,
       GERMANY: piece.type === 'knight' ? 'explosive-knight' : undefined,
@@ -236,6 +252,50 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     }
   };
 
+  const commitMove = async (from: string, to: string) => {
+    if (!gameState) return;
+    const movingPiece = gameState.pieces.find((p) => p.position === from);
+    const targetPiece = gameState.pieces.find((p) => p.position === to);
+    const australiaWhite = gameState.white_country === 'AUSTRALIA';
+    const australiaBlack = gameState.black_country === 'AUSTRALIA';
+    const isPromotion = movingPiece?.type === 'pawn' &&
+      ((movingPiece.color === 'white' && to.endsWith(australiaWhite ? '1' : '8')) ||
+       (movingPiece.color === 'black' && to.endsWith(australiaBlack ? '8' : '1')));
+
+    if (isPromotion) {
+      const isBossReachingTarget = isColombiaPlayer && myCartelBoss === from && to === myCartelBossTarget;
+      if (!isBossReachingTarget) {
+        setPromotionPending({ from, to });
+        setSelectedSquare(null);
+        setLegalMoves([]);
+        return;
+      }
+    }
+
+    try {
+      const newGameState = await gameAPI.makeMove(
+        session.session_id,
+        from,
+        to,
+        isPromotion ? 'queen' : undefined,
+        playerId
+      );
+      setGameState(newGameState);
+      setSelectedSquare(null);
+      setLegalMoves([]);
+      setError('');
+      if (newGameState.game_over) setGameEnded(true);
+    } catch (err) {
+      const opponentCountry = playerColor === 'white' ? gameState.black_country : gameState.white_country;
+      if (targetPiece && targetPiece.color !== playerColor && opponentCountry === 'INDIA') {
+        setError("India's 2-attacker rule: you need a second piece also attacking that square to capture it.");
+      } else {
+        setError(isPromotion ? 'Failed to promote cartel boss' : 'Failed to make move');
+      }
+      console.error(err);
+    }
+  };
+
   const handleSquareClick = async (square: string) => {
     if (!gameState || needsCartelBossSelection) return;
     if (isSpectator) return;
@@ -256,62 +316,8 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
 
       // If a square is selected and target is a legal move, make the move
       if (selectedSquare && legalMoves.includes(square)) {
-        // Detect pawn promotion before committing the move
-        const movingPiece = gameState?.pieces.find((p) => p.position === selectedSquare);
-        const australiaWhite = gameState?.white_country === 'AUSTRALIA';
-        const australiaBlack = gameState?.black_country === 'AUSTRALIA';
-        const isPromotion =
-          movingPiece?.type === 'pawn' &&
-          ((movingPiece.color === 'white' && square.endsWith(australiaWhite ? '1' : '8')) ||
-            (movingPiece.color === 'black' && square.endsWith(australiaBlack ? '8' : '1')));
-
-        if (isPromotion) {
-          // Boss reaching its specific target square auto-converts to queen (no dialog needed)
-          const isBossReachingTarget = isColombiaPlayer &&
-            myCartelBoss === selectedSquare &&
-            square === myCartelBossTarget;
-          if (isBossReachingTarget) {
-            try {
-              const newGameState = await gameAPI.makeMove(session.session_id, selectedSquare, square, 'queen', playerId);
-              setGameState(newGameState);
-              setSelectedSquare(null);
-              setLegalMoves([]);
-              setError('');
-              if (newGameState.game_over) setGameEnded(true);
-            } catch (err) {
-              setError('Failed to promote cartel boss');
-              console.error(err);
-            }
-            return;
-          }
-          // All other promotions (including Colombia pawns, dead boss, boss reaching non-target rank)
-          setPromotionPending({ from: selectedSquare, to: square });
-          setSelectedSquare(null);
-          setLegalMoves([]);
-          return;
-        }
-
-        try {
-          const newGameState = await gameAPI.makeMove(session.session_id, selectedSquare, square, undefined, playerId);
-          setGameState(newGameState);
-          setSelectedSquare(null);
-          setLegalMoves([]);
-          setError('');
-
-          if (newGameState.game_over) {
-            setGameEnded(true);
-          }
-          return;
-        } catch (err) {
-          const opponentCountry = playerColor === 'white' ? gameState?.black_country : gameState?.white_country;
-          if (piece && piece.color !== playerColor && opponentCountry === 'INDIA') {
-            setError("India's 2-attacker rule: you need a second piece also attacking that square to capture it.");
-          } else {
-            setError('Failed to make move');
-          }
-          console.error(err);
-          return;
-        }
+        await commitMove(selectedSquare, square);
+        return;
       }
 
       // Try to select a piece
@@ -350,6 +356,71 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       setError('Error processing click');
       console.error(err);
     }
+  };
+
+  const handlePiecePointerDown = (event: React.PointerEvent<HTMLSpanElement>, piece: GamePiece) => {
+    if (!gameState || needsCartelBossSelection || isSpectator || viewingIndex !== null) return;
+    if (!playerColor || piece.color !== playerColor || piece.color !== gameState.current_player) return;
+    if (event.button !== 0) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const square = event.currentTarget.closest('.square') as HTMLElement | null;
+    const size = square?.getBoundingClientRect().width ?? 64;
+    dragStartRef.current = { x: event.clientX, y: event.clientY, from: piece.position };
+    suppressClickRef.current = true;
+    setDraggingSquare(piece.position);
+    setSelectedSquare(piece.position);
+    setLegalMoves([]);
+    setDragGhost({ src: getPieceImage(piece), size, x: event.clientX, y: event.clientY });
+    dragMovesRef.current = gameAPI.getLegalMoves(session.session_id, piece.position)
+      .then((moves) => {
+        setLegalMoves(moves);
+        setError('');
+        return moves;
+      })
+      .catch((err) => {
+        setError('Couldn’t reach the game server. Try the piece again.');
+        console.error(err);
+        return [];
+      });
+  };
+
+  const handlePiecePointerMove = (event: React.PointerEvent<HTMLSpanElement>) => {
+    if (!dragStartRef.current || !dragGhostRef.current) return;
+    event.preventDefault();
+    const size = dragGhost?.size ?? 64;
+    dragGhostRef.current.style.transform = `translate3d(${event.clientX - size / 2}px, ${event.clientY - size / 2}px, 0)`;
+  };
+
+  const handlePiecePointerUp = async (event: React.PointerEvent<HTMLSpanElement>) => {
+    const dragStart = dragStartRef.current;
+    if (!dragStart) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+
+    const distance = Math.hypot(event.clientX - dragStart.x, event.clientY - dragStart.y);
+    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('.square');
+    const targetSquare = target?.dataset.square;
+    const moves = await dragMovesRef.current;
+
+    dragStartRef.current = null;
+    setDraggingSquare(null);
+    setDragGhost(null);
+    window.setTimeout(() => { suppressClickRef.current = false; }, 0);
+    if (distance > 5 && targetSquare && moves.includes(targetSquare)) {
+      await commitMove(dragStart.from, targetSquare);
+    }
+  };
+
+  const handlePiecePointerCancel = (event: React.PointerEvent<HTMLSpanElement>) => {
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    dragStartRef.current = null;
+    setDraggingSquare(null);
+    setDragGhost(null);
+    window.setTimeout(() => { suppressClickRef.current = false; }, 0);
   };
 
   const handlePromotion = async (piece: string) => {
@@ -469,13 +540,14 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       const piece = getDisplayedPieceAt(file, rank);
       const isSelected = viewingIndex === null && selectedSquare === notation;
       const isLegal = viewingIndex === null && legalMoves.includes(notation);
-      const isLight = (file + rank) % 2 === 0;
+      // a1 is dark in a regulation chessboard; therefore a8 is light.
+      const isLight = (file + rank) % 2 === 1;
       // Target square — only visible to the owning Colombia player
       const isTarget = isColombiaPlayer && notation === myCartelBossTarget;
       const isPoisoned = piece !== undefined && (gameState.poisoned_squares ?? []).includes(notation);
       // Only show the cartel boss highlight to the owning player
-      const isCartelBoss = piece !== undefined && notation === myCartelBoss;
-      const overlay = piece ? getPieceOverlay(piece) : null;
+      const isCartelBoss = piece !== undefined && playerColor !== null && piece.color === playerColor && notation === myCartelBoss;
+      const power = piece ? getPiecePower(piece, isCartelBoss) : null;
 
       // Show rank number on the leftmost visible column, file letter on the bottom visible row
       const showRank = isFlipped ? file === 7 : file === 0;
@@ -485,10 +557,17 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
         <button
           type="button"
           key={notation}
+          data-square={notation}
           className={`square ${isLight ? 'light' : 'dark'} ${isSelected ? 'selected' : ''} ${
             isLegal ? 'legal-move' : ''
           } ${isPoisoned ? 'poisoned-piece' : ''} ${isCartelBoss ? 'cartel-boss' : ''} ${isTarget ? 'target-square' : ''}`}
-          onClick={() => handleSquareClick(notation)}
+          onClick={() => {
+            if (suppressClickRef.current) {
+              suppressClickRef.current = false;
+              return;
+            }
+            handleSquareClick(notation);
+          }}
           aria-label={`${notation}${piece ? `, ${piece.color} ${piece.type}` : ', empty'}${isLegal ? ', legal destination' : ''}`}
           aria-pressed={isSelected}
         >
@@ -496,9 +575,13 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
           {showFile && <span className="coord-file">{'abcdefgh'[file]}</span>}
           {piece && (
             <span
-              className={`piece piece-generated piece-${piece.color} ${getPieceSpecialClass(piece)}`}
+              className={`piece piece-generated piece-${piece.color} ${getPieceSpecialClass(piece)}${draggingSquare === notation ? ' piece-is-dragging' : ''}`}
               data-piece={`${piece.color}-${piece.type}`}
               data-country={getPieceCountry(piece)}
+              onPointerDown={(event) => handlePiecePointerDown(event, piece)}
+              onPointerMove={handlePiecePointerMove}
+              onPointerUp={handlePiecePointerUp}
+              onPointerCancel={handlePiecePointerCancel}
             >
               <img
                 className="piece-img piece-img--generated"
@@ -508,7 +591,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
               />
             </span>
           )}
-          {overlay && <span className="piece-badge">{overlay}</span>}
+          {power && <img className="piece-power-badge" src={`/assets/power-badges/${power}.png`} alt={`${power} ability`} />}
           {isLegal && <div className="legal-indicator" />}
         </button>
       );
@@ -533,6 +616,19 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
 
   return (
     <div className="game-container">
+      {dragGhost && (
+        <img
+          ref={dragGhostRef}
+          className="piece-drag-ghost"
+          src={dragGhost.src}
+          alt=""
+          style={{
+            width: dragGhost.size,
+            height: dragGhost.size,
+            transform: `translate3d(${dragGhost.x - dragGhost.size / 2}px, ${dragGhost.y - dragGhost.size / 2}px, 0)`,
+          }}
+        />
+      )}
       {resignConfirming && (
         <div className="game-end-modal">
           <div className="game-end-content resign-confirm-modal">
