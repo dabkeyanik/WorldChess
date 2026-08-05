@@ -3,6 +3,8 @@ import { GameSession } from '../types/game';
 import { COUNTRY_DESCRIPTIONS } from '../utils/countryDescriptions';
 import { gameAPI } from '../utils/api';
 import './BanPhase.css';
+import CountryFlag from './CountryFlag';
+import UiIcon from './UiIcon';
 
 interface BanPhaseProps {
   session: GameSession;
@@ -41,7 +43,10 @@ const BanPhase: React.FC<BanPhaseProps> = ({ session, playerColor, playerId }) =
 
   return (
     <div className="ban-phase">
-      <h2 className="ban-title">Ban Phase</h2>
+      <header className="ban-hero">
+        <span className="ban-kicker">Arena protocol · Stage one</span>
+        <h2 className="ban-title">Shape the battlefield</h2>
+      </header>
       <p className="ban-subtitle">
         Pick one country to remove from the pool. You and your opponent will each be randomly assigned a country from what remains.
       </p>
@@ -51,9 +56,7 @@ const BanPhase: React.FC<BanPhaseProps> = ({ session, playerColor, playerId }) =
           <span className="ban-player-label">You ({playerColor})</span>
           {myBan ? (
             <span className="ban-pill ban-pill--mine">
-              {COUNTRY_DESCRIPTIONS[myBan]
-                ? `${COUNTRY_DESCRIPTIONS[myBan].emoji} ${COUNTRY_DESCRIPTIONS[myBan].name}`
-                : myBan} banned
+              <CountryFlag country={myBan} size="sm" /> {COUNTRY_DESCRIPTIONS[myBan]?.name ?? myBan} removed
             </span>
           ) : (
             <span className="ban-pill ban-pill--pending">Choosing...</span>
@@ -63,9 +66,7 @@ const BanPhase: React.FC<BanPhaseProps> = ({ session, playerColor, playerId }) =
           <span className="ban-player-label">{oppName ?? 'Opponent'}</span>
           {oppBan ? (
             <span className="ban-pill ban-pill--opp">
-              {COUNTRY_DESCRIPTIONS[oppBan]
-                ? `${COUNTRY_DESCRIPTIONS[oppBan].emoji} ${COUNTRY_DESCRIPTIONS[oppBan].name}`
-                : oppBan} banned
+              <CountryFlag country={oppBan} size="sm" /> {COUNTRY_DESCRIPTIONS[oppBan]?.name ?? oppBan} removed
             </span>
           ) : (
             <span className="ban-pill ban-pill--pending">Choosing...</span>
@@ -84,8 +85,9 @@ const BanPhase: React.FC<BanPhaseProps> = ({ session, playerColor, playerId }) =
                   className={`ban-option${selected === c ? ' ban-option--selected' : ''}`}
                   onClick={() => setSelected(c)}
                 >
-                  <span className="ban-option-emoji">{desc?.emoji}</span>
-                  <span className="ban-option-name">{desc?.name ?? c}</span>
+                  <CountryFlag country={c} size="lg" />
+                  <span className="ban-option-copy"><span className="ban-option-name">{desc?.name ?? c}</span><small>{desc?.rules.length ?? 0} active rules</small></span>
+                  <span className="ban-option-mark"><UiIcon name={selected === c ? 'check' : 'close'} size={13} /></span>
                 </button>
               );
             })}
@@ -102,7 +104,7 @@ const BanPhase: React.FC<BanPhaseProps> = ({ session, playerColor, playerId }) =
       )}
 
       {(myBan || submitted) && !oppBan && (
-        <p className="ban-waiting">⏳ Waiting for opponent to ban...</p>
+        <div className="ban-waiting"><span className="ban-waiting-orbit" /><div><strong>Selection encrypted</strong><span>Waiting for your opponent's decision</span></div></div>
       )}
     </div>
   );
