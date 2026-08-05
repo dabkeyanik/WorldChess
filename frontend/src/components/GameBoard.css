@@ -1207,20 +1207,19 @@
   image-rendering:auto;
 }
 .piece-generated{touch-action:none;cursor:grab}.piece-generated:active{cursor:grabbing}
-.piece-generated.piece-is-dragging{opacity:.16}
+.piece-generated.piece-is-dragging{opacity:0!important}
 .piece-drag-ghost{
   position:fixed;
   z-index:5000;
-  left:0;
-  top:0;
+  transform:translate(-50%,-50%) scale(1.04);
   object-fit:contain;
   pointer-events:none;
   user-select:none;
-  will-change:transform;
+  will-change:left,top;
   filter:drop-shadow(0 12px 10px rgba(0,0,0,.5));
   animation:piece-drag-lift .12s ease-out both;
 }
-@keyframes piece-drag-lift{from{opacity:.55;scale:.92}to{opacity:1;scale:1.08}}
+@keyframes piece-drag-lift{from{opacity:.55}to{opacity:1}}
 .piece-generated::after{
   content:'';
   position:absolute;
@@ -1264,22 +1263,29 @@
 .square.light .coord-rank,.square.light .coord-file{color:#728494!important}.square.dark .coord-rank,.square.dark .coord-file{color:#e9ddc7!important}
 .promotion-piece-img{display:block;width:54px;height:54px;margin:-8px auto 2px;object-fit:contain}.cartel-boss-piece-img{width:58px;height:58px;object-fit:contain;filter:drop-shadow(0 3px 3px rgba(0,0,0,.45))}
 
-/* Generated board surface and corrected per-square safe areas. */
+/* One square layer is the board. A checkerboard bitmap underneath caused
+   fractional-pixel seams and made highlighted destinations look misaligned. */
 .board{
-  background:#101f31 url('/assets/board/world-arena-board.png') center/100% 100% no-repeat!important;
+  box-sizing:content-box;
+  background:#101f31!important;
 }
-.square.light:not(.selected):not(.legal-move):not(.cartel-boss):not(.target-square),
-.square.dark:not(.selected):not(.legal-move):not(.cartel-boss):not(.target-square){background:transparent!important}
+.square.light:not(.selected):not(.legal-move):not(.cartel-boss):not(.target-square){background:linear-gradient(145deg,#eadcc2,#d8c4a2)!important}
+.square.dark:not(.selected):not(.legal-move):not(.cartel-boss):not(.target-square){background:linear-gradient(145deg,#7890a0,#61798b)!important}
+.square.light.legal-move{background:linear-gradient(rgba(91,166,110,.42),rgba(91,166,110,.42)),linear-gradient(145deg,#eadcc2,#d8c4a2)!important}
+.square.dark.legal-move{background:linear-gradient(rgba(77,157,101,.48),rgba(77,157,101,.48)),linear-gradient(145deg,#7890a0,#61798b)!important}
+.square.light.selected{background:linear-gradient(rgba(191,198,62,.58),rgba(191,198,62,.58)),linear-gradient(145deg,#eadcc2,#d8c4a2)!important}
+.square.dark.selected{background:linear-gradient(rgba(177,189,56,.6),rgba(177,189,56,.6)),linear-gradient(145deg,#7890a0,#61798b)!important}
 .piece-generated .piece-img--generated{
-  width:86%!important;
-  height:86%!important;
-  transform:translateY(-2%);
+  width:82%!important;
+  height:82%!important;
+  object-position:50% 50%;
+  transform:none!important;
 }
 .piece-generated::after{
-  left:8px!important;
-  bottom:7px!important;
-  width:9px!important;
-  height:9px!important;
+  left:5px!important;
+  bottom:5px!important;
+  width:clamp(13px,19%,17px)!important;
+  height:clamp(13px,19%,17px)!important;
   border:1px solid rgba(245,235,207,.72);
   border-radius:50%!important;
   background:linear-gradient(90deg,var(--army-primary,#d5bc78) 0 48%,var(--army-secondary,#17304f) 52% 100%)!important;
@@ -1292,8 +1298,8 @@
   z-index:6;
   top:3px;
   right:3px;
-  width:19px;
-  height:19px;
+  width:clamp(22px,28%,27px);
+  height:clamp(22px,28%,27px);
   object-fit:contain;
   filter:drop-shadow(0 2px 3px rgba(0,0,0,.72));
   pointer-events:none;
@@ -1304,6 +1310,9 @@
 .square.target-square{background:radial-gradient(circle,rgba(121,220,162,.24),rgba(9,46,49,.14))!important;box-shadow:inset 0 0 0 3px rgba(121,220,162,.62)}
 .square.target-square::after{content:''!important;width:32px;height:32px;background:url('/assets/power-badges/cartel.png') center/contain no-repeat;opacity:.48;filter:saturate(.75)}
 .square.poisoned-piece::after{content:''!important;top:3px;right:3px;width:19px;height:19px;background:url('/assets/power-badges/poison.png') center/contain no-repeat;filter:drop-shadow(0 2px 3px rgba(0,0,0,.7))}
+
+.legal-indicator{width:clamp(11px,17%,16px);height:clamp(11px,17%,16px);inset:50% auto auto 50%;transform:translate(-50%,-50%);z-index:7}
+.board.flipped .legal-indicator{transform:translate(-50%,-50%) rotate(180deg)}
 
 @media(min-width:1321px){
   .game-container{grid-template-columns:minmax(290px,320px) auto minmax(260px,320px);gap:clamp(30px,3vw,52px);padding-left:clamp(28px,3vw,48px);padding-right:clamp(28px,3vw,48px)}

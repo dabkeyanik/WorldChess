@@ -55,7 +55,9 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   const [draggingSquare, setDraggingSquare] = useState<string | null>(null);
   const [dragGhost, setDragGhost] = useState<{ src: string; size: number; x: number; y: number } | null>(null);
   const dragGhostRef = useRef<HTMLImageElement>(null);
-  const dragStartRef = useRef<{ x: number; y: number; from: string } | null>(null);
+  const dragStartRef = useRef<{
+    x: number; y: number; from: string; src: string; size: number; activated: boolean;
+  } | null>(null);
   const dragMovesRef = useRef<Promise<string[]>>(Promise.resolve([]));
   const suppressClickRef = useRef(false);
 
@@ -363,18 +365,27 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     if (!playerColor || piece.color !== playerColor || piece.color !== gameState.current_player) return;
     if (event.button !== 0) return;
 
-    event.preventDefault();
-    event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
     const square = event.currentTarget.closest('.square') as HTMLElement | null;
     const size = square?.getBoundingClientRect().width ?? 64;
-    dragStartRef.current = { x: event.clientX, y: event.clientY, from: piece.position };
+    dragStartRef.current = {
+      x: event.clientX,
+      y: event.clientY,
+      from: piece.position,
+      src: getPieceImage(piece),
+      size,
+      activated: false,
+    };
+  };
+
+  const activatePieceDrag = (dragStart: NonNullable<typeof dragStartRef.current>, x: number, y: number) => {
+    dragStart.activated = true;
     suppressClickRef.current = true;
-    setDraggingSquare(piece.position);
-    setSelectedSquare(piece.position);
+    setDraggingSquare(dragStart.from);
+    setSelectedSquare(dragStart.from);
     setLegalMoves([]);
-    setDragGhost({ src: getPieceImage(piece), size, x: event.clientX, y: event.clientY });
-    dragMovesRef.current = gameAPI.getLegalMoves(session.session_id, piece.position)
+    setDragGhost({ src: dragStart.src, size: dragStart.size, x, y });
+    dragMovesRef.current = gameAPI.getLegalMoves(session.session_id, dragStart.from)
       .then((moves) => {
         setLegalMoves(moves);
         setError('');
@@ -388,20 +399,32 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   };
 
   const handlePiecePointerMove = (event: React.PointerEvent<HTMLSpanElement>) => {
-    if (!dragStartRef.current || !dragGhostRef.current) return;
+    const dragStart = dragStartRef.current;
+    if (!dragStart) return;
+    const distance = Math.hypot(event.clientX - dragStart.x, event.clientY - dragStart.y);
+    if (!dragStart.activated) {
+      if (distance < 8) return;
+      activatePieceDrag(dragStart, event.clientX, event.clientY);
+    }
     event.preventDefault();
-    const size = dragGhost?.size ?? 64;
-    dragGhostRef.current.style.transform = `translate3d(${event.clientX - size / 2}px, ${event.clientY - size / 2}px, 0)`;
+    if (dragGhostRef.current) {
+      dragGhostRef.current.style.left = `${event.clientX}px`;
+      dragGhostRef.current.style.top = `${event.clientY}px`;
+    }
   };
 
   const handlePiecePointerUp = async (event: React.PointerEvent<HTMLSpanElement>) => {
     const dragStart = dragStartRef.current;
     if (!dragStart) return;
-    event.preventDefault();
-    event.stopPropagation();
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
 
-    const distance = Math.hypot(event.clientX - dragStart.x, event.clientY - dragStart.y);
+    if (!dragStart.activated) {
+      dragStartRef.current = null;
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+
     const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('.square');
     const targetSquare = target?.dataset.square;
     const moves = await dragMovesRef.current;
@@ -410,7 +433,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     setDraggingSquare(null);
     setDragGhost(null);
     window.setTimeout(() => { suppressClickRef.current = false; }, 0);
-    if (distance > 5 && targetSquare && moves.includes(targetSquare)) {
+    if (targetSquare && moves.includes(targetSquare)) {
       await commitMove(dragStart.from, targetSquare);
     }
   };
@@ -625,7 +648,8 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
           style={{
             width: dragGhost.size,
             height: dragGhost.size,
-            transform: `translate3d(${dragGhost.x - dragGhost.size / 2}px, ${dragGhost.y - dragGhost.size / 2}px, 0)`,
+            left: dragGhost.x,
+            top: dragGhost.y,
           }}
         />
       )}
