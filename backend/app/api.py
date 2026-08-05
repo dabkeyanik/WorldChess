@@ -1076,6 +1076,7 @@ def _apply_glicko2(session) -> None:
             white_before=w_r_before, black_before=b_r_before,
             white_after=w_r_new,    black_after=b_r_new,
             played_at=time.time(),  session_id=session.session_id,
+            game_snapshot=session.to_dict(),
         )
 
         session.white_elo_change = round(w_r_new - w_r_before)

@@ -81,3 +81,11 @@ async def public_profile(username: str):
         'losses': len(games) - wins - draws,
         'games': games,
     }
+
+
+@router.get('/games/{game_id}')
+async def archived_game(game_id: int):
+    snapshot = user_db.get_archived_game(game_id)
+    if not snapshot:
+        raise HTTPException(404, 'This game predates permanent analysis storage')
+    return snapshot

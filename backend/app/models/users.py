@@ -5,6 +5,7 @@ No password hashes are stored here — Supabase Auth owns authentication.
 """
 
 import time
+import json
 import secrets
 import string
 from contextlib import contextmanager
@@ -132,6 +133,7 @@ class UserDatabase:
             ''')
             cur.execute('CREATE INDEX IF NOT EXISTS wc_games_white_idx ON wc_games(white_id)')
             cur.execute('CREATE INDEX IF NOT EXISTS wc_games_black_idx ON wc_games(black_id)')
+            cur.execute('ALTER TABLE wc_games ADD COLUMN IF NOT EXISTS game_snapshot JSONB')
 
     def _user_from_row(self, row) -> 'User':
         return User(
@@ -382,7 +384,8 @@ class UserDatabase:
                     result: str, game_type: str,
                     white_before: float, black_before: float,
                     white_after: float, black_after: float,
-                    played_at: float, session_id: Optional[str] = None):
+                    played_at: float, session_id: Optional[str] = None,
+                    game_snapshot: Optional[dict] = None):
         with self._db() as cur:
             cur.execute('''
                 INSERT INTO wc_games
@@ -390,16 +393,22 @@ class UserDatabase:
                    white_rating_before, black_rating_before,
                    white_rating_after, black_rating_after,
                    white_rating_change, black_rating_change,
-                   played_at, session_id)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                   played_at, session_id, game_snapshot)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb)
             ''', (
                 white_id, black_id, white_username, black_username,
                 result, game_type,
                 white_before, black_before,
                 white_after, black_after,
                 white_after - white_before, black_after - black_before,
-                played_at, session_id,
+                played_at, session_id, json.dumps(game_snapshot) if game_snapshot else None,
             ))
+
+    def get_archived_game(self, game_id: int) -> Optional[dict]:
+        with self._db() as cur:
+            cur.execute('SELECT game_snapshot FROM wc_games WHERE id=%s', (game_id,))
+            row = cur.fetchone()
+        return row['game_snapshot'] if row and row['game_snapshot'] else None
 
     def get_leaderboard(self, limit: int = 50) -> list:
         with self._db() as cur:
