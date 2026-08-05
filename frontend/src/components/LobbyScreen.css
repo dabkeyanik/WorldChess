@@ -1331,13 +1331,15 @@
     background:#081831!important;
     color:#79dca2!important;
     font:18px/1 Georgia,serif!important;
+    grid-column:1!important;
+    grid-row:1!important;
   }
   .queue-btn .qb-icon svg,
   .arena-mode-trigger .qb-icon svg,
   .home-action-group:nth-of-type(3) .qb-icon svg{width:17px!important;height:17px!important}
   .queue-btn .qb-content,
   .arena-mode-trigger .qb-content,
-  .home-action-group:nth-of-type(3) .qb-content{display:flex!important;min-width:0;flex-direction:column;gap:5px!important}
+  .home-action-group:nth-of-type(3) .qb-content{display:flex!important;min-width:0;flex-direction:column;gap:5px!important;grid-column:2!important;grid-row:1!important}
   .queue-btn .qb-name,
   .arena-mode-trigger .qb-name,
   .home-action-group:nth-of-type(3) .qb-name{
@@ -1360,9 +1362,11 @@
   .queue-btn .qb-arrow,
   .arena-mode-trigger .qb-arrow,
   .home-action-group:nth-of-type(3) .qb-arrow,
-  .queue-btn .qb-lock{justify-self:end;color:#79dca2!important;font:20px/1 Georgia,serif!important}
+  .queue-btn .qb-lock{grid-column:3!important;grid-row:1!important;justify-self:end;color:#79dca2!important;font:20px/1 Georgia,serif!important}
   .queue-btn:disabled{cursor:not-allowed;opacity:.62}
   .home-primary,.home-action-group:nth-of-type(3){width:245px!important;padding-left:0!important}
+  .queue-btn--casual-random{right:8%!important}
+  .queue-btn--casual-choice{right:7%!important}
 }
 
 /* Portal drawers: stable viewport geometry, above every arena layer. */
