@@ -966,14 +966,15 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
             <div className="in-game-actions">
               {session.draw_offered_by && session.draw_offered_by !== playerColor ? (
                 <div className="draw-offer-incoming">
-                  <p className="draw-offer-text">Opponent offers a draw</p>
+                  <div className="draw-offer-heading"><span className="draw-offer-seal"><UiIcon name="handshake" size={19} /></span><div><small>Diplomatic channel</small><p className="draw-offer-text">Opponent proposes peace</p></div></div>
+                  <p className="draw-offer-detail">End the match at the current position?</p>
                   <div className="draw-offer-btns">
                     <button className="btn-accept-draw" onClick={() => handleDrawAction('accept')}><UiIcon name="check" size={15} /> Accept</button>
                     <button className="btn-decline-draw" onClick={() => handleDrawAction('decline')}><UiIcon name="close" size={15} /> Decline</button>
                   </div>
                 </div>
               ) : session.draw_offered_by === playerColor ? (
-                <p className="draw-waiting">⏳ Draw offer sent...</p>
+                <div className="draw-waiting"><span className="draw-waiting-pulse" /><span>Peace offer awaiting response</span></div>
               ) : (
                 <button className="btn-offer-draw" onClick={() => handleDrawAction('offer')}><UiIcon name="handshake" size={16} /> Offer draw</button>
               )}
