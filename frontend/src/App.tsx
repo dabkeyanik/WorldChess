@@ -62,7 +62,7 @@ const App: React.FC = () => {
   const queueTimeRef = useRef({ timeSeconds: 900, incrementSeconds: 0 });
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [showCodex, setShowCodex] = useState(false);
-  const [showAnalysisLab, setShowAnalysisLab] = useState(false);
+  const [showAnalysisLab, setShowAnalysisLab] = useState(() => window.location.pathname === '/studio');
   const [matchReveal, setMatchReveal] = useState<{ session: GameSession; color: 'white'|'black' } | null>(null);
   const [confirmingRejoinDismiss, setConfirmingRejoinDismiss] = useState(false);
 
@@ -75,6 +75,22 @@ const App: React.FC = () => {
     document.body.style.backgroundImage = 'linear-gradient(rgba(58,64,128,0.07) 1px,transparent 1px),linear-gradient(90deg,rgba(58,64,128,0.07) 1px,transparent 1px)';
     document.body.style.backgroundSize = '16px 16px';
   }, []);
+
+  useEffect(() => {
+    const syncStudioRoute = () => setShowAnalysisLab(window.location.pathname === '/studio');
+    window.addEventListener('popstate', syncStudioRoute);
+    return () => window.removeEventListener('popstate', syncStudioRoute);
+  }, []);
+
+  const openStudio = () => {
+    if (window.location.pathname !== '/studio') window.history.pushState({}, '', '/studio');
+    setShowAnalysisLab(true);
+  };
+
+  const closeStudio = () => {
+    if (window.location.pathname === '/studio') window.history.pushState({}, '', '/');
+    setShowAnalysisLab(false);
+  };
 
   // Auth init via Supabase — must complete before session rejoin runs
   useEffect(() => {
@@ -816,7 +832,7 @@ const App: React.FC = () => {
             onJoinQueue={handleJoinQueue}
             onLeaveQueue={handleLeaveQueue}
             onShowLeaderboard={() => setShowLeaderboard(true)}
-            onOpenAnalysis={() => setShowAnalysisLab(true)}
+            onOpenAnalysis={openStudio}
             rejoinSession={rejoinSession}
             onRejoin={handleRejoin}
             onDismissRejoin={handleDeclineRejoin}
@@ -854,7 +870,7 @@ const App: React.FC = () => {
       )}
 
       {showCodex && <CountryCodex onClose={() => setShowCodex(false)} />}
-      {showAnalysisLab && <React.Suspense fallback={<div className="analysis-loading" role="status">Preparing Position Studio…</div>}><AnalysisLab session={session} onClose={() => setShowAnalysisLab(false)} /></React.Suspense>}
+      {showAnalysisLab && <React.Suspense fallback={<div className="analysis-loading" role="status">Preparing Position Studio…</div>}><AnalysisLab session={session} onClose={closeStudio} /></React.Suspense>}
 
       {matchReveal && (() => {
         const mine = matchReveal.color === 'white' ? matchReveal.session.white_username : matchReveal.session.black_username;
