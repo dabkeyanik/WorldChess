@@ -58,6 +58,7 @@ const CountrySelector: React.FC<{
   disabled?: boolean;
 }> = ({ value, countries, onChange, disabled }) => {
   const [open, setOpen] = useState(false);
+  const [dropUp, setDropUp] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -69,13 +70,22 @@ const CountrySelector: React.FC<{
   }, []);
 
   const desc = COUNTRY_DESCRIPTIONS[value];
+  const toggleOpen = () => {
+    if (disabled) return;
+    if (!open && ref.current) {
+      const rect = ref.current.getBoundingClientRect();
+      const roomBelow = window.innerHeight - rect.bottom;
+      setDropUp(roomBelow < 300 && rect.top > roomBelow);
+    }
+    setOpen(value => !value);
+  };
 
   return (
     <div className="country-selector" ref={ref}>
       <button
         type="button"
         className="cs-btn"
-        onClick={() => !disabled && setOpen(o => !o)}
+        onClick={toggleOpen}
         disabled={disabled}
       >
         <span className="cs-emoji">{desc?.emoji}</span>
@@ -83,7 +93,7 @@ const CountrySelector: React.FC<{
         <span className="cs-arrow">{open ? '▲' : '▼'}</span>
       </button>
       {open && (
-        <div className="cs-dropdown">
+        <div className={`cs-dropdown${dropUp ? ' cs-dropdown--up' : ''}`}>
           {countries.map(c => {
             const d = COUNTRY_DESCRIPTIONS[c];
             return (
@@ -176,6 +186,13 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
   const launch = (label: string, tone: string, action: () => void | Promise<void>) => {
     if (launching) return;
+    // Remove configuration surfaces before the cinematic layer mounts so the
+    // transition is never obscured by a portal or dropdown.
+    setShowBotSetup(false);
+    setShowPrivate(false);
+    setShowBrowse(false);
+    setShowHowTo(false);
+    setDiffOpen(false);
     setLaunching({ label, tone });
     window.setTimeout(async () => {
       try {
