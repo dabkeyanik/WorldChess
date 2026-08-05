@@ -103,7 +103,8 @@ class GameEngine:
         if hasattr(rules, "poisoned"):
             data["poisoned"] = [
                 {"position": e["piece"].position.to_notation(),
-                 "expiry": e["expiry"], "cure_rank": e["cure_rank"]}
+                 "expiry": e["expiry"], "cure_rank": e["cure_rank"],
+                 "left_home": e.get("left_home", True)}
                 for e in rules.poisoned
                 if self.board.get_piece(e["piece"].position) is e["piece"]
             ]
@@ -199,7 +200,8 @@ class GameEngine:
                     piece = engine.board.get_piece(Position.from_notation(entry["position"]))
                     if piece:
                         rules.poisoned.append({"piece": piece, "expiry": entry["expiry"],
-                                               "cure_rank": entry["cure_rank"]})
+                                               "cure_rank": entry["cure_rank"],
+                                               "left_home": entry.get("left_home", True)})
         return engine
 
     def _get_pieces_snapshot(self) -> List[Dict]:
