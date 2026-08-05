@@ -80,6 +80,7 @@ export interface GameHistoryEntry {
   played_at: number;
   color: 'white' | 'black';
   session_id?: string | null;
+  game_type: 'ranked' | 'casual_random' | 'casual_choice';
 }
 
 export interface PublicProfile {

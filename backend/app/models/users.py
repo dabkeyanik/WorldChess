@@ -431,7 +431,7 @@ class UserDatabase:
         ]
 
     def get_game_history(self, uid: str, limit: int = 50) -> list:
-        """Return recent ranked games for a user, newest first."""
+        """Return recent ranked and casual games for a user, newest first."""
         with self._db() as cur:
             cur.execute('''
                 SELECT
@@ -439,6 +439,7 @@ class UserDatabase:
                     g.result,
                     g.played_at,
                     g.session_id,
+                    g.game_type,
                     g.white_rating_before,
                     g.black_rating_before,
                     g.white_rating_after,
@@ -481,6 +482,7 @@ class UserDatabase:
                 'change':        round(change)         if change is not None else None,
                 'played_at':     r['played_at'],
                 'session_id':    r['session_id'],
+                'game_type':     r['game_type'],
                 'color':         'white' if is_white else 'black',
             })
         return results
