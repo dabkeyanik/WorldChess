@@ -66,6 +66,8 @@ export interface GameSession {
   white_glicko_rd: number | null;
   black_glicko_rating: number | null;
   black_glicko_rd: number | null;
+  initial_time_seconds?: number;
+  increment_seconds?: number;
 }
 
 export enum Square {

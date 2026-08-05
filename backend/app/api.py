@@ -15,7 +15,8 @@ from pydantic import BaseModel
 from typing import Optional
 from slowapi import Limiter
 from slowapi.util import get_remote_address
-from .models.types import Country, Color, Position, Move, PieceType
+from .models.types import Country, Color, Position, Move, PieceType, Piece
+from .models.engine import GameEngine
 from .models.session import GameSession
 
 from .state import session_manager, redis_sync, redis_async, user_db as _user_db
@@ -77,6 +78,21 @@ class CartelBossRequest(BaseModel):
     player_id: str
 
 
+class LabPiece(BaseModel):
+    type: str
+    color: str
+    position: str
+    has_moved: bool = False
+
+
+class LabAnalysisRequest(BaseModel):
+    white_country: str
+    black_country: str
+    side_to_move: str
+    pieces: list[LabPiece]
+    depth: int = 3
+
+
 @router.get("/health")
 @router.head("/health")
 def health():
@@ -88,17 +104,53 @@ def get_countries():
     return {"countries": [c.value for c in Country]}
 
 
+@router.post("/analysis/lab")
+async def analyze_lab(body: LabAnalysisRequest):
+    if body.depth < 1 or body.depth > 5:
+        raise HTTPException(400, "Analysis depth must be between 1 and 5")
+    if len(body.pieces) > 64:
+        raise HTTPException(400, "A board cannot contain more than 64 pieces")
+    try:
+        engine = GameEngine(Country(body.white_country), Country(body.black_country))
+        engine.board.board = [[None for _ in range(8)] for _ in range(8)]
+        seen = set()
+        for item in body.pieces:
+            pos = Position.from_notation(item.position)
+            if item.position in seen:
+                raise ValueError("Two pieces occupy the same square")
+            seen.add(item.position)
+            engine.board.place_piece(Piece(
+                PieceType(item.type), Color(item.color), pos,
+                has_moved=item.has_moved,
+            ))
+        engine.current_player = Color(body.side_to_move)
+        engine.game_over = False
+        engine.winner = None
+    except (ValueError, KeyError) as exc:
+        raise HTTPException(400, f"Invalid lab position: {exc}") from exc
+    result = await asyncio.to_thread(_bot.analyze_position, engine, body.depth, 4.0)
+    return result
+
+
 @limiter.limit("20/minute")
 @router.post("/session")
 async def create_session(request: Request):
     public = False
+    initial_time = 900
+    increment = 0
     try:
         body = await request.json()
         public = bool(body.get('public', False))
+        initial_time = int(body.get('time_seconds', 900))
+        increment = int(body.get('increment_seconds', 0))
     except Exception:
         # An empty body is valid for private sessions.
         pass
+    if initial_time not in (60, 180, 300, 600, 900, 1800) or increment not in (0, 1, 2, 3, 5, 10, 15, 30):
+        raise HTTPException(400, "Unsupported time control")
     session = session_manager.create_session()
+    session.initial_time_seconds = initial_time
+    session.increment_seconds = increment
     session.public = public
     session_manager.save(session.session_id)
     return {"session_id": session.session_id, "status": session.status}
@@ -107,6 +159,25 @@ async def create_session(request: Request):
 def notify_session(session_id: str):
     """Publish an update event to all SSE subscribers for this session."""
     redis_sync.publish(f"notify:session:{session_id}", "1")
+
+
+@router.get("/session/{session_id}/analysis")
+async def analyze_session(session_id: str, depth: int = 3, ply: Optional[int] = None):
+    session = session_manager.get_session(session_id)
+    if not session or not session.engine:
+        raise HTTPException(404, "Game position not found")
+    if depth < 1 or depth > 5:
+        raise HTTPException(400, "Analysis depth must be between 1 and 5")
+    # Analyze an isolated copy in a worker so live games and API responses stay
+    # responsive while the search explores country-specific move trees.
+    engine = session.engine
+    if ply is not None:
+        try:
+            engine = _bot.position_at_ply(session.engine, ply)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+    result = await asyncio.to_thread(_bot.analyze_position, engine, depth, 4.0)
+    return result
 
 
 @asynccontextmanager
@@ -385,7 +456,18 @@ def _make_move_impl(session_id: str, data: dict):
             session_manager.save(session_id)
             notify_session(session_id)
             return session.engine.get_game_state()
-        raise HTTPException(status_code=400, detail="Invalid move")
+        piece = session.engine.board.get_piece(from_position)
+        if piece is None:
+            reason = f"No piece exists on {from_pos_str}; the board may have changed"
+        elif piece.color != current_color:
+            reason = f"The piece on {from_pos_str} does not belong to the side to move"
+        else:
+            legal = [m.to_pos.to_notation() for m in session.engine.get_effective_legal_moves(piece)]
+            reason = (f"{to_pos_str} is not legal from {from_pos_str}. "
+                      f"Legal destinations: {', '.join(legal) if legal else 'none'}")
+        log.warning("Rejected move session=%s player=%s move=%s-%s reason=%s",
+                    session_id, player_id, from_pos_str, to_pos_str, reason)
+        raise HTTPException(status_code=409, detail=reason)
     except HTTPException:
         raise
     except Exception as e:
@@ -785,13 +867,6 @@ async def _bot_move_impl(session_id: str, body: BotMoveRequest):
                     if p.type not in (PieceType.QUEEN, PieceType.KING)]
         if eligible:
             rules.set_cartel_boss(_random.choice(eligible))
-
-    # Bot has no time limit — reset its clock so it can never time out
-    if bot_color == Color.WHITE:
-        session.engine.white_time = 9999.0
-    else:
-        session.engine.black_time = 9999.0
-    session.engine.turn_start = time.time()
 
     try:
         result = await _bot.pick_move(session.engine, bot_color, depth=getattr(session, 'bot_depth', 3))

@@ -11,7 +11,8 @@ from .rules import get_country_rules, CountryRules
 class GameEngine:
     """Main game engine managing a world chess game"""
 
-    def __init__(self, white_country: Country, black_country: Country):
+    def __init__(self, white_country: Country, black_country: Country,
+                 initial_time_seconds: int = 900, increment_seconds: int = 0):
         """Initialize game with two countries"""
         if white_country == black_country:
             raise ValueError("Both players cannot be the same country")
@@ -34,8 +35,10 @@ class GameEngine:
         self.game_over = False
         self.winner: Optional[Color] = None
         self.termination_reason: Optional[str] = None
-        self.white_time: float = 900.0   # 15 minutes in seconds
-        self.black_time: float = 900.0
+        self.initial_time_seconds = int(initial_time_seconds)
+        self.increment_seconds = int(increment_seconds)
+        self.white_time: float = float(initial_time_seconds)
+        self.black_time: float = float(initial_time_seconds)
         self.turn_start: float = time.time()
 
     def __getstate__(self) -> Dict:
@@ -54,6 +57,10 @@ class GameEngine:
         self.__dict__.update(state)
         if not hasattr(self, "termination_reason"):
             self.termination_reason = None
+        if not hasattr(self, "initial_time_seconds"):
+            self.initial_time_seconds = 900
+        if not hasattr(self, "increment_seconds"):
+            self.increment_seconds = 0
         self.turn_start = time.time()
 
     @staticmethod
@@ -130,6 +137,8 @@ class GameEngine:
             "white_time": max(0.0, self.white_time),
             "black_time": max(0.0, self.black_time),
             "turn_start": self.turn_start,
+            "initial_time_seconds": self.initial_time_seconds,
+            "increment_seconds": self.increment_seconds,
             "white_rules": self._rules_persistence(self.white_rules),
             "black_rules": self._rules_persistence(self.black_rules),
         }
@@ -139,7 +148,11 @@ class GameEngine:
         version = data.get("version")
         if version not in (1, 2):
             raise ValueError("Unsupported engine persistence version")
-        engine = cls(Country(data["white_country"]), Country(data["black_country"]))
+        engine = cls(
+            Country(data["white_country"]), Country(data["black_country"]),
+            int(data.get("initial_time_seconds", 900)),
+            int(data.get("increment_seconds", 0)),
+        )
         engine.board.board = [[None for _ in range(8)] for _ in range(8)]
         for item in data["pieces"]:
             engine.board.place_piece(Piece(
@@ -160,6 +173,8 @@ class GameEngine:
         engine.termination_reason = data.get("termination_reason")
         engine.white_time = float(data.get("white_time", 900))
         engine.black_time = float(data.get("black_time", 900))
+        engine.initial_time_seconds = int(data.get("initial_time_seconds", 900))
+        engine.increment_seconds = int(data.get("increment_seconds", 0))
         # V1 stored already-baked remaining time and has no absolute timestamp.
         # V2 keeps the real turn start so clocks continue through reloads,
         # worker changes, hidden tabs, and server restarts.
@@ -380,12 +395,16 @@ class GameEngine:
                 self.game_over = True
                 self.winner = Color.BLACK
                 self.termination_reason = "timeout"
+            elif not self.game_over:
+                self.white_time += self.increment_seconds
         else:
             self.black_time = max(0.0, self.black_time - elapsed)
             if self.black_time == 0.0 and not self.game_over:
                 self.game_over = True
                 self.winner = Color.WHITE
                 self.termination_reason = "timeout"
+            elif not self.game_over:
+                self.black_time += self.increment_seconds
         self.turn_start = time.time()
 
         return True

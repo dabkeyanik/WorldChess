@@ -21,15 +21,15 @@ interface LobbyScreenProps {
   isLoggedIn: boolean;
   authLoading: boolean;
   searchingQueue: 'ranked' | 'casual_random' | 'casual_choice' | null;
-  onJoinQueue: (type: 'ranked' | 'casual_random' | 'casual_choice') => void;
+  onJoinQueue: (type: 'ranked' | 'casual_random' | 'casual_choice', timeSeconds?: number, incrementSeconds?: number) => void;
   onLeaveQueue: () => void;
   onShowLeaderboard: () => void;
   rejoinSession: { sess: GameSession; color: 'white' | 'black' } | null;
   onRejoin: () => void;
   onDismissRejoin: () => void;
-  onCreateSession: () => void;
-  onCreatePublicSession: () => void;
-  onCreateBotGame: (difficulty: 'easy' | 'medium' | 'hard') => void;
+  onCreateSession: (timeSeconds?: number, incrementSeconds?: number) => void;
+  onCreatePublicSession: (timeSeconds?: number, incrementSeconds?: number) => void;
+  onCreateBotGame: (difficulty: 'easy' | 'medium' | 'hard', timeSeconds?: number, incrementSeconds?: number) => void;
   onJoinSession: (sessionId: string) => void;
   onCancelSession: () => void;
   onReady: (country: string) => void;
@@ -136,6 +136,8 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
   onUnready,
 }) => {
   const [difficulty, setDifficulty] = useState<'easy' | 'medium' | 'hard'>('medium');
+  const [timeControl, setTimeControl] = useState('900+0');
+  const [timeSeconds, incrementSeconds] = timeControl.split('+').map(Number);
   const [diffOpen, setDiffOpen] = useState(false);
   const [countries, setCountries] = useState<string[]>([]);
   const [sessionIdInput, setSessionIdInput] = useState('');
@@ -353,6 +355,13 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
               <p className="home-tagline">Compete. Adapt. Conquer.</p>
             </div>
           </div>
+          <label className="home-time-control">Time control
+            <select value={timeControl} onChange={e => setTimeControl(e.target.value)}>
+              <option value="180+0">3 min</option><option value="300+0">5 min</option>
+              <option value="600+0">10 min</option><option value="900+0">15 min</option>
+              <option value="900+10">15 + 10</option><option value="1800+0">30 min</option>
+            </select>
+          </label>
 
           <div className="arena-core" aria-hidden="true">
             <span className="arena-orbit arena-orbit--outer" />
@@ -440,7 +449,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
               )}
             </div>
 
-            <button className="btn btn-start" onClick={() => launch(`${difficulty.charAt(0).toUpperCase() + difficulty.slice(1)} Bot`, 'practice', () => onCreateBotGame(difficulty))}>
+            <button className="btn btn-start" onClick={() => launch(`${difficulty.charAt(0).toUpperCase() + difficulty.slice(1)} Bot`, 'practice', () => onCreateBotGame(difficulty, timeSeconds, incrementSeconds))}>
               Start bot match
             </button>
             </div></div>, document.body)}
@@ -465,7 +474,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
               <div className="queue-buttons">
                 <button
                   className="queue-btn queue-btn--ranked"
-                  onClick={() => launch('Ranked', 'ranked', () => onJoinQueue('ranked'))}
+                  onClick={() => launch('Ranked', 'ranked', () => onJoinQueue('ranked', timeSeconds, incrementSeconds))}
                   disabled={authLoading || !isLoggedIn}
                   title={(!authLoading && !isLoggedIn) ? 'Log in to play ranked' : undefined}
                 >
@@ -478,7 +487,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     ? <span className="qb-lock" aria-label="Login required">●</span>
                     : <span className="qb-arrow">→</span>}
                 </button>
-                <button className="queue-btn queue-btn--casual-random" onClick={() => launch('Casual Random', 'casual', () => onJoinQueue('casual_random'))}>
+                <button className="queue-btn queue-btn--casual-random" onClick={() => launch('Casual Random', 'casual', () => onJoinQueue('casual_random', timeSeconds, incrementSeconds))}>
                   <span className="qb-icon"><UiIcon name="dice" /></span>
                   <span className="qb-content">
                     <span className="qb-name">Casual Random</span>
@@ -486,7 +495,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   </span>
                   <span className="qb-arrow">←</span>
                 </button>
-                <button className="queue-btn queue-btn--casual-choice" onClick={() => launch('Casual Choice', 'choice', () => onJoinQueue('casual_choice'))}>
+                <button className="queue-btn queue-btn--casual-choice" onClick={() => launch('Casual Choice', 'choice', () => onJoinQueue('casual_choice', timeSeconds, incrementSeconds))}>
                   <span className="qb-icon">🌍</span>
                   <span className="qb-content">
                     <span className="qb-name">Casual Choice</span>
@@ -516,7 +525,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
               </button>
               {showBrowse && (
                 <div className="ha-expand">
-                  <button className="btn btn-secondary browse-create-btn" onClick={() => launch('New Open Match', 'casual', onCreatePublicSession)}>
+                  <button className="btn btn-secondary browse-create-btn" onClick={() => launch('New Open Match', 'casual', () => onCreatePublicSession(timeSeconds, incrementSeconds))}>
                     + Create Public Game
                   </button>
                   {lobbyList.length === 0 ? (
@@ -547,7 +556,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   <span className="drawer-kicker">PRIVATE TABLE</span>
                   <h3>Play a friend</h3>
                   <p>Create a private table or enter an invitation code.</p>
-                  <button onClick={() => launch('New Private Match', 'choice', onCreateSession)} className="btn btn-secondary">
+                  <button onClick={() => launch('New Private Match', 'choice', () => onCreateSession(timeSeconds, incrementSeconds))} className="btn btn-secondary">
                     Create Private Game
                   </button>
                   <div className="join-section">
@@ -603,7 +612,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
           <div className="match-lobby-art" aria-hidden="true" />
           <div className="lobby-radar" aria-hidden="true"><span /><span /><span /></div>
           <div className="ingame-header">
-            <span className="ingame-badge">GAME LOBBY</span>
+            <span className="ingame-badge">GAME LOBBY · {Math.round((session.initial_time_seconds ?? 900) / 60)}{session.increment_seconds ? ` + ${session.increment_seconds}` : ' MIN'}</span>
             <div className="lobby-command-actions">
               <div className="session-link-row">
                 <code className="session-code">{session.session_id.slice(0, 8)}</code>
