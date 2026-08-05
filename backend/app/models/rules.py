@@ -691,6 +691,10 @@ class AustraliaRules(CountryRules):
         if current_count < self._bishop_count:
             # An Australian bishop was just captured — poison the captor
             captor = board.get_piece(move.to_pos)
+            # USA pawns capture in place, so their destination is empty after
+            # the Australian bishop is removed and the captor remains at from.
+            if captor is None:
+                captor = board.get_piece(move.from_pos)
             if captor and captor.color != self.color:
                 cure_rank = (1 if captor.color == Color.WHITE else 6) if captor.type == PieceType.PAWN \
                             else (0 if captor.color == Color.WHITE else 7)
