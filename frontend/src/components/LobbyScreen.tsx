@@ -377,9 +377,9 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
             </div>
           </div>
           <div className="home-time-control" ref={timeRef}>
-            <span>Clock</span>
+            <span>Time control</span>
             <button type="button" onClick={() => setTimeOpen(v => !v)} aria-expanded={timeOpen}>
-              <strong>{Math.round(timeSeconds / 60)}{incrementSeconds ? ` + ${incrementSeconds}` : ' min'}</strong><small>{incrementSeconds ? 'Increment' : 'No increment'}</small><i>{timeOpen ? '▲' : '▼'}</i>
+              <b aria-hidden="true">◷</b><span><strong>{Math.round(timeSeconds / 60)}{incrementSeconds ? ` + ${incrementSeconds}` : ' min'}</strong><small>{incrementSeconds ? 'Increment per move' : 'No increment'}</small></span><i>{timeOpen ? '▲' : '→'}</i>
             </button>
             {timeOpen && <div className="time-control-menu">
               {[['180+0','3 min','Blitz'],['300+0','5 min','Blitz'],['600+0','10 min','Rapid'],['900+0','15 min','Rapid'],['900+10','15 + 10','Classical'],['1800+0','30 min','Classical']].map(([value,label,kind])=><button key={value} className={timeControl===value?'is-active':''} onClick={()=>{setTimeControl(value);setTimeOpen(false)}}><span>{label}</span><small>{kind}</small></button>)}
