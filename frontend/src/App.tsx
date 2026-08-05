@@ -56,6 +56,7 @@ const App: React.FC = () => {
   const [error, setError] = useState<string>('');
   const [notification, setNotification] = useState<string>('');
   const seenInviteIds = useRef<Set<number>>(new Set());
+  const selfCancellingSessionRef = useRef<string | null>(null);
   const [connectionState, setConnectionState] = useState<'live' | 'connecting' | 'reconnecting'>('connecting');
   const [searchingQueue, setSearchingQueue] = useState<'ranked' | 'casual_random' | 'casual_choice' | null>(null);
   const queueTimeRef = useRef({ timeSeconds: 900, incrementSeconds: 0 });
@@ -171,8 +172,7 @@ const App: React.FC = () => {
       const color =
         sess.white_player_id === effectivePlayerId ? 'white' :
         sess.black_player_id === effectivePlayerId ? 'black' : null;
-      const bothJoined = !!(sess.white_player_id && sess.black_player_id);
-      if (!color || sess.status === 'finished' || (sess.status === 'waiting' && !bothJoined)) {
+      if (!color || sess.status !== 'playing') {
         localStorage.removeItem('worldchess_last_session');
         return;
       }
@@ -231,6 +231,8 @@ const App: React.FC = () => {
         }
       };
       es.addEventListener('cancelled', () => {
+        const cancelledByMe = selfCancellingSessionRef.current === sessionId;
+        if (cancelledByMe) selfCancellingSessionRef.current = null;
         cancelled = true;
         es?.close();
         setSession(null);
@@ -239,7 +241,7 @@ const App: React.FC = () => {
         setScreen('lobby');
         localStorage.removeItem('worldchess_last_session');
         window.history.replaceState(null, '', '/');
-        setOpponentLeftPopup(true);
+        if (!cancelledByMe) setOpponentLeftPopup(true);
       });
       es.onerror = () => {
         if (cancelled) return;
@@ -330,8 +332,13 @@ const App: React.FC = () => {
 
   // ── Navigation ─────────────────────────────────────────────────────────────
 
-  const handleGoHome = () => {
-    if (session && session.status !== 'finished' && playerColor) {
+  const handleGoHome = async () => {
+    if (session?.status === 'waiting' && playerColor) {
+      selfCancellingSessionRef.current = session.session_id;
+      try { await gameAPI.cancelSession(session.session_id, effectivePlayerId); } catch { /* already cancelled */ }
+      localStorage.removeItem('worldchess_last_session');
+      setRejoinSession(null);
+    } else if (session && session.status === 'playing' && playerColor) {
       // Set the rejoin banner immediately — no page reload needed
       setRejoinSession({ sess: session, color: playerColor });
     } else {
@@ -347,8 +354,7 @@ const App: React.FC = () => {
 
   const handleCancelSession = async () => {
     if (!session) return;
-    try { await gameAPI.cancelSession(session.session_id, effectivePlayerId); } catch { /* ignore */ }
-    handleGoHome();
+    await handleGoHome();
   };
 
   // ── Session handlers ────────────────────────────────────────────────────────
@@ -417,8 +423,13 @@ const App: React.FC = () => {
       const joinResult = await gameAPI.joinSession(sessionId, effectivePlayerId, authUser?.username ?? undefined, issuedToken);
       const updatedSession = await gameAPI.getSession(sessionId, effectivePlayerId);
       setSession(updatedSession);
-      if (revealMatch && joinResult.player_color !== 'spectator') {
-        setMatchReveal({ session: updatedSession, color: joinResult.player_color as 'white'|'black' });
+      const reservedColor = (updatedSession.white_player_id === effectivePlayerId ? 'white' :
+        updatedSession.black_player_id === effectivePlayerId ? 'black' : null);
+      if (revealMatch && reservedColor) {
+        // Derive the reveal side from the authoritative reserved seat instead
+        // of the join response. This makes direct matcher and polled opponent
+        // paths identical, including the player assigned Black.
+        setMatchReveal({ session: updatedSession, color: reservedColor });
         window.setTimeout(() => setMatchReveal(null), 2400);
       }
       if (joinResult.player_color === 'spectator') {
@@ -607,8 +618,15 @@ const App: React.FC = () => {
       // The home banner is a snapshot. Fetch the authoritative game before
       // mounting the board so clocks and moves cannot jump backwards.
       const fresh = await gameAPI.getSession(sess.session_id, effectivePlayerId);
+      if (fresh.status !== 'playing') {
+        try { await gameAPI.cancelSession(fresh.session_id, effectivePlayerId); } catch { /* already gone */ }
+        localStorage.removeItem('worldchess_last_session');
+        setRejoinSession(null);
+        setOpponentLeftPopup(true);
+        return;
+      }
       setSession(fresh);
-      setScreen(fresh.status === 'playing' ? 'game' : 'lobby');
+      setScreen('game');
     } catch {
       setError('Could not refresh the active game. Please try again.');
       return;
@@ -678,10 +696,10 @@ const App: React.FC = () => {
       {opponentLeftPopup && (
         <div className="app-modal-overlay">
           <div className="app-modal">
-            <p className="app-modal-title">Opponent Left</p>
-            <p className="app-modal-body">Your opponent has left the lobby. The game has been cancelled.</p>
+            <p className="app-modal-title">Match aborted</p>
+            <p className="app-modal-body">Your opponent left before the game began. This lobby has been closed for both players.</p>
             <div className="app-modal-actions">
-              <button className="app-modal-btn app-modal-btn--primary" onClick={() => setOpponentLeftPopup(false)}>OK</button>
+              <button className="app-modal-btn app-modal-btn--primary" onClick={() => {setOpponentLeftPopup(false);setScreen('lobby');window.history.replaceState(null,'','/')}}>Return to lobby</button>
             </div>
           </div>
         </div>

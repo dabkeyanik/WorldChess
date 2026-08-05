@@ -897,17 +897,24 @@ async def _bot_move_impl(session_id: str, body: BotMoveRequest):
 
 @router.delete("/session/{session_id}")
 def cancel_session(request: Request, session_id: str, player_id: Optional[str] = None):
-    """Cancel a waiting session. Only the creator (white player) can do this."""
+    """Cancel a waiting session for both seats and notify the other client."""
     session = session_manager.get_session(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
     if session.status != "waiting":
         raise HTTPException(status_code=400, detail="Can only cancel a waiting session")
-    if player_id and session.white_player_id and session.white_player_id != player_id:
-        raise HTTPException(status_code=403, detail="Only the session creator can cancel")
-    if player_id and not session.verify_player_token("white", request.headers.get("x-player-token")):
+    if not player_id:
+        raise HTTPException(status_code=400, detail="Player ID is required")
+    color = ("white" if player_id == session.white_player_id else
+             "black" if player_id == session.black_player_id else None)
+    if not color:
+        raise HTTPException(status_code=403, detail="Player is not part of this session")
+    if not session.verify_player_token(color, request.headers.get("x-player-token")):
         raise HTTPException(status_code=403, detail="Invalid player seat credential")
     session_manager.delete_session(session_id)
+    # Streams reload after this notification, observe the deleted row, and emit
+    # the dedicated `cancelled` event to every remaining lobby/ban client.
+    notify_session(session_id)
     return {"ok": True}
 
 
@@ -1124,6 +1131,7 @@ def submit_ban(request: Request, session_id: str, body: BanRequest):
 
 
 _ABANDON_TIMEOUT = 300  # seconds (5 min) before an absent player forfeits
+_WAITING_ABANDON_TIMEOUT = 45  # pre-game lobbies should fail fast, without rating changes
 
 
 class HeartbeatRequest(BaseModel):
@@ -1170,6 +1178,19 @@ async def session_heartbeat(request: Request, session_id: str, body: HeartbeatRe
                 raise HTTPException(status_code=403, detail="Invalid player seat credential")
         else:
             raise HTTPException(status_code=403, detail="Player is not part of this session")
+
+        # Ban and country-selection sessions are not real games yet. If one
+        # participant closes the page instead of using Leave, the remaining
+        # participant's heartbeat authoritatively closes the lobby. No win,
+        # loss, clock result, or rating change is recorded.
+        if session.status == "waiting" and session.white_player_id and session.black_player_id:
+            opponent_last_active = (session.black_last_active
+                                    if session.white_player_id == body.player_id
+                                    else session.white_last_active)
+            if now - opponent_last_active >= _WAITING_ABANDON_TIMEOUT:
+                session_manager.delete_session(session_id)
+                notify_session(session_id)
+                return {"ok": True, "cancelled": True, "reason": "pregame_departure"}
 
         if _apply_abandonment_if_due(session, now):
             return {"ok": True, "game_over": True, "reason": "abandonment"}
