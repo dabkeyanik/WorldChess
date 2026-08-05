@@ -26,6 +26,7 @@ interface LobbyScreenProps {
   onJoinQueue: (type: 'ranked' | 'casual_random' | 'casual_choice', timeSeconds?: number, incrementSeconds?: number) => void;
   onLeaveQueue: () => void;
   onShowLeaderboard: () => void;
+  onOpenAnalysis: () => void;
   rejoinSession: { sess: GameSession; color: 'white' | 'black' } | null;
   onRejoin: () => void;
   onDismissRejoin: () => void;
@@ -127,7 +128,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
   searchingQueue,
   onJoinQueue,
   onLeaveQueue,
-  onShowLeaderboard,
+  onShowLeaderboard, onOpenAnalysis,
   rejoinSession,
   onRejoin,
   onDismissRejoin,
@@ -396,6 +397,11 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
           <div className="arena-route arena-route--bot" aria-hidden="true"><span /></div>
           <div className="arena-route arena-route--friend" aria-hidden="true"><span /></div>
+          <button className="analysis-map-node" type="button" onClick={onOpenAnalysis}>
+            <span className="qb-icon" aria-hidden="true">±</span>
+            <span className="qb-content"><strong className="qb-name">Position Studio</strong><small className="qb-desc">Engine · Build · Review</small></span>
+            <span className="qb-arrow" aria-hidden="true">↑</span>
+          </button>
 
           {/* ── Active game banner ────────────────────────────────── */}
           {rejoinSession && (

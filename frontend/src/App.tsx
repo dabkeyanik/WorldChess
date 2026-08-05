@@ -748,9 +748,6 @@ const App: React.FC = () => {
         <div className="app-header-row">
           <button className="home-title-btn" onClick={handleGoHome}>World Chess</button>
           <div className="app-header-auth">
-            <button className="fp-toggle-btn analysis-header-btn" onClick={() => setShowAnalysisLab(true)} title="Analysis Lab" aria-label="Open Analysis Lab">
-              <span aria-hidden="true">±</span>
-            </button>
             <button className="fp-toggle-btn" onClick={() => setShowCodex(true)} title="World Codex" aria-label="Open World Codex">
               <UiIcon name="book" />
             </button>
@@ -819,6 +816,7 @@ const App: React.FC = () => {
             onJoinQueue={handleJoinQueue}
             onLeaveQueue={handleLeaveQueue}
             onShowLeaderboard={() => setShowLeaderboard(true)}
+            onOpenAnalysis={() => setShowAnalysisLab(true)}
             rejoinSession={rejoinSession}
             onRejoin={handleRejoin}
             onDismissRejoin={handleDeclineRejoin}
