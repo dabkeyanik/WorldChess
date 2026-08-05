@@ -1298,6 +1298,15 @@
 }
 .board.flipped .piece-generated .piece-img--generated{width:82%!important;height:82%!important}
 
+/* The Saudi bishop artwork has a much wider transparent silhouette than every
+   other bishop (202px vs 130–144px). Compress only its horizontal visual mass;
+   the centered canvas, vertical baseline, white side, and all other assets are
+   intentionally untouched. */
+.piece-generated.px-desert-blast .piece-img--generated{
+  transform:scaleX(.84)!important;
+  transform-origin:50% 50%!important;
+}
+
 /* Filtering the button itself creates an offscreen surface clipped to the
    square in Chromium. That made any detailed silhouette near an edge lose its
    head on hover. Brighten the image and use an inset hover ring instead. */
