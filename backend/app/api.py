@@ -1026,6 +1026,26 @@ class HeartbeatRequest(BaseModel):
     player_id: str
 
 
+def _apply_abandonment_if_due(session, now: float) -> bool:
+    """Finish an active PvP game once exactly one player has exceeded the absence limit."""
+    if session.status != "playing" or getattr(session, "bot_color", None) or not session.engine:
+        return False
+    white_gone = now - getattr(session, "white_last_active", now) >= _ABANDON_TIMEOUT
+    black_gone = now - getattr(session, "black_last_active", now) >= _ABANDON_TIMEOUT
+    if white_gone == black_gone:
+        return False
+    from .models.types import Color
+    winner_color = "black" if white_gone else "white"
+    session.engine.game_over = True
+    session.engine.winner = Color.WHITE if winner_color == "white" else Color.BLACK
+    session.engine.termination_reason = "abandonment"
+    session.status = "finished"
+    _apply_elo(session)
+    session_manager.save(session.session_id)
+    notify_session(session.session_id)
+    return True
+
+
 @limiter.limit("5/minute")
 @router.post("/session/{session_id}/heartbeat")
 def session_heartbeat(request: Request, session_id: str, body: HeartbeatRequest):
@@ -1036,13 +1056,20 @@ def session_heartbeat(request: Request, session_id: str, body: HeartbeatRequest)
     if session.white_player_id == body.player_id:
         if not session.verify_player_token("white", request.headers.get("x-player-token")):
             raise HTTPException(status_code=403, detail="Invalid player seat credential")
-        session.white_last_active = now
     elif session.black_player_id == body.player_id:
         if not session.verify_player_token("black", request.headers.get("x-player-token")):
             raise HTTPException(status_code=403, detail="Invalid player seat credential")
-        session.black_last_active = now
     else:
         raise HTTPException(status_code=403, detail="Player is not part of this session")
+
+    # Adjudicate before refreshing presence: returning after the deadline must
+    # not erase an abandonment that the background sweep has not seen yet.
+    if _apply_abandonment_if_due(session, now):
+        return {"ok": True, "game_over": True, "reason": "abandonment"}
+    if session.white_player_id == body.player_id:
+        session.white_last_active = now
+    else:
+        session.black_last_active = now
     session.touch()
     session_manager.save(session_id)
     notify_session(session_id)
@@ -1065,22 +1092,7 @@ async def _auto_concede_loop():
             for session in sessions:
                 if session.status != "playing" or getattr(session, 'bot_color', None):
                     continue
-                white_gone = now - getattr(session, 'white_last_active', now) > _ABANDON_TIMEOUT
-                black_gone = now - getattr(session, 'black_last_active', now) > _ABANDON_TIMEOUT
-                if not white_gone and not black_gone:
-                    continue
-                if white_gone and black_gone:
-                    continue
-                winner_color = "black" if white_gone else "white"
-                if session.engine:
-                    session.engine.game_over = True
-                    from .models.types import Color
-                    session.engine.winner = Color.WHITE if winner_color == "white" else Color.BLACK
-                    session.engine.termination_reason = "abandonment"
-                    session.status = "finished"
-                    _apply_elo(session)
-                    session_manager.save(session.session_id)
-                    notify_session(session.session_id)
+                _apply_abandonment_if_due(session, now)
         except Exception:
             import logging
             logging.getLogger(__name__).exception("Auto-concede loop failed")

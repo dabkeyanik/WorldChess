@@ -219,6 +219,36 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     return null;
   };
 
+  const medallionLabels: Record<string, string> = {
+    blast: 'Area blast',
+    fortified: 'Extra defense',
+    poison: 'Poisoned',
+    respawn: 'Respawns',
+    royal: 'Royal power',
+    cartel: 'Secret boss',
+  };
+
+  const visibleMedallions = Array.from(new Set((gameState?.pieces ?? []).flatMap(piece => {
+    const bossSquare = piece.color === 'white' ? gameState?.white_cartel_boss : gameState?.black_cartel_boss;
+    const isOwnedBoss = playerColor === piece.color && piece.position === bossSquare;
+    const power = getPiecePower(piece, isOwnedBoss);
+    return power ? [power] : [];
+  })));
+
+  const medallionIntel = visibleMedallions.length > 0 && (
+    <section className="medallion-intel" aria-label="Medallions on the board">
+      <h4>Medallions</h4>
+      <div className="medallion-intel-list">
+        {visibleMedallions.map(power => (
+          <div className="medallion-intel-item" key={power}>
+            <img src={`/assets/power-badges/${power}.png`} alt="" />
+            <span>{medallionLabels[power]}</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+
   const getPieceImage = (piece: GamePiece): string => {
     if (!gameState) return `/assets/pieces/generated/${piece.color}-${piece.type}.png`;
     const country = piece.color === 'white' ? gameState.white_country : gameState.black_country;
@@ -403,13 +433,12 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     if (!dragStart) return;
     const distance = Math.hypot(event.clientX - dragStart.x, event.clientY - dragStart.y);
     if (!dragStart.activated) {
-      if (distance < 8) return;
+      if (distance < 4) return;
       activatePieceDrag(dragStart, event.clientX, event.clientY);
     }
     event.preventDefault();
     if (dragGhostRef.current) {
-      dragGhostRef.current.style.left = `${event.clientX}px`;
-      dragGhostRef.current.style.top = `${event.clientY}px`;
+      dragGhostRef.current.style.transform = `translate3d(${event.clientX}px, ${event.clientY}px, 0) translate(-50%, -50%) scale(1.04)`;
     }
   };
 
@@ -648,8 +677,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
           style={{
             width: dragGhost.size,
             height: dragGhost.size,
-            left: dragGhost.x,
-            top: dragGhost.y,
+            transform: `translate3d(${dragGhost.x}px, ${dragGhost.y}px, 0) translate(-50%, -50%) scale(1.04)`,
           }}
         />
       )}
@@ -1016,6 +1044,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
             </section>
           ) : null;
         })}
+        {medallionIntel}
       </aside>
 
       {showRules && (
@@ -1033,6 +1062,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
                 <ul>{description.rules.map(rule => <li key={rule}>{rule}</li>)}</ul>
               </section> : null;
             })}
+            {medallionIntel}
           </aside>
         </div>
       )}
