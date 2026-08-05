@@ -205,6 +205,22 @@ const App: React.FC = () => {
     let pollTimer: ReturnType<typeof setInterval> | null = null;
     let retries = 0;
     const sessionId = session.session_id;
+    const isPregame = session.status === 'waiting';
+
+    const handleRemoteCancellation = () => {
+      const cancelledByMe = selfCancellingSessionRef.current === sessionId;
+      if (cancelledByMe) selfCancellingSessionRef.current = null;
+      cancelled = true;
+      es?.close();
+      setSession(null);
+      setPlayerColor(null);
+      setIsSpectator(false);
+      setScreen('lobby');
+      setRejoinSession(null);
+      localStorage.removeItem('worldchess_last_session');
+      window.history.replaceState(null, '', '/');
+      if (!cancelledByMe) setOpponentLeftPopup(true);
+    };
 
     const connect = async () => {
       if (cancelled) return;
@@ -212,7 +228,11 @@ const App: React.FC = () => {
       let ticket: string;
       try {
         ticket = await gameAPI.getSessionStreamTicket(sessionId, effectivePlayerId);
-      } catch {
+      } catch (err: any) {
+        if (err?.response?.status === 404) {
+          handleRemoteCancellation();
+          return;
+        }
         if (!cancelled) retryTimer = setTimeout(connect, 3000);
         return;
       }
@@ -231,17 +251,7 @@ const App: React.FC = () => {
         }
       };
       es.addEventListener('cancelled', () => {
-        const cancelledByMe = selfCancellingSessionRef.current === sessionId;
-        if (cancelledByMe) selfCancellingSessionRef.current = null;
-        cancelled = true;
-        es?.close();
-        setSession(null);
-        setPlayerColor(null);
-        setIsSpectator(false);
-        setScreen('lobby');
-        localStorage.removeItem('worldchess_last_session');
-        window.history.replaceState(null, '', '/');
-        if (!cancelledByMe) setOpponentLeftPopup(true);
+        handleRemoteCancellation();
       });
       es.onerror = () => {
         if (cancelled) return;
@@ -256,9 +266,17 @@ const App: React.FC = () => {
     };
 
     pollTimer = setInterval(() => {
-      if (cancelled || es?.readyState === EventSource.OPEN) return;
-      gameAPI.getSession(sessionId, effectivePlayerId).then(updated => { if (!cancelled) setSession(updated); }).catch(() => {});
-    }, 5000);
+      // Waiting-room cancellation is an edge-triggered event and Redis pub/sub
+      // does not replay it to a subscriber that reconnects a moment too late.
+      // Verify pre-game existence even while SSE is open; active games retain
+      // the cheaper reconnect-only polling behavior.
+      if (cancelled || (!isPregame && es?.readyState === EventSource.OPEN)) return;
+      gameAPI.getSession(sessionId, effectivePlayerId)
+        .then(updated => { if (!cancelled) setSession(updated); })
+        .catch((err: any) => {
+          if (!cancelled && err?.response?.status === 404) handleRemoteCancellation();
+        });
+    }, isPregame ? 2000 : 5000);
     connect();
     return () => {
       cancelled = true;
@@ -335,7 +353,15 @@ const App: React.FC = () => {
   const handleGoHome = async () => {
     if (session?.status === 'waiting' && playerColor) {
       selfCancellingSessionRef.current = session.session_id;
-      try { await gameAPI.cancelSession(session.session_id, effectivePlayerId); } catch { /* already cancelled */ }
+      try {
+        await gameAPI.cancelSession(session.session_id, effectivePlayerId);
+      } catch (err: any) {
+        if (err?.response?.status !== 404) {
+          selfCancellingSessionRef.current = null;
+          setError(err?.response?.data?.detail ?? 'Could not leave this pre-game lobby. Please try again.');
+          return;
+        }
+      }
       localStorage.removeItem('worldchess_last_session');
       setRejoinSession(null);
     } else if (session && session.status === 'playing' && playerColor) {
