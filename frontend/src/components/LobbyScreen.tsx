@@ -1,6 +1,7 @@
 /**Lobby screen component */
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { GameSession } from '../types/game';
 import { gameAPI } from '../utils/api';
 import { COUNTRY_DESCRIPTIONS } from '../utils/countryDescriptions';
@@ -153,6 +154,9 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
   useEffect(() => {
     const closeHomePanels = (e: MouseEvent) => {
+      // Configuration drawers live in a portal so moving arena nodes cannot
+      // become their positioning context. Treat drawer clicks as internal.
+      if ((e.target as Element).closest?.('.arena-standalone-drawer')) return;
       if (homeActionsRef.current && !homeActionsRef.current.contains(e.target as Node)) {
         setShowBrowse(false);
         setShowPrivate(false);
@@ -274,13 +278,32 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
     return (
       <div className={`lobby queue-hunt queue-hunt--${queueMeta.tone}`}>
         <div className="queue-hunt-map" aria-hidden="true" />
-        <div className="queue-hunt-radar" aria-hidden="true">
-          <span className="queue-hunt-sweep" />
-          <span className="queue-hunt-ping queue-hunt-ping--one" />
-          <span className="queue-hunt-ping queue-hunt-ping--two" />
-          <span className="queue-hunt-ping queue-hunt-ping--three" />
-          <span className="queue-hunt-royal">♔</span>
-        </div>
+        {searchingQueue === 'ranked' && (
+          <div className="ranked-pairing" aria-hidden="true">
+            <div className="ranked-contender ranked-contender--you"><small>YOUR SEAT</small><span>♔</span><strong>Rating verified</strong></div>
+            <div className="ranked-rating-gate"><i /><b>VS</b><i /><em>CALIBRATING</em></div>
+            <div className="ranked-contender ranked-contender--rival"><small>OPPONENT</small><span>?</span><strong>Finding equal strength</strong></div>
+            <div className="ranked-bracket"><span /><span /><span /><span /></div>
+          </div>
+        )}
+        {searchingQueue === 'casual_random' && (
+          <div className="random-globe" aria-hidden="true">
+            <span className="random-orbit random-orbit--one"><i /></span>
+            <span className="random-orbit random-orbit--two"><i /></span>
+            <span className="random-orbit random-orbit--three"><i /></span>
+            <span className="random-earth">♞</span>
+            <span className="random-flight random-flight--one" />
+            <span className="random-flight random-flight--two" />
+          </div>
+        )}
+        {searchingQueue === 'casual_choice' && (
+          <div className="choice-scout" aria-hidden="true">
+            <div className="choice-passport choice-passport--one"><small>AVAILABLE RULESET</small><strong>FRANCE</strong><span>Royal mobility</span></div>
+            <div className="choice-passport choice-passport--two"><small>AVAILABLE RULESET</small><strong>JAPAN</strong><span>Bishop tactics</span></div>
+            <div className="choice-passport choice-passport--three"><small>AVAILABLE RULESET</small><strong>INDIA</strong><span>Knight defense</span></div>
+            <div className="choice-compass"><span>♕</span><small>SCOUTING TABLES</small></div>
+          </div>
+        )}
         <section className="queue-hunt-copy" aria-live="polite">
           <span className="queue-hunt-eyebrow">{queueMeta.eyebrow}</span>
           <h2>{queueMeta.title}</h2>
@@ -353,11 +376,11 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
           {/* ── Difficulty selector + Play vs Bot ─────────────────── */}
           <div className="home-primary">
             <button className={`arena-mode-trigger${showBotSetup ? ' is-open' : ''}`} onClick={() => setShowBotSetup(value => !value)}>
-              <span className="arena-mode-icon"><UiIcon name="bot" /></span>
-              <span><strong>Bot Match</strong><small>Solo · Choose difficulty</small></span>
-              <span className="arena-mode-arrow">→</span>
+              <span className="qb-icon"><UiIcon name="bot" /></span>
+              <span className="qb-content"><span className="qb-name">Bot Match</span><span className="qb-desc">Solo · Choose difficulty</span></span>
+              <span className="qb-arrow">→</span>
             </button>
-            {showBotSetup && <div className="bot-setup-drawer ha-expand">
+            {showBotSetup && createPortal(<div className="arena-drawer-overlay" onMouseDown={() => setShowBotSetup(false)}><div className="bot-setup-drawer ha-expand arena-standalone-drawer" onMouseDown={e => e.stopPropagation()}>
               <span className="drawer-kicker">PRACTICE CONFIGURATION</span>
               <h3>Challenge the machine</h3>
               <p>Choose how deeply the bot searches before entering the arena.</p>
@@ -403,7 +426,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
             <button className="btn btn-start" onClick={() => launch(`${difficulty.charAt(0).toUpperCase() + difficulty.slice(1)} Bot`, 'practice', () => onCreateBotGame(difficulty))}>
               Start bot match
             </button>
-            </div>}
+            </div></div>, document.body)}
           </div>
 
           {/* ── Queues ───────────────────────────────────────────── */}
@@ -434,7 +457,9 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     <span className="qb-name">Ranked</span>
                     <span className="qb-desc">Rated · Ban 1 · Random country</span>
                   </span>
-                  {!authLoading && !isLoggedIn && <span className="qb-lock">🔒</span>}
+                  {!authLoading && !isLoggedIn
+                    ? <span className="qb-lock" aria-label="Login required">●</span>
+                    : <span className="qb-arrow">→</span>}
                 </button>
                 <button className="queue-btn queue-btn--casual-random" onClick={() => launch('Casual Random', 'casual', () => onJoinQueue('casual_random'))}>
                   <span className="qb-icon"><UiIcon name="dice" /></span>
@@ -442,6 +467,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     <span className="qb-name">Casual Random</span>
                     <span className="qb-desc">Unrated · Ban 1 · Random country</span>
                   </span>
+                  <span className="qb-arrow">→</span>
                 </button>
                 <button className="queue-btn queue-btn--casual-choice" onClick={() => launch('Casual Choice', 'choice', () => onJoinQueue('casual_choice'))}>
                   <span className="qb-icon">🌍</span>
@@ -449,6 +475,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     <span className="qb-name">Casual Choice</span>
                     <span className="qb-desc">Unrated · Pick your country</span>
                   </span>
+                  <span className="qb-arrow">→</span>
                 </button>
                 <button className="queue-lb-btn" onClick={onShowLeaderboard}><UiIcon name="trophy" size={16} /> Leaderboard</button>
               </div>
@@ -494,12 +521,15 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
             <div className="home-action-group">
               <button className={`home-action-btn${showPrivate ? ' is-open' : ''}`} onClick={() => openOnly('private')}>
-                <span className="ha-icon"><UiIcon name="handshake" /></span>
-                <span className="arena-mode-copy"><span className="ha-label">Play a Friend</span><small>Private · Invite or join</small></span>
-                <span className="ha-arrow">{showPrivate ? '▲' : '▼'}</span>
+                <span className="qb-icon"><UiIcon name="handshake" /></span>
+                <span className="qb-content"><span className="qb-name">Play a Friend</span><span className="qb-desc">Private · Invite or join</span></span>
+                <span className="qb-arrow">→</span>
               </button>
-              {showPrivate && (
-                <div className="ha-expand">
+              {showPrivate && createPortal(
+                <div className="arena-drawer-overlay" onMouseDown={() => setShowPrivate(false)}><div className="ha-expand arena-standalone-drawer" onMouseDown={e => e.stopPropagation()}>
+                  <span className="drawer-kicker">PRIVATE TABLE</span>
+                  <h3>Play a friend</h3>
+                  <p>Create a private table or enter an invitation code.</p>
                   <button onClick={() => launch('New Private Match', 'choice', onCreateSession)} className="btn btn-secondary">
                     Create Private Game
                   </button>
@@ -528,7 +558,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       Join
                     </button>
                   </div>
-                </div>
+                </div></div>, document.body
               )}
             </div>
 

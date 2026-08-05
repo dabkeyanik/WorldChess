@@ -157,11 +157,15 @@ def _evaluate(engine: GameEngine, bot_color: Color) -> int:
     # Material remains dominant, but positional terms break the enormous number
     # of equal-material ties that previously made the bot pick the first legal
     # move (often a meaningless edge-pawn move).
-    for piece in engine.board.get_all_pieces(bot_color):
+    bot_pieces = list(engine.board.get_all_pieces(bot_color))
+    opp_pieces = list(engine.board.get_all_pieces(opp_color))
+    total_pieces = len(bot_pieces) + len(opp_pieces)
+
+    for piece in bot_pieces:
         score += PIECE_VALUES.get(piece.type.value, 0)
         center = 7 - (abs(piece.position.file - 3.5) + abs(piece.position.rank - 3.5))
         score += int(center * (4 if piece.type in (PieceType.KNIGHT, PieceType.BISHOP) else 1))
-    for piece in engine.board.get_all_pieces(opp_color):
+    for piece in opp_pieces:
         score -= PIECE_VALUES.get(piece.type.value, 0)
         center = 7 - (abs(piece.position.file - 3.5) + abs(piece.position.rank - 3.5))
         score -= int(center * (4 if piece.type in (PieceType.KNIGHT, PieceType.BISHOP) else 1))
@@ -201,6 +205,37 @@ def _evaluate(engine: GameEngine, bot_color: Color) -> int:
 
     score += capture_pressure[bot_color]
     score -= capture_pressure[opp_color]
+
+    # Opening discipline and queen safety. A shallow search otherwise values a
+    # pawn raid immediately but cannot see that the queen will run out of safe
+    # squares several quiet moves later (the reported ...Qh4/...Qxh2 trap).
+    # Apply the same terms to both sides so alpha-beta can compare plans fairly.
+    if total_pieces >= _OPENING_MIN_PIECES:
+        for color, sign in ((bot_color, 1), (opp_color, -1)):
+            home_rank = 0 if color == Color.WHITE else 7
+            pieces = bot_pieces if color == bot_color else opp_pieces
+            for piece in pieces:
+                if piece.type == PieceType.QUEEN:
+                    distance_from_home = abs(piece.position.rank - home_rank)
+                    # Crossing deep into the opponent camp before pieces are
+                    # developed must earn more than a single pawn to be sound.
+                    score -= sign * distance_from_home * 34
+
+                    old_player = engine.current_player
+                    engine.current_player = color
+                    queen_moves = engine.get_effective_legal_moves(piece)
+                    engine.current_player = old_player
+                    mobility = len(queen_moves)
+                    if mobility <= 1:
+                        score -= sign * 220
+                    elif mobility <= 3:
+                        score -= sign * 110
+
+                # Reward moving minor pieces off their original back rank. This
+                # makes ordinary development beat repeated queen sorties when
+                # no concrete tactic justifies them.
+                if piece.type in (PieceType.KNIGHT, PieceType.BISHOP):
+                    score += sign * (18 if piece.position.rank != home_rank else -8)
     return score
 
 
