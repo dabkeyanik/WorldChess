@@ -1641,10 +1641,20 @@
   .home-time-control>button strong{color:#f0e4c8;font:500 24px/1 Georgia,serif;white-space:nowrap}
   .home-time-control>button small{grid-column:auto;color:#8fa0b0;font-size:8px;letter-spacing:.08em;white-space:nowrap;text-transform:uppercase}
   .home-time-control>button i{position:absolute;bottom:12px;color:#79dca2;font-size:16px;transform:rotate(90deg)}
-  .home-time-control .time-control-menu{z-index:100;top:calc(100% + 18px);left:50%;width:220px;transform:translateX(-50%);text-align:left}
+  .home-time-control .time-control-menu{z-index:100;top:58px;left:50%;width:430px;height:300px;overflow:visible;transform:translateX(-50%);border:0;border-radius:0;background:transparent;box-shadow:none;text-align:left;pointer-events:none}
+  .home-time-control .time-control-menu::before{content:'';position:absolute;left:44px;top:14px;width:340px;height:238px;border:1px solid rgba(214,188,121,.27);border-top-color:transparent;border-radius:0 0 220px 220px;box-shadow:inset 0 -30px 60px rgba(5,17,36,.16)}
+  .home-time-control .time-control-menu::after{content:'SELECT TIME';position:absolute;left:50%;top:248px;transform:translateX(-50%);color:#708397;font:700 8px/1 Inter,sans-serif;letter-spacing:.2em;white-space:nowrap}
+  .home-time-control .time-control-menu button{position:absolute;display:flex;justify-content:center;align-items:center;width:92px;min-height:44px;padding:7px 9px;border:1px solid rgba(121,220,162,.34);border-radius:24px;background:rgba(5,17,36,.97);box-shadow:0 9px 24px rgba(0,0,0,.38);text-align:center;pointer-events:auto;transition:transform .17s ease,border-color .17s ease,background .17s ease}
+  .home-time-control .time-control-menu button:hover,.home-time-control .time-control-menu button.is-active{z-index:2;transform:scale(1.09);border-color:#dfc77f;background:#0a2037;color:#f0e4c8}
+  .home-time-control .time-control-menu button span{font:500 13px/1 Georgia,serif}.home-time-control .time-control-menu button small{display:none}
+  .home-time-control .time-control-menu button:nth-child(1){left:0;top:22px}
+  .home-time-control .time-control-menu button:nth-child(2){left:25px;top:112px}
+  .home-time-control .time-control-menu button:nth-child(3){left:104px;top:190px}
+  .home-time-control .time-control-menu button:nth-child(4){right:104px;top:190px}
+  .home-time-control .time-control-menu button:nth-child(5){right:25px;top:112px}
+  .home-time-control .time-control-menu button:nth-child(6){right:0;top:22px}
 }
 @media(min-width:901px) and (max-aspect-ratio:16/9){
   .home-time-control{left:53%;top:48%;transform:translate(-50%,-50%) scale(.86)}
-  .home-time-control .time-control-menu{transform:translateX(-50%) scale(1.16);transform-origin:top center}
 }
 @media(max-width:760px){.home-time-control{position:relative;left:auto;top:auto;margin:8px 0 14px}.queue-profile{grid-template-columns:repeat(2,1fr)}}
