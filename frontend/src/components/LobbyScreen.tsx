@@ -467,7 +467,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     <span className="qb-name">Casual Random</span>
                     <span className="qb-desc">Unrated · Ban 1 · Random country</span>
                   </span>
-                  <span className="qb-arrow">→</span>
+                  <span className="qb-arrow">←</span>
                 </button>
                 <button className="queue-btn queue-btn--casual-choice" onClick={() => launch('Casual Choice', 'choice', () => onJoinQueue('casual_choice'))}>
                   <span className="qb-icon">🌍</span>
@@ -475,7 +475,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     <span className="qb-name">Casual Choice</span>
                     <span className="qb-desc">Unrated · Pick your country</span>
                   </span>
-                  <span className="qb-arrow">→</span>
+                  <span className="qb-arrow">←</span>
                 </button>
                 <button className="queue-lb-btn" onClick={onShowLeaderboard}><UiIcon name="trophy" size={16} /> Leaderboard</button>
               </div>
@@ -523,7 +523,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
               <button className={`home-action-btn${showPrivate ? ' is-open' : ''}`} onClick={() => openOnly('private')}>
                 <span className="qb-icon"><UiIcon name="handshake" /></span>
                 <span className="qb-content"><span className="qb-name">Play a Friend</span><span className="qb-desc">Private · Invite or join</span></span>
-                <span className="qb-arrow">→</span>
+                <span className="qb-arrow">←</span>
               </button>
               {showPrivate && createPortal(
                 <div className="arena-drawer-overlay" onMouseDown={() => setShowPrivate(false)}><div className="ha-expand arena-standalone-drawer" onMouseDown={e => e.stopPropagation()}>
