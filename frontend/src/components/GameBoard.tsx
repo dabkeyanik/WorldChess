@@ -284,8 +284,9 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     }
   };
 
-  const commitMove = async (from: string, to: string) => {
+  const commitMove = async (from: string, to: string, optimistic = false) => {
     if (!gameState) return;
+    const stateBeforeMove = gameState;
     const movingPiece = gameState.pieces.find((p) => p.position === from);
     const targetPiece = gameState.pieces.find((p) => p.position === to);
     const australiaWhite = gameState.white_country === 'AUSTRALIA';
@@ -304,6 +305,22 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       }
     }
 
+    // Give drag-and-drop immediate visual feedback. The authoritative response
+    // replaces this simple position update, including all country side effects.
+    const mexicanInPlaceCapture = movingPiece?.type === 'pawn' && targetPiece &&
+      (movingPiece.color === 'white' ? gameState.white_country : gameState.black_country) === 'MEXICO';
+    if (optimistic && movingPiece && !isPromotion && !mexicanInPlaceCapture) {
+      setGameState({
+        ...gameState,
+        pieces: [
+          ...gameState.pieces.filter(piece => piece.position !== from && piece.position !== to),
+          { ...movingPiece, position: to, has_moved: true },
+        ],
+      });
+      setSelectedSquare(null);
+      setLegalMoves([]);
+    }
+
     try {
       const newGameState = await gameAPI.makeMove(
         session.session_id,
@@ -318,6 +335,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       setError('');
       if (newGameState.game_over) setGameEnded(true);
     } catch (err) {
+      if (optimistic) setGameState(stateBeforeMove);
       const opponentCountry = playerColor === 'white' ? gameState.black_country : gameState.white_country;
       if (targetPiece && targetPiece.color !== playerColor && opponentCountry === 'INDIA') {
         setError("India's 2-attacker rule: you need a second piece also attacking that square to capture it.");
@@ -412,9 +430,15 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     dragStart.activated = true;
     suppressClickRef.current = true;
     setDraggingSquare(dragStart.from);
+    setDragGhost({ src: dragStart.src, size: dragStart.size, x, y });
+    if (selectedSquare === dragStart.from && legalMoves.length > 0) {
+      // Re-grabbing the currently selected piece should not blink its legal
+      // destinations away or repeat a network request.
+      dragMovesRef.current = Promise.resolve(legalMoves);
+      return;
+    }
     setSelectedSquare(dragStart.from);
     setLegalMoves([]);
-    setDragGhost({ src: dragStart.src, size: dragStart.size, x, y });
     dragMovesRef.current = gameAPI.getLegalMoves(session.session_id, dragStart.from)
       .then((moves) => {
         setLegalMoves(moves);
@@ -456,14 +480,21 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
 
     const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('.square');
     const targetSquare = target?.dataset.square;
-    const moves = await dragMovesRef.current;
 
+    // Always end the visual drag before doing any network work. Previously an
+    // awaited legal-move request left the ghost attached to the cursor.
     dragStartRef.current = null;
     setDraggingSquare(null);
     setDragGhost(null);
     window.setTimeout(() => { suppressClickRef.current = false; }, 0);
+
+    // Dropping back on the source is a no-op, not a deselection. Keep the same
+    // piece and its destination markers selected.
+    if (!targetSquare || targetSquare === dragStart.from) return;
+
+    const moves = legalMoves.includes(targetSquare) ? legalMoves : await dragMovesRef.current;
     if (targetSquare && moves.includes(targetSquare)) {
-      await commitMove(dragStart.from, targetSquare);
+      await commitMove(dragStart.from, targetSquare, true);
     }
   };
 
