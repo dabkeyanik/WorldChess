@@ -39,6 +39,7 @@ export interface GameState {
 }
 
 export interface GameSession {
+  archive_game_id?: number;
   session_id: string;
   white_player_id: string | null;
   black_player_id: string | null;
