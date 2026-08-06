@@ -45,7 +45,8 @@ const App: React.FC = () => {
   const [needsProfile, setNeedsProfile] = useState(false);
 
   // Friends state
-  const [showFriendsPanel, setShowFriendsPanel] = useState(false);
+  const [showFriendsPanel, setShowFriendsPanel] = useState(() => window.location.pathname.startsWith('/friends'));
+  const [friendsView, setFriendsView] = useState<'network' | 'explore'>(() => window.location.pathname === '/friends/explore' ? 'explore' : 'network');
   const [friendsData, setFriendsData] = useState<FriendsData>(EMPTY_FRIENDS);
 
   const [playerColor, setPlayerColor] = useState<'white' | 'black' | null>(null);
@@ -59,8 +60,8 @@ const App: React.FC = () => {
   const [connectionState, setConnectionState] = useState<'live' | 'connecting' | 'reconnecting'>('connecting');
   const [searchingQueue, setSearchingQueue] = useState<'ranked' | 'casual_random' | 'casual_choice' | null>(null);
   const queueTimeRef = useRef({ timeSeconds: 900, incrementSeconds: 0 });
-  const [showLeaderboard, setShowLeaderboard] = useState(false);
-  const [showCodex, setShowCodex] = useState(false);
+  const [showLeaderboard, setShowLeaderboard] = useState(() => window.location.pathname === '/leaderboard');
+  const [showCodex, setShowCodex] = useState(() => window.location.pathname === '/codex');
   const [showAnalysisLab, setShowAnalysisLab] = useState(() => window.location.pathname === '/studio');
   const [profileUsername,setProfileUsername] = useState<string|null>(() => window.location.pathname.startsWith('/profile/') ? decodeURIComponent(window.location.pathname.slice(9)) : null);
   const [archivedReview,setArchivedReview] = useState<GameSession|null>(null);
@@ -79,8 +80,13 @@ const App: React.FC = () => {
 
   useEffect(() => {
     const syncStudioRoute = () => {
-      setShowAnalysisLab(window.location.pathname === '/studio');
-      setProfileUsername(window.location.pathname.startsWith('/profile/') ? decodeURIComponent(window.location.pathname.slice(9)) : null);
+      const path = window.location.pathname;
+      setShowAnalysisLab(path === '/studio');
+      setProfileUsername(path.startsWith('/profile/') ? decodeURIComponent(path.slice(9)) : null);
+      setShowFriendsPanel(path.startsWith('/friends'));
+      setFriendsView(path === '/friends/explore' ? 'explore' : 'network');
+      setShowLeaderboard(path === '/leaderboard');
+      setShowCodex(path === '/codex');
     };
     window.addEventListener('popstate', syncStudioRoute);
     return () => window.removeEventListener('popstate', syncStudioRoute);
@@ -97,6 +103,13 @@ const App: React.FC = () => {
   };
   const openProfile=(username:string)=>{window.history.pushState({},'',`/profile/${encodeURIComponent(username)}`);setProfileUsername(username)};
   const closeProfile=()=>{window.history.pushState({},'','/');setProfileUsername(null)};
+  const openFriends=(view:'network'|'explore'='network')=>{const path=view==='explore'?'/friends/explore':'/friends';window.history.pushState({},'',path);setFriendsView(view);setShowFriendsPanel(true);setProfileUsername(null)};
+  const closeFriends=()=>{window.history.pushState({},'','/');setShowFriendsPanel(false)};
+  const changeFriendsView=(view:'network'|'explore')=>{window.history.pushState({},'',view==='explore'?'/friends/explore':'/friends');setFriendsView(view)};
+  const openLeaderboard=()=>{window.history.pushState({},'','/leaderboard');setShowLeaderboard(true)};
+  const closeLeaderboard=()=>{window.history.pushState({},'','/');setShowLeaderboard(false)};
+  const openCodex=()=>{window.history.pushState({},'','/codex');setShowCodex(true)};
+  const closeCodex=()=>{window.history.pushState({},'','/');setShowCodex(false)};
   const openArchivedReview=async(gameId:number)=>{try{const archived=await authApi.getArchivedGame(gameId);setArchivedReview(archived);setProfileUsername(null);window.history.pushState({},'','/studio');setShowAnalysisLab(true)}catch{setError('This older game does not have a permanent move archive.')}};
 
   // Auth init via Supabase — must complete before session rejoin runs
@@ -377,6 +390,10 @@ const App: React.FC = () => {
 
   const handleGoHome = async () => {
     setShowAnalysisLab(false);
+    setShowFriendsPanel(false);
+    setProfileUsername(null);
+    setShowLeaderboard(false);
+    setShowCodex(false);
     if (session?.status === 'waiting' && playerColor) {
       selfCancellingSessionRef.current = session.session_id;
       try {
@@ -778,7 +795,7 @@ const App: React.FC = () => {
               <>
                 <button
                   className="fp-toggle-btn"
-                  onClick={() => setShowFriendsPanel(v => !v)}
+                  onClick={() => showFriendsPanel ? closeFriends() : openFriends('network')}
                   title="Friends"
                 >
                   <UiIcon name="friends" />
@@ -830,9 +847,9 @@ const App: React.FC = () => {
             searchingQueue={searchingQueue}
             onJoinQueue={handleJoinQueue}
             onLeaveQueue={handleLeaveQueue}
-            onShowLeaderboard={() => setShowLeaderboard(true)}
+            onShowLeaderboard={openLeaderboard}
             onOpenAnalysis={openStudio}
-            onOpenCodex={() => setShowCodex(true)}
+            onOpenCodex={openCodex}
             rejoinSession={rejoinSession}
             onRejoin={handleRejoin}
             onDismissRejoin={handleDeclineRejoin}
@@ -863,12 +880,12 @@ const App: React.FC = () => {
       )}
 
       {showLeaderboard && (
-        <Leaderboard currentUserId={authUser?.id} onClose={() => setShowLeaderboard(false)} />
+        <Leaderboard currentUserId={authUser?.id} onClose={closeLeaderboard} />
       )}
 
-      {showCodex && <CountryCodex onClose={() => setShowCodex(false)} />}
+      {showCodex && <CountryCodex onClose={closeCodex} />}
       {showAnalysisLab && <React.Suspense fallback={<div className="analysis-loading" role="status">Preparing Position Studio…</div>}><AnalysisLab session={archivedReview??session} onClose={closeStudio} /></React.Suspense>}
-      {profileUsername&&<React.Suspense fallback={<div className="analysis-loading" role="status">Loading player profile…</div>}><ProfilePage username={profileUsername} isMine={profileUsername.toLowerCase()===authUser?.username.toLowerCase()} onClose={closeProfile} onLogout={handleLogout} onAnalyze={openArchivedReview} onViewProfile={openProfile}/></React.Suspense>}
+      {profileUsername&&<React.Suspense fallback={<div className="analysis-loading" role="status">Loading player profile…</div>}><ProfilePage username={profileUsername} isMine={profileUsername.toLowerCase()===authUser?.username.toLowerCase()} onClose={closeProfile} onExplore={()=>openFriends('explore')} onLogout={handleLogout} onAnalyze={openArchivedReview} onViewProfile={openProfile}/></React.Suspense>}
 
       {matchReveal && (() => {
         const mine = matchReveal.color === 'white' ? matchReveal.session.white_username : matchReveal.session.black_username;
@@ -896,7 +913,10 @@ const App: React.FC = () => {
           authUser={authUser}
           authToken={authToken}
           friendsData={friendsData}
-          onClose={() => setShowFriendsPanel(false)}
+          view={friendsView}
+          onViewChange={changeFriendsView}
+          onViewProfile={(username) => { setShowFriendsPanel(false); openProfile(username); }}
+          onClose={closeFriends}
           onChallengeFriend={handleChallengeFriend}
           onAcceptInvite={handleAcceptInvite}
           onDeclineInvite={handleDeclineInvite}
