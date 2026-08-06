@@ -65,6 +65,7 @@ export default function AnalysisLab({session,onClose}:{session:GameSession|null;
   const reviewCacheKey=session?`worldchess_review_${session.session_id}_v3`:'';
   const [reviewEvals,setReviewEvals]=useState<Record<number,Result>>(()=>{if(!reviewCacheKey)return{};try{return JSON.parse(sessionStorage.getItem(reviewCacheKey)??'{}')}catch{return{}}});
   const [reviewProgress,setReviewProgress]=useState(()=>Object.keys(reviewEvals).length);
+  const [analysisRefresh,setAnalysisRefresh]=useState(0);
   const history=source?.move_history??[]; const [ply,setPly]=useState(Math.max(0,history.length-1));
   const requestId=useRef(0); const map=useMemo(()=>new Map(pieces.map(p=>[p.position,p])),[pieces]);
   const analyzeRecordedPly=(analysisDepth:number,index:number)=>session?.archive_game_id
@@ -99,7 +100,7 @@ export default function AnalysisLab({session,onClose}:{session:GameSession|null;
     if(session?.status!=='finished'||history.length<2)return;let cancelled=false;
     (async()=>{try{const data=session.archive_game_id?await gameAPI.reviewArchivedGame(session.archive_game_id):await gameAPI.reviewSession(session.session_id);if(cancelled)return;const cache=Object.fromEntries((data.analyses as Result[]).map((analysis,index)=>[index,analysis]));setReviewEvals(cache);setReviewProgress(Math.min(history.length,data.analyses.length));try{sessionStorage.setItem(reviewCacheKey,JSON.stringify(cache))}catch{}}catch{const cache:Record<number,Result>={...reviewEvals};for(let i=0;i<history.length;i++){if(cancelled)return;if(cache[i])continue;try{cache[i]=await analyzeRecordedPly(1,i)}catch{}setReviewEvals({...cache});setReviewProgress(i+1)}}})();
     return()=>{cancelled=true};
-  },[session?.session_id,session?.status,history.length,reviewCacheKey]);
+  },[session?.session_id,session?.status,history.length,reviewCacheKey,analysisRefresh]);
 
   useEffect(()=>{
     if(!pieces.length){setResult(null);setBusy(false);return;}
@@ -112,7 +113,7 @@ export default function AnalysisLab({session,onClose}:{session:GameSession|null;
     }catch(e:any){if(id===requestId.current){setResult(null);setError(e?.response?.data?.detail??'Add both royal pieces to analyze this position.');}}
     finally{if(id===requestId.current)setBusy(false);}},studioTab==='review'?100:350);
     return()=>window.clearTimeout(timer);
-  },[pieces,whiteCountry,blackCountry,side,depth,ply,custom,session,engineState]);
+  },[pieces,whiteCountry,blackCountry,side,depth,ply,custom,session,engineState,analysisRefresh]);
 
   const ordered=Array.from({length:64},(_,i)=>{const row=Math.floor(i/8),col=i%8,file=flipped?7-col:col,rank=flipped?row:7-row;return {file,rank,pos:`${'abcdefgh'[file]}${rank+1}`};});
   const lines=result?.top_lines?.length?result.top_lines:(result?.best_move?[{score_pawns:result.score_pawns,move:result.best_move,principal_variation:result.principal_variation}]:[]);
@@ -139,7 +140,7 @@ export default function AnalysisLab({session,onClose}:{session:GameSession|null;
         <aside className="analysis-console">
           <div className="analysis-console-head"><div><small>WORLDCHESS ENGINE</small><strong>Position Studio</strong></div><div className="analysis-engine-state"><span className={busy?'thinking':''}/><b>{busy?'Engine thinking':'Live analysis'}</b><small>Depth {result?.depth??depth}</small></div><button onClick={onClose}>Close</button></div>
           <nav className="analysis-tabs" aria-label="Studio mode">{(['studio','review'] as StudioTab[]).map(tab=><button key={tab} disabled={tab==='review'&&!history.length} className={studioTab===tab?'active':''} onClick={()=>{setStudioTab(tab);setPlaying(false)}}>{tab==='review'?'Game review':'Position studio'}</button>)}</nav>
-          <div className="analysis-context"><small>{studioTab==='review'?'GAME REVIEW':'LIVE POSITION STUDIO'}</small><strong>{studioTab==='review'?'Every move, explained':'Build. Move. Analyze.'}</strong><p>{studioTab==='review'?'Navigate the finished game and inspect turning points.':'The engine updates automatically while you arrange or explore the position.'}</p>{!history.length&&<p className="analysis-review-hint">Game Review unlocks when you open Studio from a finished game.</p>}</div>
+          <div className="analysis-context"><small>{studioTab==='review'?'GAME REVIEW':'LIVE POSITION STUDIO'}</small><strong>{studioTab==='review'?'Every move, explained':'Build. Move. Analyze.'}</strong><p>{studioTab==='review'?'Navigate the finished game and inspect turning points.':'The engine updates automatically while you arrange or explore the position.'}</p>{studioTab==='review'&&history.length>1&&<button className="analysis-refresh" disabled={busy||reviewProgress<history.length} onClick={()=>{try{sessionStorage.removeItem(reviewCacheKey)}catch{}setReviewEvals({});setReviewProgress(0);setResult(null);setError('');setAnalysisRefresh(value=>value+1)}}>{busy||reviewProgress<history.length?'Analyzing game…':'Refresh analysis'}</button>}{!history.length&&<p className="analysis-review-hint">Game Review unlocks when you open Studio from a finished game.</p>}</div>
           {setupMode&&
           <div className="analysis-position-config"><label>White nation<select value={whiteCountry} onChange={e=>changeCountry('white',e.target.value)}>{countries.map(c=><option key={c} value={c}>{COUNTRY_DESCRIPTIONS[c]?.name??c}</option>)}</select></label><label>Black nation<select value={blackCountry} onChange={e=>changeCountry('black',e.target.value)}>{countries.map(c=><option key={c} value={c}>{COUNTRY_DESCRIPTIONS[c]?.name??c}</option>)}</select></label><label>Turn<select value={side} onChange={e=>{setSide(e.target.value as 'white'|'black');setCustom(true)}}><option value="white">White to move</option><option value="black">Black to move</option></select></label><label>Search<select value={depth} onChange={e=>setDepth(Number(e.target.value))}><option value="2">Quick</option><option value="3">Balanced</option><option value="4">Deep</option></select></label></div>
           }

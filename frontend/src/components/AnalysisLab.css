@@ -46,6 +46,7 @@
 .analysis-square.analysis-legal::after{content:'';position:absolute;z-index:5;width:18%;height:18%;border-radius:50%;background:rgba(44,135,91,.72);box-shadow:0 0 0 4px rgba(121,220,162,.12);pointer-events:none}.analysis-square.analysis-capture::after{width:72%;height:72%;border:5px solid rgba(73,181,123,.76);background:transparent;box-sizing:border-box}.analysis-square img[draggable="true"]{cursor:grab}.analysis-square img[draggable="true"]:active{cursor:grabbing}
 
 .analysis-lines{min-width:0}.analysis-line{grid-template-columns:24px 50px minmax(0,1fr)}.analysis-line p{max-width:100%;overflow-x:auto;overflow-y:hidden;padding:5px 0;scrollbar-width:thin;scrollbar-color:rgba(121,220,162,.25) transparent}.analysis-line p button{flex:0 0 auto}.analysis-lines>header small{min-width:92px;text-align:right}
+.analysis-refresh{min-height:34px;margin-top:11px;padding:0 13px;border:1px solid rgba(121,220,162,.32);border-radius:4px;background:rgba(121,220,162,.07);color:#79dca2;cursor:pointer;font:700 8px Inter,sans-serif;letter-spacing:.09em;text-transform:uppercase}.analysis-refresh:hover{border-color:#79dca2;background:rgba(121,220,162,.12)}.analysis-refresh:disabled{opacity:.45;cursor:wait}
 
 /* Review cards own an opaque layer so a long ledger cannot bleed through them. */
 .selected-move-analysis,.analysis-game-summary{position:relative;z-index:3;background:#061329}
