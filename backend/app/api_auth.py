@@ -110,10 +110,15 @@ async def archived_game_analysis(game_id: int, depth: int = 3, ply: int | None =
             engine = bot.position_at_ply(engine, ply)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
-    result = await asyncio.to_thread(bot.analyze_position, engine, depth,
-                                     min(2.0, .35 + depth * .35))
-    result['engine_state'] = engine.to_persistence_dict()
-    return result
+    job_key = f"archive:{game_id}"
+    cancel = bot.begin_analysis_job(job_key)
+    try:
+        result = await asyncio.to_thread(bot.analyze_position, engine, depth,
+                                         min(2.0, .35 + depth * .35), cancel)
+        result['engine_state'] = engine.to_persistence_dict()
+        return result
+    finally:
+        bot.finish_analysis_job(job_key, cancel)
 
 
 @router.get('/games/{game_id}/review')

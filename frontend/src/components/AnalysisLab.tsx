@@ -7,7 +7,7 @@ import './AnalysisLab.css';
 type Tool = 'erase' | `${'white'|'black'}-${GamePiece['type']}`;
 type Move = {from:string;to:string;promotion?:string|null;notation?:string};
 type EngineLine = {score_pawns:number;move:Move;principal_variation?:Move[]};
-type Result = {score_pawns:number;depth:number;engine:string;best_move:Move|null;principal_variation:Move[];top_lines?:EngineLine[];engine_state?:Record<string,unknown>;move_quality?:{classification:Classification;regret:number;expected_before:number;expected_after:number;confidence?:'preliminary'|'medium'|'high';completed_depth?:number}};
+type Result = {score_pawns:number;depth:number;completed_depth?:number;nodes?:number;elapsed_ms?:number;transposition_hits?:number;preliminary?:boolean;fallback_used?:boolean;engine:string;best_move:Move|null;principal_variation:Move[];top_lines?:EngineLine[];engine_state?:Record<string,unknown>;move_quality?:{classification:Classification;regret:number;expected_before:number;expected_after:number;confidence?:'preliminary'|'medium'|'high';completed_depth?:number}};
 type Classification='best'|'excellent'|'good'|'inaccuracy'|'mistake'|'blunder';
 type StudioTab='review'|'studio';
 const ANALYSIS_THRESHOLDS={excellent:.15,good:.4,inaccuracy:.9,mistake:1.8};
@@ -67,10 +67,10 @@ export default function AnalysisLab({session,onClose}:{session:GameSession|null;
   const [reviewProgress,setReviewProgress]=useState(()=>Object.keys(reviewEvals).length);
   const [analysisRefresh,setAnalysisRefresh]=useState(0);
   const history=source?.move_history??[]; const [ply,setPly]=useState(Math.max(0,history.length-1));
-  const requestId=useRef(0); const map=useMemo(()=>new Map(pieces.map(p=>[p.position,p])),[pieces]);
-  const analyzeRecordedPly=(analysisDepth:number,index:number)=>session?.archive_game_id
-    ?gameAPI.analyzeArchivedGame(session.archive_game_id,analysisDepth,index)
-    :gameAPI.analyzeSession(session!.session_id,analysisDepth,index);
+  const requestId=useRef(0),analysisKey=useRef(`studio-${Math.random().toString(36).slice(2)}`); const map=useMemo(()=>new Map(pieces.map(p=>[p.position,p])),[pieces]);
+  const analyzeRecordedPly=(analysisDepth:number,index:number,signal?:AbortSignal)=>session?.archive_game_id
+    ?gameAPI.analyzeArchivedGame(session.archive_game_id,analysisDepth,index,signal)
+    :gameAPI.analyzeSession(session!.session_id,analysisDepth,index,signal);
   useEffect(()=>{gameAPI.getCountries().then(setCountries).catch(()=>setError('Country data is unavailable.'));},[]);
   useEffect(()=>{if(session)return;gameAPI.getAnalysisSetup(whiteCountry,blackCountry).then(data=>setPieces(data.pieces)).catch(()=>setError('Could not load the opening formation.'));},[]);
 
@@ -105,15 +105,16 @@ export default function AnalysisLab({session,onClose}:{session:GameSession|null;
 
   useEffect(()=>{
     if(!pieces.length){setResult(null);setBusy(false);return;}
-    const id=++requestId.current;setBusy(true);setError('');
+    const id=++requestId.current,controller=new AbortController();setBusy(true);setError('');
     const timer=window.setTimeout(async()=>{try{
-      const data=session&&studioTab==='review'&&!custom
-        ?await analyzeRecordedPly(depth,ply)
-        :await gameAPI.analyzeLab({white_country:whiteCountry,black_country:blackCountry,side_to_move:side,pieces,depth,engine_state:engineState});
-      if(id===requestId.current)setResult(data);
-    }catch(e:any){if(id===requestId.current){setResult(null);setError(e?.response?.data?.detail??'Add both royal pieces to analyze this position.');}}
+      const request=(requestedDepth:number)=>session&&studioTab==='review'&&!custom
+        ?analyzeRecordedPly(requestedDepth,ply,controller.signal)
+        :gameAPI.analyzeLab({white_country:whiteCountry,black_country:blackCountry,side_to_move:side,pieces,depth:requestedDepth,engine_state:engineState,analysis_key:analysisKey.current},controller.signal);
+      const quick=await request(1);if(id===requestId.current)setResult(quick);
+      if(depth>1&&!controller.signal.aborted){const deep=await request(depth);if(id===requestId.current)setResult(deep)}
+    }catch(e:any){if(id===requestId.current&&!controller.signal.aborted){setResult(null);setError(e?.response?.data?.detail??'Add both royal pieces to analyze this position.');}}
     finally{if(id===requestId.current)setBusy(false);}},studioTab==='review'?100:350);
-    return()=>window.clearTimeout(timer);
+    return()=>{window.clearTimeout(timer);controller.abort()};
   },[pieces,whiteCountry,blackCountry,side,depth,ply,custom,session,engineState,analysisRefresh]);
 
   const ordered=Array.from({length:64},(_,i)=>{const row=Math.floor(i/8),col=i%8,file=flipped?7-col:col,rank=flipped?row:7-row;return {file,rank,pos:`${'abcdefgh'[file]}${rank+1}`};});
@@ -148,7 +149,7 @@ export default function AnalysisLab({session,onClose}:{session:GameSession|null;
           }
           {setupMode&&<><p className="analysis-formation-note"><strong>{COUNTRY_DESCRIPTIONS[whiteCountry]?.name??whiteCountry}</strong> uses its real variant opening. Some nations deliberately start on unusual ranks or replace standard pieces.</p><button className={`analysis-play-position${playMode?' active':''}`} onClick={()=>{setPlayMode(v=>!v);setSelectedSquare(null)}}>{playMode?'Return to setup':'Play from this position'}</button><section className="analysis-board-actions"><button onClick={()=>setFlipped(v=>!v)}>Flip board</button><button disabled={playMode||!undoStack.length} onClick={()=>{const prior=undoStack[undoStack.length-1];if(prior){setPieces(prior);setUndoStack(s=>s.slice(0,-1))}}}>Undo edit</button><button disabled={playMode} onClick={()=>{setUndoStack(s=>[...s,pieces]);setPieces([]);setCustom(true);setEngineState(null)}}>Clear board</button><button disabled={playMode} onClick={resetFormation}>Reset formation</button></section></>}
           {studioTab==='review'&&reviewBranch&&<section className="analysis-universe active"><header><div><small>ALTERNATE LINE</small><strong>Branch from {branchBasePly===0?'the opening':`move ${branchBasePly}`}</strong></div><button onClick={()=>goToPly(branchBasePly!)}>Return to game</button></header><div className="analysis-branch-track"><button onClick={()=>{if(branchBasePly===null)return;setPieces(history[branchBasePly].pieces);setSide(history[branchBasePly].player?history[branchBasePly].player==='white'?'black':'white':'white');setEngineState(branchRootState);setVariation([]);setCustom(true);setSelectedSquare(null);setLegalMoves([])}}>Recorded position</button>{variation.map((move,i)=><button key={i} onClick={()=>{setPieces(move.pieces);setSide(move.side);setEngineState(move.engineState);setVariation(v=>v.slice(0,i+1));setCustom(true);setSelectedSquare(null);setLegalMoves([])}}>{i+1}. {move.notation}</button>)}</div><p>Keep moving either side. The engine and outcome chances update after every legal move.</p></section>}
-          <section className="analysis-lines"><header><span>SEARCHED CONTINUATIONS · {Math.min(5,lines.length)} LINES</span><small>{busy?'Refreshing…':`Depth ${result?.depth??'—'} · updates automatically`}</small></header>{error?<p className="analysis-error">{error}</p>:lines.length?lines.slice(0,5).map((line,i)=>{const pv=line.principal_variation?.length?line.principal_variation:[line.move];return <div className={`analysis-line ${selectedLine===i?'active':''}`} onClick={()=>setSelectedLine(i)} key={i}><em>{i+1}</em><strong>{line.score_pawns>0?'+':''}{line.score_pawns}</strong><p>{pv.map((m,j)=><button key={`${m.from}${m.to}${j}`} onClick={e=>{e.stopPropagation();void playLine(pv,j)}} title="Play line through this move">{m.notation??`${m.from}${m.to}${m.promotion?.[0]??''}`}</button>)}</p></div>}):<p className="analysis-empty">The engine will begin when the position is valid.</p>}</section>
+          <section className="analysis-lines"><header><span>SEARCHED CONTINUATIONS · {Math.min(5,lines.length)} LINES</span><small>{busy&&result?'Deepening…':busy?'Finding first line…':`${result?.preliminary?'Preliminary · ':''}depth ${result?.completed_depth??result?.depth??'—'} · ${result?.nodes??0} nodes · ${result?.elapsed_ms??0}ms`}</small></header>{error?<p className="analysis-error">{error}</p>:lines.length?lines.slice(0,5).map((line,i)=>{const pv=line.principal_variation?.length?line.principal_variation:[line.move];return <div className={`analysis-line ${selectedLine===i?'active':''}`} onClick={()=>setSelectedLine(i)} key={i}><em>{i+1}</em><strong>{line.score_pawns>0?'+':''}{line.score_pawns}</strong><p>{pv.map((m,j)=><button key={`${m.from}${m.to}${j}`} onClick={e=>{e.stopPropagation();void playLine(pv,j)}} title="Play line through this move">{m.notation??`${m.from}${m.to}${m.promotion?.[0]??''}`}</button>)}</p></div>}):<p className="analysis-empty">The engine will begin when the position is valid.</p>}</section>
           {playMode&&!reviewBranch&&<section className="analysis-variation"><header><span>YOUR VARIATION</span><small>{side} to move</small></header><p>{variation.length?variation.map((move,i)=><span key={i}>{i+1}. {move.notation}</span>):'Select a piece, then its destination—or click an engine continuation.'}</p></section>}
           {history.length>0&&studioTab==='review'&&<section className="analysis-move-ledger"><header><span>MOVE LEDGER</span><small>{session?.status==='finished'&&reviewProgress<history.length?`Analyzing ${reviewProgress} of ${history.length}`:'Click any move to review'}</small></header>{session?.status==='finished'&&reviewProgress<history.length&&<div className="review-progress"><span style={{width:`${reviewProgress/history.length*100}%`}}/></div>}<div>{history.map((entry,i)=>{const analysis=moveAnalysis(i);return <button key={i} className={`${ply===i?'active ':''}${analysis?`move-${analysis.classification}`:''}`} onClick={()=>goToPly(i)}><em>{i===0?'START':`${Math.ceil(i/2)}${entry.player==='black'?'…':'.'}`}</em><strong>{entry.notation??'Initial position'}</strong>{analysis&&<small>{classificationLabel[analysis.classification]}</small>}</button>})}</div></section>}
           {history.length>1&&!setupMode&&ply>0&&(()=>{const a=moveAnalysis(ply);return a?<section className={`selected-move-analysis move-${a.classification}`}><header><span>{a.quality?.confidence==='preliminary'?'PRELIMINARY · ':''}{classificationLabel[a.classification]}</span><strong>{history[ply].notation}</strong></header><div><p><small>BEST OUTCOME</small>{a.quality?`${Math.round(a.quality.expected_before*100)}%`:`${a.before.score_pawns>0?'+':''}${a.before.score_pawns}`}</p><p><small>AFTER MOVE</small>{a.quality?`${Math.round(a.quality.expected_after*100)}%`:`${a.after.score_pawns>0?'+':''}${a.after.score_pawns}`}</p><p><small>OUTCOME LOST</small>{a.quality?`${(a.loss*100).toFixed(1)}%`:a.loss.toFixed(2)}</p></div><p>{a.classification==='best'?'This matched the strongest continuation found.':a.classification==='excellent'||a.classification==='good'?'This stayed close to the strongest continuation found.':`The engine preferred ${a.after.best_move?.notation??'another move'} because it preserved more of the mover’s expected result.`}</p>{a.after.best_move&&<small>Try: {a.after.best_move.notation??`${a.after.best_move.from} → ${a.after.best_move.to}`} · click or drag a piece on the board to test it</small>}</section>:null})()}

@@ -109,8 +109,41 @@ def _find_winning_move(
 # Search helpers
 # ---------------------------------------------------------------------------
 
+_analysis_jobs: dict[str, threading.Event] = {}
+_analysis_jobs_lock = threading.Lock()
+_search_metrics = threading.local()
+
+
+def begin_analysis_job(key: str) -> threading.Event:
+    """Cancel an obsolete analysis and register its replacement."""
+    event = threading.Event()
+    with _analysis_jobs_lock:
+        previous = _analysis_jobs.get(key)
+        if previous:
+            previous.set()
+        _analysis_jobs[key] = event
+    return event
+
+
+def finish_analysis_job(key: str, event: threading.Event) -> None:
+    with _analysis_jobs_lock:
+        if _analysis_jobs.get(key) is event:
+            _analysis_jobs.pop(key, None)
+
+
+def _interactive_analysis_busy() -> bool:
+    with _analysis_jobs_lock:
+        return bool(_analysis_jobs)
+
+
+def _metric(name: str, amount: int = 1) -> None:
+    metrics = getattr(_search_metrics, "current", None)
+    if metrics is not None:
+        metrics[name] = metrics.get(name, 0) + amount
+
 def _copy_engine_for_search(engine: GameEngine) -> GameEngine:
     """Deepcopy the engine without move history — significantly faster."""
+    _metric("engine_clones")
     hist, log, snap = engine.move_history, engine.move_log, engine._initial_snapshot
     engine.move_history = engine.move_log = engine._initial_snapshot = []
     sim = copy.deepcopy(engine)
@@ -153,6 +186,7 @@ def _apply_move_sim(engine: GameEngine, move: Move) -> None:
 
 
 def _evaluate(engine: GameEngine, bot_color: Color) -> int:
+    _metric("evaluations")
     opp_color = Color.BLACK if bot_color == Color.WHITE else Color.WHITE
     score = 0
     # Material remains dominant, but positional terms break the enormous number
@@ -242,6 +276,7 @@ def _evaluate(engine: GameEngine, bot_color: Color) -> int:
 
 def _sorted_moves(engine: GameEngine) -> List[Move]:
     """Legal moves for the current player, captures sorted first."""
+    _metric("legal_move_generations")
     moves: List[Move] = []
     for piece in engine.board.get_all_pieces(engine.current_player):
         moves.extend(engine.get_effective_legal_moves(piece))
@@ -287,6 +322,18 @@ def _search_key(engine: GameEngine) -> tuple:
 
 class _SearchAborted(Exception):
     pass
+
+
+class _CombinedStop:
+    def __init__(self, external: Optional[threading.Event] = None):
+        self.local = threading.Event()
+        self.external = external
+
+    def set(self) -> None:
+        self.local.set()
+
+    def is_set(self) -> bool:
+        return self.local.is_set() or bool(self.external and self.external.is_set())
 
 
 def _quiescence(
@@ -351,6 +398,7 @@ def _alpha_beta(
     stop: threading.Event,
     tt: Optional[dict] = None,
 ) -> int:
+    _metric("nodes")
     if stop.is_set():
         raise _SearchAborted()
 
@@ -365,6 +413,7 @@ def _alpha_beta(
     cached = tt.get(key) if tt is not None else None
     tt_move = None
     if cached and cached[0] >= depth:
+        _metric("transposition_hits")
         _, cached_score, bound, tt_move = cached
         if bound == 'exact':
             return cached_score
@@ -482,7 +531,8 @@ def _run_search(engine: GameEngine, bot_color: Color, max_depth: int) -> Optiona
 
 
 def analyze_position(engine: GameEngine, max_depth: int = 3,
-                     time_limit: float = 4.0) -> dict:
+                     time_limit: float = 4.0,
+                     cancel_event: Optional[threading.Event] = None) -> dict:
     """Return a variant-aware evaluation and principal variation.
 
     Scores are always from White's point of view, which keeps the evaluation
@@ -490,6 +540,11 @@ def analyze_position(engine: GameEngine, max_depth: int = 3,
     searching the resulting position; this is deliberately bounded so an
     analysis request cannot monopolise a web worker.
     """
+    started = _time.monotonic()
+    _search_metrics.current = {
+        "nodes": 0, "engine_clones": 0, "legal_move_generations": 0,
+        "evaluations": 0, "transposition_hits": 0,
+    }
     root = _copy_engine_for_search(engine)
     perspective = root.current_player
     deadline = _time.monotonic() + max(0.5, min(time_limit, 8.0))
@@ -498,6 +553,8 @@ def analyze_position(engine: GameEngine, max_depth: int = 3,
     tt: dict = {}
     score = _evaluate(root, perspective)
     completed_depth = 0
+    fallback_used = False
+    all_root_moves_completed = False
 
     for ply in range(max(1, min(max_depth, 5))):
         remaining = deadline - _time.monotonic()
@@ -516,7 +573,7 @@ def analyze_position(engine: GameEngine, max_depth: int = 3,
                 _apply_move_sim(candidate_sim, candidate_move)
                 candidate_score = _evaluate(candidate_sim, Color.WHITE)
                 root_candidates.append((candidate_score, candidate_move))
-        stop = threading.Event()
+        stop = _CombinedStop(cancel_event)
         timer = threading.Timer(remaining, stop.set)
         timer.daemon = True
         timer.start()
@@ -528,6 +585,7 @@ def analyze_position(engine: GameEngine, max_depth: int = 3,
         fallback = _copy_engine_for_search(root)
         _apply_move_sim(fallback, best)
         best_score = _evaluate(fallback, root.current_player)
+        searched_roots = 0
         try:
             search_depth = max(1, min(max_depth - ply, 3))
             for move in legal:
@@ -539,6 +597,7 @@ def analyze_position(engine: GameEngine, max_depth: int = 3,
                     sim, search_depth - 1, -999999, 999999, False,
                     root.current_player, stop, tt,
                 )
+                searched_roots += 1
                 if ply == 0:
                     white_score = candidate if perspective == Color.WHITE else -candidate
                     for index, (_, seeded_move) in enumerate(root_candidates):
@@ -549,7 +608,7 @@ def analyze_position(engine: GameEngine, max_depth: int = 3,
                 if candidate > best_score:
                     best_score, best = candidate, move
         except _SearchAborted:
-            pass
+            fallback_used = True
         finally:
             timer.cancel()
             stop.set()
@@ -562,7 +621,8 @@ def analyze_position(engine: GameEngine, max_depth: int = 3,
         })
         if ply == 0:
             score = best_score if perspective == Color.WHITE else -best_score
-            completed_depth = search_depth
+            all_root_moves_completed = searched_roots == len(legal)
+            completed_depth = search_depth if all_root_moves_completed else 0
         _apply_move_sim(root, best)
 
     def annotate_line(raw_line: list[dict]) -> list[dict]:
@@ -626,6 +686,9 @@ def analyze_position(engine: GameEngine, max_depth: int = 3,
             return 99.0 if value > 0 else -99.0
         return round(value / 100.0, 2)
 
+    # Publish the principal line first; the subsequent deeper request fills
+    # alternatives without delaying the initial useful answer.
+    line_limit = 1 if max_depth <= 1 else 5
     top_lines = [{
         "score_pawns": present(candidate_score),
         "move": {
@@ -636,8 +699,10 @@ def analyze_position(engine: GameEngine, max_depth: int = 3,
         "principal_variation": (annotated_pv if annotated_pv and annotated_pv[0]["from"] == candidate_move.from_pos.to_notation()
                                 and annotated_pv[0]["to"] == candidate_move.to_pos.to_notation()
                                 else candidate_line(candidate_move)),
-    } for candidate_score, candidate_move in root_candidates[:5]]
+    } for candidate_score, candidate_move in root_candidates[:line_limit]]
 
+    metrics = dict(getattr(_search_metrics, "current", {}))
+    elapsed_ms = round((_time.monotonic() - started) * 1000)
     return {
         "score": score,
         "score_pawns": present(score),
@@ -646,6 +711,16 @@ def analyze_position(engine: GameEngine, max_depth: int = 3,
         "principal_variation": pv,
         "top_lines": top_lines,
         "depth": completed_depth,
+        "completed_depth": completed_depth,
+        "nodes": metrics.get("nodes", 0),
+        "elapsed_ms": elapsed_ms,
+        "transposition_hits": metrics.get("transposition_hits", 0),
+        "engine_clones": metrics.get("engine_clones", 0),
+        "legal_move_generations": metrics.get("legal_move_generations", 0),
+        "evaluations": metrics.get("evaluations", 0),
+        "all_root_moves_completed": all_root_moves_completed,
+        "fallback_used": fallback_used,
+        "preliminary": fallback_used or not all_root_moves_completed,
         "side_to_move": engine.current_player.value,
         "engine": "WorldChess Variant Engine",
     }
@@ -709,6 +784,11 @@ def review_game(engine: GameEngine) -> dict:
     }]
 
     for recorded, _ in engine.move_history:
+        # Interactive board analysis owns CPU priority. A background review
+        # yields between plies whenever the user is inspecting or changing a
+        # position, then degrades to its preliminary pass at the review budget.
+        while _interactive_analysis_busy() and _time.monotonic() < review_deadline:
+            _time.sleep(.02)
         mover = replay.current_player
         legal = _sorted_moves(replay)
         candidates = []
