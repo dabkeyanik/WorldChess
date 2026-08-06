@@ -8,4 +8,5 @@
 .profile-history-groups .profile-game{grid-template-columns:32px minmax(95px,1fr) auto;gap:10px;padding:13px 4px}
 .profile-history-groups .profile-game>span{grid-column:3;grid-row:1;color:#9eb0bc}
 .profile-history-groups .profile-game>button{grid-column:2/4;min-height:34px;justify-self:start;margin-top:2px}
+.profile-history-groups .profile-opponent{min-height:0!important;padding:0!important;border:0!important;background:transparent!important;color:#e3e9ed!important;font:600 13px Inter,sans-serif;text-align:left}.profile-history-groups .profile-opponent:hover{color:#79dca2!important}
 @media(max-width:850px){.profile-history-groups{grid-template-columns:1fr}}

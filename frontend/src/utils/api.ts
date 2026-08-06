@@ -54,6 +54,16 @@ class GameAPI {
     return response.data;
   }
 
+  async reviewSession(sessionId: string) {
+    const response = await this.api.get(`/session/${sessionId}/review`);
+    return response.data as { analyses: unknown[]; calibration: string };
+  }
+
+  async reviewArchivedGame(gameId: number) {
+    const response = await this.api.get(`/auth/games/${gameId}/review`);
+    return response.data as { analyses: unknown[]; calibration: string };
+  }
+
   async analyzeLab(position: {
     white_country: string; black_country: string; side_to_move: 'white' | 'black';
     pieces: { type: string; color: string; position: string; has_moved?: boolean }[]; depth?: number; engine_state?: Record<string,unknown>|null;
