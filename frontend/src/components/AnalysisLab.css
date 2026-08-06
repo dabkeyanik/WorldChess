@@ -95,3 +95,10 @@
 .analysis-square.last-move{background:linear-gradient(135deg,rgba(235,188,57,.28),rgba(235,188,57,.13))!important;box-shadow:inset 0 0 0 2px rgba(246,207,84,.88)!important}
 .analysis-square>img:not(.analysis-power-badge){transition:transform .12s ease,filter .12s ease}.analysis-square:hover>img:not(.analysis-power-badge){filter:drop-shadow(0 7px 6px rgba(0,0,0,.42))}
 .analysis-arrow-key{display:flex;align-items:center;gap:9px;min-height:29px;margin-top:7px;padding:0 5px;color:#8798a7;font:9px/1.25 Inter,sans-serif}.analysis-arrow-key i{position:relative;width:29px;height:3px;flex:0 0 29px;background:#79dca2;border-radius:3px}.analysis-arrow-key i:after{content:"";position:absolute;right:-1px;top:50%;border-top:5px solid transparent;border-bottom:5px solid transparent;border-left:8px solid #79dca2;transform:translateY(-50%)}.analysis-arrow-key span{display:flex;gap:7px;align-items:center}.analysis-arrow-key b{color:#79dca2;font:700 7px Inter,sans-serif;letter-spacing:.15em}
+
+/* Square states paint the exact cell bounds; never draw a smaller rectangle inside them. */
+.analysis-square:hover{background:rgba(121,220,162,.1)!important;box-shadow:none!important}
+.analysis-square:focus,.analysis-square:focus-visible{outline:0;box-shadow:none}
+.analysis-square.last-move{background:rgba(235,188,57,.34)!important;box-shadow:none!important}
+.analysis-square.analysis-selected,.analysis-square.last-move.analysis-selected{background:rgba(62,169,118,.32)!important;box-shadow:none!important}
+.analysis-square.analysis-capture:after{inset:0;width:auto;height:auto;border:0;border-radius:0;background:rgba(62,169,118,.27);transform:none}
