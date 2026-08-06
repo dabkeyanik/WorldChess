@@ -868,7 +868,7 @@ const App: React.FC = () => {
 
       {showCodex && <CountryCodex onClose={() => setShowCodex(false)} />}
       {showAnalysisLab && <React.Suspense fallback={<div className="analysis-loading" role="status">Preparing Position Studio…</div>}><AnalysisLab session={archivedReview??session} onClose={closeStudio} /></React.Suspense>}
-      {profileUsername&&<React.Suspense fallback={<div className="analysis-loading" role="status">Loading player profile…</div>}><ProfilePage username={profileUsername} isMine={profileUsername.toLowerCase()===authUser?.username.toLowerCase()} onClose={closeProfile} onLogout={handleLogout} onAnalyze={openArchivedReview}/></React.Suspense>}
+      {profileUsername&&<React.Suspense fallback={<div className="analysis-loading" role="status">Loading player profile…</div>}><ProfilePage username={profileUsername} isMine={profileUsername.toLowerCase()===authUser?.username.toLowerCase()} onClose={closeProfile} onLogout={handleLogout} onAnalyze={openArchivedReview} onViewProfile={openProfile}/></React.Suspense>}
 
       {matchReveal && (() => {
         const mine = matchReveal.color === 'white' ? matchReveal.session.white_username : matchReveal.session.black_username;

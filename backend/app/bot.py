@@ -11,6 +11,7 @@ import asyncio
 import threading
 import random
 import copy
+import json
 import time as _time
 from concurrent.futures import ThreadPoolExecutor
 from typing import List, Optional, Tuple
@@ -258,6 +259,28 @@ def _sorted_moves(engine: GameEngine) -> List[Move]:
     return moves
 
 
+def _search_key(engine: GameEngine) -> tuple:
+    """Deterministic key including board and country-rule state.
+
+    Clocks and move notation are intentionally excluded; everything that can
+    alter legal moves or a variant outcome is included.
+    """
+    pieces = tuple(sorted(
+        (piece.color.value, piece.type.value, piece.position.to_notation(),
+         bool(piece.has_moved), piece.id or '')
+        for color in (Color.WHITE, Color.BLACK)
+        for piece in engine.board.get_all_pieces(color)
+    ))
+    rules = json.dumps({
+        "white": engine._rules_persistence(engine.white_rules),
+        "black": engine._rules_persistence(engine.black_rules),
+    }, sort_keys=True, separators=(',', ':'))
+    return (engine.white_country.value, engine.black_country.value,
+            engine.current_player.value, pieces,
+            engine.board.en_passant_target.to_notation() if engine.board.en_passant_target else None,
+            engine.game_over, engine.winner.value if engine.winner else None, rules)
+
+
 # ---------------------------------------------------------------------------
 # Alpha-beta with stop-event support
 # ---------------------------------------------------------------------------
@@ -280,7 +303,7 @@ def _quiescence(
     if stop.is_set():
         raise _SearchAborted()
     if engine.game_over:
-        return 100000 if engine.winner == bot_color else -100000
+        return 0 if engine.winner is None else 100000 if engine.winner == bot_color else -100000
 
     stand_pat = _evaluate(engine, bot_color)
     if depth <= 0:
@@ -326,39 +349,69 @@ def _alpha_beta(
     maximizing: bool,
     bot_color: Color,
     stop: threading.Event,
+    tt: Optional[dict] = None,
 ) -> int:
     if stop.is_set():
         raise _SearchAborted()
 
     if engine.game_over:
-        return 100000 if engine.winner == bot_color else -100000
+        return 0 if engine.winner is None else 100000 if engine.winner == bot_color else -100000
 
     if depth == 0:
         return _quiescence(engine, alpha, beta, maximizing, bot_color, stop)
 
+    alpha_original, beta_original = alpha, beta
+    key = (_search_key(engine), bot_color.value, maximizing)
+    cached = tt.get(key) if tt is not None else None
+    tt_move = None
+    if cached and cached[0] >= depth:
+        _, cached_score, bound, tt_move = cached
+        if bound == 'exact':
+            return cached_score
+        if bound == 'lower':
+            alpha = max(alpha, cached_score)
+        elif bound == 'upper':
+            beta = min(beta, cached_score)
+        if alpha >= beta:
+            return cached_score
+
     moves = _sorted_moves(engine)
+    if tt_move:
+        moves.sort(key=lambda move: 0 if (move.from_pos.to_notation(), move.to_pos.to_notation()) == tt_move else 1)
     if not moves:
         return _evaluate(engine, bot_color)
 
     if maximizing:
         value = -999999
+        best_move = None
         for move in moves:
             sim = _copy_engine_for_search(engine)
             _apply_move_sim(sim, move)
-            value = max(value, _alpha_beta(sim, depth - 1, alpha, beta, False, bot_color, stop))
+            candidate = _alpha_beta(sim, depth - 1, alpha, beta, False, bot_color, stop, tt)
+            if candidate > value:
+                value, best_move = candidate, move
             alpha = max(alpha, value)
             if alpha >= beta:
                 break
+        if tt is not None:
+            bound = 'upper' if value <= alpha_original else 'lower' if value >= beta_original else 'exact'
+            tt[key] = (depth, value, bound, (best_move.from_pos.to_notation(), best_move.to_pos.to_notation()) if best_move else None)
         return value
     else:
         value = 999999
+        best_move = None
         for move in moves:
             sim = _copy_engine_for_search(engine)
             _apply_move_sim(sim, move)
-            value = min(value, _alpha_beta(sim, depth - 1, alpha, beta, True, bot_color, stop))
+            candidate = _alpha_beta(sim, depth - 1, alpha, beta, True, bot_color, stop, tt)
+            if candidate < value:
+                value, best_move = candidate, move
             beta = min(beta, value)
             if alpha >= beta:
                 break
+        if tt is not None:
+            bound = 'upper' if value <= alpha_original else 'lower' if value >= beta_original else 'exact'
+            tt[key] = (depth, value, bound, (best_move.from_pos.to_notation(), best_move.to_pos.to_notation()) if best_move else None)
         return value
 
 
@@ -378,6 +431,7 @@ def _run_search(engine: GameEngine, bot_color: Color, max_depth: int) -> Optiona
     timer.start()
 
     best_move: Optional[Move] = None
+    tt: dict = {}
 
     try:
         for depth in range(1, max_depth + 1):
@@ -406,7 +460,7 @@ def _run_search(engine: GameEngine, bot_color: Color, max_depth: int) -> Optiona
                     sim = _copy_engine_for_search(engine)
                     _apply_move_sim(sim, move)
                     score = _alpha_beta(
-                        sim, depth - 1, -999999, 999999, False, bot_color, stop
+                        sim, depth - 1, -999999, 999999, False, bot_color, stop, tt
                     )
                     if score > depth_best_score:
                         depth_best_score = score
@@ -441,6 +495,7 @@ def analyze_position(engine: GameEngine, max_depth: int = 3,
     deadline = _time.monotonic() + max(0.5, min(time_limit, 8.0))
     pv = []
     root_candidates = []
+    tt: dict = {}
     score = _evaluate(root, perspective)
     completed_depth = 0
 
@@ -472,7 +527,7 @@ def analyze_position(engine: GameEngine, max_depth: int = 3,
                 _apply_move_sim(sim, move)
                 candidate = _alpha_beta(
                     sim, search_depth - 1, -999999, 999999, False,
-                    root.current_player, stop,
+                    root.current_player, stop, tt,
                 )
                 if ply == 0:
                     white_score = candidate if perspective == Color.WHITE else -candidate
@@ -517,7 +572,7 @@ def analyze_position(engine: GameEngine, max_depth: int = 3,
     annotated_pv = annotate_line(pv)
     root_candidates.sort(key=lambda item: item[0], reverse=perspective == Color.WHITE)
 
-    def candidate_line(candidate_move: Move, plies: int = 4) -> list[dict]:
+    def candidate_line(candidate_move: Move, plies: int = 3) -> list[dict]:
         """Build a short, independently playable continuation for each MultiPV root.
 
         The old response reused the main PV only for line one and returned a
@@ -536,7 +591,7 @@ def analyze_position(engine: GameEngine, max_depth: int = 3,
                 if not legal or branch.game_over:
                     break
                 scored = []
-                for reply in legal[:18]:
+                for reply in legal[:8]:
                     sim = _copy_engine_for_search(branch)
                     _apply_move_sim(sim, reply)
                     scored.append((_evaluate(sim, Color.WHITE), reply))
@@ -603,6 +658,112 @@ def position_at_ply(engine: GameEngine, ply: int) -> GameEngine:
             legal.promotion_to = recorded.promotion_to
         _apply_move_sim(replay, legal)
     return replay
+
+
+def review_game(engine: GameEngine) -> dict:
+    """Grade a complete game in one pass using variant-aware move regret.
+
+    This deliberately uses a quick one-ply comparison for the ledger.  The
+    selected position still receives the deeper interactive search.  Keeping
+    grading in one worker avoids one HTTP request and one multi-second search
+    for every move of a finished game.
+    """
+    import math
+
+    replay = GameEngine(engine.white_country, engine.black_country,
+                        getattr(engine, "initial_time_seconds", 900),
+                        getattr(engine, "increment_seconds", 0))
+
+    def expected_white(score: int, terminal=None) -> float:
+        if terminal == Color.WHITE:
+            return 1.0
+        if terminal == Color.BLACK:
+            return 0.0
+        # Isolated calibration layer: replace with self-play calibration later.
+        return .5 + .5 * math.tanh(score / 600.0)
+
+    def public_score(score: int) -> float:
+        return round(max(-9900, min(9900, score)) / 100.0, 2)
+
+    initial_score = _evaluate(replay, Color.WHITE)
+    analyses = [{
+        "score_pawns": public_score(initial_score), "depth": 1,
+        "engine": "WorldChess Variant Review", "best_move": None,
+        "principal_variation": [], "top_lines": [],
+    }]
+
+    for recorded, _ in engine.move_history:
+        mover = replay.current_player
+        legal = _sorted_moves(replay)
+        candidates = []
+        for move in legal:
+            sim = _copy_engine_for_search(replay)
+            _apply_move_sim(sim, move)
+            raw = (100000 if sim.winner == Color.WHITE else
+                   -100000 if sim.winner == Color.BLACK else
+                   _evaluate(sim, Color.WHITE))
+            candidates.append((raw, move, sim.winner if sim.game_over else None))
+
+        actual = next((m for m in legal if m.from_pos == recorded.from_pos
+                       and m.to_pos == recorded.to_pos), None)
+        if actual is None:
+            break
+        if recorded.promotion_to:
+            actual.promotion_to = recorded.promotion_to
+
+        best_raw, best_move, best_terminal = ((max(candidates, key=lambda item: item[0])
+                                                if mover == Color.WHITE
+                                                else min(candidates, key=lambda item: item[0]))
+                                               if candidates else (initial_score, actual, None))
+        best_notation = replay._compute_san(best_move, replay.board.get_piece(best_move.from_pos))
+        _apply_move_sim(replay, actual)
+        actual_raw = (100000 if replay.winner == Color.WHITE else
+                      -100000 if replay.winner == Color.BLACK else
+                      _evaluate(replay, Color.WHITE))
+        actual_terminal = replay.winner if replay.game_over else None
+        best_value = expected_white(best_raw, best_terminal)
+        actual_value = expected_white(actual_raw, actual_terminal)
+        if mover == Color.BLACK:
+            best_value, actual_value = 1 - best_value, 1 - actual_value
+        regret = max(0.0, best_value - actual_value)
+        same_move = (actual.from_pos == best_move.from_pos and actual.to_pos == best_move.to_pos
+                     and actual.promotion_to == best_move.promotion_to)
+        if same_move or regret <= .005:
+            classification = "best"
+        elif regret <= .01:
+            classification = "excellent"
+        elif regret <= .03:
+            classification = "good"
+        elif regret <= .07:
+            classification = "inaccuracy"
+        elif regret <= .15:
+            classification = "mistake"
+        else:
+            classification = "blunder"
+        if best_terminal == mover and actual_terminal != mover:
+            classification = "blunder" if regret > .03 else "mistake"
+        if actual_terminal is not None and actual_terminal != mover and best_terminal != actual_terminal:
+            classification = "blunder"
+
+        move_payload = {
+            "from": best_move.from_pos.to_notation(),
+            "to": best_move.to_pos.to_notation(),
+            "promotion": best_move.promotion_to.value if best_move.promotion_to else None,
+            "notation": best_notation,
+        }
+        analyses.append({
+            "score_pawns": public_score(actual_raw), "depth": 1,
+            "engine": "WorldChess Variant Review", "best_move": move_payload,
+            "principal_variation": [move_payload], "top_lines": [],
+            "move_quality": {
+                "classification": classification,
+                "regret": round(regret, 4),
+                "expected_before": round(best_value, 4),
+                "expected_after": round(actual_value, 4),
+            },
+        })
+
+    return {"analyses": analyses, "calibration": "heuristic-v1"}
 
 
 # ---------------------------------------------------------------------------

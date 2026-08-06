@@ -147,7 +147,8 @@ async def analyze_lab(body: LabAnalysisRequest):
         engine = _engine_from_lab(body)
     except (ValueError, KeyError) as exc:
         raise HTTPException(400, f"Invalid lab position: {exc}") from exc
-    result = await asyncio.to_thread(_bot.analyze_position, engine, body.depth, 4.0)
+    result = await asyncio.to_thread(_bot.analyze_position, engine, body.depth,
+                                     min(3.0, .65 + body.depth * .55))
     return result
 
 
@@ -232,9 +233,18 @@ async def analyze_session(session_id: str, depth: int = 3, ply: Optional[int] = 
             engine = _bot.position_at_ply(session.engine, ply)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
-    result = await asyncio.to_thread(_bot.analyze_position, engine, depth, 4.0)
+    result = await asyncio.to_thread(_bot.analyze_position, engine, depth,
+                                     min(3.0, .65 + depth * .55))
     result["engine_state"] = engine.to_persistence_dict()
     return result
+
+
+@router.get("/session/{session_id}/review")
+async def review_session(session_id: str):
+    session = session_manager.get_session(session_id)
+    if not session or not session.engine:
+        raise HTTPException(404, "Game record not found")
+    return await asyncio.to_thread(_bot.review_game, session.engine)
 
 
 @asynccontextmanager
