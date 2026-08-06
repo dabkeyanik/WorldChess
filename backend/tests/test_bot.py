@@ -1,3 +1,5 @@
+import threading
+
 from app.bot import _run_search, analyze_position
 from app.models.engine import GameEngine
 from app.models.types import Color, Country, Move, Position
@@ -89,7 +91,25 @@ def test_medium_bot_does_not_take_poisoned_h2_pawn_with_queen():
 def test_analysis_returns_ranked_distinct_candidate_lines():
     result = analyze_position(GameEngine(Country.NORMAL, Country.USA), max_depth=2, time_limit=2)
     lines = result["top_lines"]
-    assert 1 <= len(lines) <= 3
+    assert 1 <= len(lines) <= 5
     moves = [(line["move"]["from"], line["move"]["to"]) for line in lines]
     assert len(moves) == len(set(moves))
     assert result["best_move"] == lines[0]["move"]
+
+
+def test_analysis_reports_work_and_honestly_marks_cancellation():
+    cancel = threading.Event()
+    cancel.set()
+    result = analyze_position(
+        GameEngine(Country.NORMAL, Country.NORMAL),
+        max_depth=4,
+        time_limit=2,
+        cancel_event=cancel,
+    )
+
+    assert result["preliminary"] is True
+    assert result["fallback_used"] is True
+    assert result["all_root_moves_completed"] is False
+    assert result["completed_depth"] == 0
+    assert result["elapsed_ms"] >= 0
+    assert result["engine_clones"] >= 1

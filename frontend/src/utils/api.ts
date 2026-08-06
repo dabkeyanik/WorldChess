@@ -39,18 +39,18 @@ class GameAPI {
     return response.data.countries;
   }
 
-  async analyzeSession(sessionId: string, depth = 3, ply?: number): Promise<{
+  async analyzeSession(sessionId: string, depth = 3, ply?: number, signal?: AbortSignal): Promise<{
     score: number; score_pawns: number; depth: number; side_to_move: string;
     engine: string; best_move: { from: string; to: string; promotion?: string | null } | null;
     principal_variation: { from: string; to: string; promotion?: string | null }[];
     top_lines?: { score_pawns: number; move: { from: string; to: string; promotion?: string | null }; principal_variation: { from: string; to: string; promotion?: string | null }[] }[];
   }> {
-    const response = await this.api.get(`/session/${sessionId}/analysis`, { params: { depth, ply } });
+    const response = await this.api.get(`/session/${sessionId}/analysis`, { params: { depth, ply }, signal });
     return response.data;
   }
 
-  async analyzeArchivedGame(gameId: number, depth = 3, ply?: number) {
-    const response = await this.api.get(`/auth/games/${gameId}/analysis`, { params: { depth, ply } });
+  async analyzeArchivedGame(gameId: number, depth = 3, ply?: number, signal?: AbortSignal) {
+    const response = await this.api.get(`/auth/games/${gameId}/analysis`, { params: { depth, ply }, signal });
     return response.data;
   }
 
@@ -66,9 +66,9 @@ class GameAPI {
 
   async analyzeLab(position: {
     white_country: string; black_country: string; side_to_move: 'white' | 'black';
-    pieces: { type: string; color: string; position: string; has_moved?: boolean }[]; depth?: number; engine_state?: Record<string,unknown>|null;
-  }) {
-    const response = await this.api.post('/analysis/lab', position);
+    pieces: { type: string; color: string; position: string; has_moved?: boolean }[]; depth?: number; engine_state?: Record<string,unknown>|null; analysis_key?:string;
+  }, signal?:AbortSignal) {
+    const response = await this.api.post('/analysis/lab', position, {signal});
     return response.data;
   }
 

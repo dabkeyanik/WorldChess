@@ -92,6 +92,7 @@ class LabAnalysisRequest(BaseModel):
     pieces: list[LabPiece]
     depth: int = 3
     engine_state: Optional[dict] = None
+    analysis_key: Optional[str] = None
 
 
 class LabMoveRequest(LabAnalysisRequest):
@@ -147,9 +148,13 @@ async def analyze_lab(body: LabAnalysisRequest):
         engine = _engine_from_lab(body)
     except (ValueError, KeyError) as exc:
         raise HTTPException(400, f"Invalid lab position: {exc}") from exc
-    result = await asyncio.to_thread(_bot.analyze_position, engine, body.depth,
-                                     min(2.0, .35 + body.depth * .35))
-    return result
+    job_key = f"lab:{body.analysis_key or uuid.uuid4().hex}"
+    cancel = _bot.begin_analysis_job(job_key)
+    try:
+        return await asyncio.to_thread(_bot.analyze_position, engine, body.depth,
+                                       min(2.0, .35 + body.depth * .35), cancel)
+    finally:
+        _bot.finish_analysis_job(job_key, cancel)
 
 
 @router.post("/analysis/move")
@@ -233,10 +238,15 @@ async def analyze_session(session_id: str, depth: int = 3, ply: Optional[int] = 
             engine = _bot.position_at_ply(session.engine, ply)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
-    result = await asyncio.to_thread(_bot.analyze_position, engine, depth,
-                                     min(2.0, .35 + depth * .35))
-    result["engine_state"] = engine.to_persistence_dict()
-    return result
+    job_key = f"session:{session_id}"
+    cancel = _bot.begin_analysis_job(job_key)
+    try:
+        result = await asyncio.to_thread(_bot.analyze_position, engine, depth,
+                                         min(2.0, .35 + depth * .35), cancel)
+        result["engine_state"] = engine.to_persistence_dict()
+        return result
+    finally:
+        _bot.finish_analysis_job(job_key, cancel)
 
 
 @router.get("/session/{session_id}/review")
