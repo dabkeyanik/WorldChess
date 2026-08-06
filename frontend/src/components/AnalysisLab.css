@@ -102,3 +102,12 @@
 .analysis-square.last-move{background:rgba(235,188,57,.34)!important;box-shadow:none!important}
 .analysis-square.analysis-selected,.analysis-square.last-move.analysis-selected{background:rgba(62,169,118,.32)!important;box-shadow:none!important}
 .analysis-square.analysis-capture:after{inset:0;width:auto;height:auto;border:0;border-radius:0;background:rgba(62,169,118,.27);transform:none}
+
+/* Paint the generated board texture on each grid cell. A single scaled board
+   image and CSS Grid round fractional pixels differently at some widths. */
+.analysis-board{grid-template-rows:repeat(8,minmax(0,1fr));background:none}
+.analysis-square.light{--board-texture-position:0% 0%;background-image:url('/assets/board/world-arena-board.png')!important;background-size:800% 800%!important;background-position:var(--board-texture-position)!important}
+.analysis-square.dark{--board-texture-position:14.285714% 0%;background-image:url('/assets/board/world-arena-board.png')!important;background-size:800% 800%!important;background-position:var(--board-texture-position)!important}
+.analysis-square:hover{background-image:linear-gradient(rgba(121,220,162,.1),rgba(121,220,162,.1)),url('/assets/board/world-arena-board.png')!important;background-size:100% 100%,800% 800%!important;background-position:0 0,var(--board-texture-position)!important}
+.analysis-square.last-move{background-image:linear-gradient(rgba(235,188,57,.34),rgba(235,188,57,.34)),url('/assets/board/world-arena-board.png')!important;background-size:100% 100%,800% 800%!important;background-position:0 0,var(--board-texture-position)!important}
+.analysis-square.analysis-selected,.analysis-square.last-move.analysis-selected{background-image:linear-gradient(rgba(62,169,118,.32),rgba(62,169,118,.32)),url('/assets/board/world-arena-board.png')!important;background-size:100% 100%,800% 800%!important;background-position:0 0,var(--board-texture-position)!important}
