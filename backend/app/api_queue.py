@@ -19,6 +19,7 @@ from redis.exceptions import RedisError, WatchError
 
 from .auth import decode_token
 from .state import session_manager, redis_sync
+from .telemetry import event
 
 router = APIRouter(prefix='/queue', tags=['queue'])
 limiter = Limiter(key_func=get_remote_address)
@@ -199,6 +200,9 @@ def _try_match(queue_type: str, pid: str, username: str,
     if redis_sync.get(opponent_key) != opponent_result:
         raise RedisError("Redis did not retain opponent match result")
 
+    event("matchmaking.matched", queue=queue_type, session_id=session.session_id,
+          white_player=white_pid, black_player=black_pid,
+          time_seconds=result["time_seconds"], increment_seconds=result["increment_seconds"])
     return {
         "matched": True,
         "session_id": session.session_id,
@@ -247,8 +251,12 @@ def join_queue(request: Request, queue_type: str, body: JoinQueueBody):
         result = _try_match(queue_type, pid, username, body.time_seconds, body.increment_seconds)
         if result:
             return result
+        event("matchmaking.joined", queue=queue_type, player_id=pid,
+              time_seconds=body.time_seconds, increment_seconds=body.increment_seconds)
         return {"matched": False}
     except RedisError as exc:
+        event("matchmaking.storage_error", queue=queue_type, operation="join",
+              error=type(exc).__name__)
         raise HTTPException(503, "Matchmaking storage is temporarily unavailable") from exc
 
 
@@ -281,6 +289,8 @@ def queue_status(request: Request, queue_type: str, player_id: str):
             return {"in_queue": True, **result}
         return {"in_queue": True, "matched": False}
     except RedisError as exc:
+        event("matchmaking.storage_error", queue=queue_type, operation="status",
+              error=type(exc).__name__)
         raise HTTPException(503, "Matchmaking storage is temporarily unavailable") from exc
 
 
@@ -291,4 +301,5 @@ def leave_queue(request: Request, queue_type: str, player_id: str):
     _require_ranked_identity(request, queue_type, player_id)
     redis_sync.hdel(QUEUE_KEYS[queue_type], player_id)
     redis_sync.delete(_match_key(queue_type, player_id))
+    event("matchmaking.left", queue=queue_type, player_id=player_id)
     return {'ok': True}

@@ -32,6 +32,20 @@ class GameAPI {
       }
       return config;
     });
+    this.api.interceptors.response.use(response => response, error => {
+      const requestId = error?.response?.headers?.['x-request-id'];
+      const detail = error?.response?.data?.detail;
+      if (requestId && typeof detail === 'string' && !detail.includes('Reference:')) {
+        error.response.data.detail = `${detail} (Reference: ${requestId})`;
+      }
+      console.error('worldchess_api_error', {
+        request_id: requestId,
+        status: error?.response?.status,
+        method: error?.config?.method,
+        path: error?.config?.url,
+      });
+      return Promise.reject(error);
+    });
   }
 
   async getCountries(): Promise<string[]> {

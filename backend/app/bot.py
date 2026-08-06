@@ -703,12 +703,14 @@ def analyze_position(engine: GameEngine, max_depth: int = 3,
 
     metrics = dict(getattr(_search_metrics, "current", {}))
     elapsed_ms = round((_time.monotonic() - started) * 1000)
+    published_best = top_lines[0]["move"] if top_lines else (pv[0] if pv else None)
+    published_pv = top_lines[0]["principal_variation"] if top_lines else annotated_pv
     return {
         "score": score,
         "score_pawns": present(score),
         "forced_result": ("white" if score >= 90000 else "black" if score <= -90000 else None),
-        "best_move": pv[0] if pv else None,
-        "principal_variation": pv,
+        "best_move": published_best,
+        "principal_variation": published_pv,
         "top_lines": top_lines,
         "depth": completed_depth,
         "completed_depth": completed_depth,

@@ -21,6 +21,7 @@ from .models.session import GameSession
 
 from .state import session_manager, redis_sync, redis_async, user_db as _user_db
 from . import bot as _bot
+from .telemetry import event
 
 log = logging.getLogger(__name__)
 
@@ -532,6 +533,10 @@ def _make_move_impl(session_id: str, data: dict):
                 session.black_last_active = now
             session_manager.save(session_id)
             notify_session(session_id)
+            event("game.move", session_id=session_id, player_id=player_id,
+                  color=current_color.value, from_square=from_pos_str, to_square=to_pos_str,
+                  move_count=len(session.engine.move_history), game_over=session.engine.game_over,
+                  termination=session.engine.termination_reason)
             return session.engine.get_game_state()
         piece = session.engine.board.get_piece(from_position)
         if piece is None:
@@ -544,6 +549,9 @@ def _make_move_impl(session_id: str, data: dict):
                       f"Legal destinations: {', '.join(legal) if legal else 'none'}")
         log.warning("Rejected move session=%s player=%s move=%s-%s reason=%s",
                     session_id, player_id, from_pos_str, to_pos_str, reason)
+        event("game.move_rejected", session_id=session_id, player_id=player_id,
+              color=current_color.value, from_square=from_pos_str, to_square=to_pos_str,
+              reason=reason)
         raise HTTPException(status_code=409, detail=reason)
     except HTTPException:
         raise
@@ -685,6 +693,10 @@ def set_ready(request: Request, session_id: str, body: ReadyRequest):
             raise HTTPException(status_code=400, detail=str(e))
         if not session.start_game(w, b):
             raise HTTPException(status_code=400, detail="Failed to start game")
+        event("game.started", session_id=session_id, white_country=w.value,
+              black_country=b.value, game_type=session.game_type,
+              time_seconds=session.initial_time_seconds,
+              increment_seconds=session.increment_seconds)
 
     session.touch()
     session_manager.save(session_id)
@@ -843,6 +855,8 @@ def resign(request: Request, session_id: str, body: ResignRequest):
     session.touch()
     session_manager.save(session_id)
     notify_session(session_id)
+    event("game.ended", session_id=session_id, reason="resignation",
+          winner=opponent.value, resigned=body.player_color)
     return session.engine.get_game_state()
 
 
@@ -888,6 +902,8 @@ def draw_action(request: Request, session_id: str, body: DrawRequest):
 
         session_manager.save(session_id)
         notify_session(session_id)
+        event("game.draw_action", session_id=session_id, action="offer",
+              player_color=body.player_color, game_over=session.engine.game_over)
         return session.to_dict()
     elif body.action == "accept":
         if not getattr(session, 'draw_offered_by', None):
@@ -903,6 +919,7 @@ def draw_action(request: Request, session_id: str, body: DrawRequest):
         session.touch()
         session_manager.save(session_id)
         notify_session(session_id)
+        event("game.ended", session_id=session_id, reason="draw_agreement")
         return session.to_dict()
     elif body.action == "decline":
         session.draw_offered_by = None
@@ -1252,6 +1269,8 @@ def _apply_abandonment_if_due(session, now: float) -> bool:
     _apply_elo(session)
     session_manager.save(session.session_id)
     notify_session(session.session_id)
+    event("game.ended", session_id=session.session_id, reason="abandonment",
+          winner=winner_color)
     return True
 
 
