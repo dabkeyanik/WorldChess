@@ -78,3 +78,13 @@
 @media(max-width:1250px){.analysis-workspace.is-review{grid-template-columns:minmax(235px,270px) minmax(450px,560px) minmax(330px,390px)}}
 @media(max-width:1050px){.analysis-workspace.is-review{grid-template-columns:minmax(220px,260px) minmax(0,620px)}.analysis-workspace.is-review .analysis-console{min-height:0}}
 @media(max-width:760px){.analysis-workspace.is-review{grid-template-columns:1fr}.analysis-ledger-panel{height:360px}.analysis-board-verdict{top:8px;min-width:130px;padding:6px 9px}}
+
+/* The board texture, its 64 hit targets, and the SVG share one borderless content box. */
+.analysis-board{box-sizing:border-box;border:0;outline:6px solid #10233a;outline-offset:0;isolation:isolate}
+.analysis-square.last-move{background:rgba(238,190,61,.46)!important;box-shadow:inset 0 0 0 2px rgba(255,220,100,.9)!important}
+.analysis-square.last-move:before{content:none}
+.analysis-arrows{inset:0;display:block;width:100%;height:100%}
+.analysis-square.analysis-legal:after{left:50%;top:50%;transform:translate(-50%,-50%)}
+.analysis-square.analysis-capture:after{left:50%;top:50%;transform:translate(-50%,-50%)}
+.analysis-board-verdict{top:0;right:4px;left:auto;min-width:164px;transform:none}
+@media(max-width:760px){.analysis-board-verdict{top:0;right:2px}}
