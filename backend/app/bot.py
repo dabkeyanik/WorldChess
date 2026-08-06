@@ -506,6 +506,16 @@ def analyze_position(engine: GameEngine, max_depth: int = 3,
         legal = _sorted_moves(root)
         if not legal:
             break
+        # Seed every root move with a legal static fallback before the timed
+        # search begins.  Previously a deadline during the first candidate
+        # left Studio with a single line even when dozens of moves were legal.
+        if ply == 0:
+            root_candidates = []
+            for candidate_move in legal:
+                candidate_sim = _copy_engine_for_search(root)
+                _apply_move_sim(candidate_sim, candidate_move)
+                candidate_score = _evaluate(candidate_sim, Color.WHITE)
+                root_candidates.append((candidate_score, candidate_move))
         stop = threading.Event()
         timer = threading.Timer(remaining, stop.set)
         timer.daemon = True
@@ -531,7 +541,11 @@ def analyze_position(engine: GameEngine, max_depth: int = 3,
                 )
                 if ply == 0:
                     white_score = candidate if perspective == Color.WHITE else -candidate
-                    root_candidates.append((white_score, move))
+                    for index, (_, seeded_move) in enumerate(root_candidates):
+                        if (seeded_move.from_pos == move.from_pos and seeded_move.to_pos == move.to_pos
+                                and seeded_move.promotion_to == move.promotion_to):
+                            root_candidates[index] = (white_score, seeded_move)
+                            break
                 if candidate > best_score:
                     best_score, best = candidate, move
         except _SearchAborted:
@@ -539,9 +553,6 @@ def analyze_position(engine: GameEngine, max_depth: int = 3,
         finally:
             timer.cancel()
             stop.set()
-        if ply == 0 and not root_candidates:
-            white_score = best_score if perspective == Color.WHITE else -best_score
-            root_candidates.append((white_score, best))
         if best is None:
             break
         pv.append({
@@ -663,10 +674,11 @@ def position_at_ply(engine: GameEngine, ply: int) -> GameEngine:
 def review_game(engine: GameEngine) -> dict:
     """Grade a complete game in one pass using variant-aware move regret.
 
-    This deliberately uses a quick one-ply comparison for the ledger.  The
-    selected position still receives the deeper interactive search.  Keeping
-    grading in one worker avoids one HTTP request and one multi-second search
-    for every move of a finished game.
+    The ledger uses a reply-aware two-ply comparison.  This is intentionally
+    bounded so a review remains interactive, but unlike the old one-ply pass it
+    sees the opponent's best immediate capture, explosion, poison response or
+    royal threat before assigning a label.  Selected positions still receive
+    the deeper interactive search.
     """
     import math
 
@@ -687,7 +699,7 @@ def review_game(engine: GameEngine) -> dict:
 
     initial_score = _evaluate(replay, Color.WHITE)
     analyses = [{
-        "score_pawns": public_score(initial_score), "depth": 1,
+        "score_pawns": public_score(initial_score), "depth": 2,
         "engine": "WorldChess Variant Review", "best_move": None,
         "principal_variation": [], "top_lines": [],
     }]
@@ -696,13 +708,35 @@ def review_game(engine: GameEngine) -> dict:
         mover = replay.current_player
         legal = _sorted_moves(replay)
         candidates = []
-        for move in legal:
+
+        def reply_aware(move: Move):
+            """Return the value after the opponent's strongest immediate reply."""
             sim = _copy_engine_for_search(replay)
             _apply_move_sim(sim, move)
-            raw = (100000 if sim.winner == Color.WHITE else
-                   -100000 if sim.winner == Color.BLACK else
-                   _evaluate(sim, Color.WHITE))
-            candidates.append((raw, move, sim.winner if sim.game_over else None))
+            if sim.game_over:
+                raw = (100000 if sim.winner == Color.WHITE else
+                       -100000 if sim.winner == Color.BLACK else
+                       _evaluate(sim, Color.WHITE))
+                return raw, sim.winner, []
+            replies = _sorted_moves(sim)
+            scored_replies = []
+            for reply in replies:
+                child = _copy_engine_for_search(sim)
+                _apply_move_sim(child, reply)
+                raw = (100000 if child.winner == Color.WHITE else
+                       -100000 if child.winner == Color.BLACK else
+                       _evaluate(child, Color.WHITE))
+                scored_replies.append((raw, child.winner if child.game_over else None, reply))
+            if not scored_replies:
+                return _evaluate(sim, Color.WHITE), None, []
+            chosen = (max(scored_replies, key=lambda item: item[0])
+                      if sim.current_player == Color.WHITE
+                      else min(scored_replies, key=lambda item: item[0]))
+            return chosen[0], chosen[1], [chosen[2]]
+
+        for move in legal:
+            raw, terminal, replies = reply_aware(move)
+            candidates.append((raw, move, terminal, replies))
 
         actual = next((m for m in legal if m.from_pos == recorded.from_pos
                        and m.to_pos == recorded.to_pos), None)
@@ -711,18 +745,30 @@ def review_game(engine: GameEngine) -> dict:
         if recorded.promotion_to:
             actual.promotion_to = recorded.promotion_to
 
-        best_raw, best_move, best_terminal = ((max(candidates, key=lambda item: item[0])
-                                                if mover == Color.WHITE
-                                                else min(candidates, key=lambda item: item[0]))
-                                               if candidates else (initial_score, actual, None))
+        best_raw, best_move, best_terminal, best_replies = ((max(candidates, key=lambda item: item[0])
+                                                              if mover == Color.WHITE
+                                                              else min(candidates, key=lambda item: item[0]))
+                                                             if candidates else (initial_score, actual, None, []))
         best_notation = replay._compute_san(best_move, replay.board.get_piece(best_move.from_pos))
+        best_reply_payload = None
+        if best_replies:
+            branch = _copy_engine_for_search(replay)
+            _apply_move_sim(branch, best_move)
+            reply = best_replies[0]
+            reply_piece = branch.board.get_piece(reply.from_pos)
+            best_reply_payload = {
+                "from": reply.from_pos.to_notation(),
+                "to": reply.to_pos.to_notation(),
+                "promotion": reply.promotion_to.value if reply.promotion_to else None,
+                "notation": branch._compute_san(reply, reply_piece) if reply_piece else reply.to_pos.to_notation(),
+            }
+        actual_search_raw, actual_terminal, _ = reply_aware(actual)
         _apply_move_sim(replay, actual)
         actual_raw = (100000 if replay.winner == Color.WHITE else
                       -100000 if replay.winner == Color.BLACK else
                       _evaluate(replay, Color.WHITE))
-        actual_terminal = replay.winner if replay.game_over else None
         best_value = expected_white(best_raw, best_terminal)
-        actual_value = expected_white(actual_raw, actual_terminal)
+        actual_value = expected_white(actual_search_raw, actual_terminal)
         if mover == Color.BLACK:
             best_value, actual_value = 1 - best_value, 1 - actual_value
         regret = max(0.0, best_value - actual_value)
@@ -751,19 +797,31 @@ def review_game(engine: GameEngine) -> dict:
             "promotion": best_move.promotion_to.value if best_move.promotion_to else None,
             "notation": best_notation,
         }
+        pv_payload = [move_payload]
+        if best_reply_payload:
+            pv_payload.append(best_reply_payload)
         analyses.append({
-            "score_pawns": public_score(actual_raw), "depth": 1,
+            "score_pawns": public_score(actual_raw), "depth": 2,
             "engine": "WorldChess Variant Review", "best_move": move_payload,
-            "principal_variation": [move_payload], "top_lines": [],
+            "principal_variation": pv_payload, "top_lines": [],
             "move_quality": {
                 "classification": classification,
                 "regret": round(regret, 4),
                 "expected_before": round(best_value, 4),
                 "expected_after": round(actual_value, 4),
+                # A two-ply pass is useful for triage, but it is not deep enough
+                # to claim Stockfish-like certainty in tactical variants.
+                "confidence": "medium" if len(legal) <= 8 or same_move else "preliminary",
+                "completed_depth": 2,
             },
         })
 
-    return {"analyses": analyses, "calibration": "heuristic-v1"}
+    return {
+        "analyses": analyses,
+        "calibration": "reply-aware-v2",
+        "search_version": "review-search-v2",
+        "evaluation_version": "variant-eval-v1",
+    }
 
 
 # ---------------------------------------------------------------------------
