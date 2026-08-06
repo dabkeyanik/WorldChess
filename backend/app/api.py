@@ -148,7 +148,7 @@ async def analyze_lab(body: LabAnalysisRequest):
     except (ValueError, KeyError) as exc:
         raise HTTPException(400, f"Invalid lab position: {exc}") from exc
     result = await asyncio.to_thread(_bot.analyze_position, engine, body.depth,
-                                     min(3.0, .65 + body.depth * .55))
+                                     min(2.0, .35 + body.depth * .35))
     return result
 
 
@@ -234,7 +234,7 @@ async def analyze_session(session_id: str, depth: int = 3, ply: Optional[int] = 
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
     result = await asyncio.to_thread(_bot.analyze_position, engine, depth,
-                                     min(3.0, .65 + depth * .55))
+                                     min(2.0, .35 + depth * .35))
     result["engine_state"] = engine.to_persistence_dict()
     return result
 
