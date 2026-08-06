@@ -2,6 +2,7 @@
 Game engine that manages game state and validates moves
 """
 
+import json
 import time
 from typing import List, Optional, Tuple, Dict
 from .types import Country, Color, Move, Piece, Position, PieceType
@@ -40,6 +41,8 @@ class GameEngine:
         self.white_time: float = float(initial_time_seconds)
         self.black_time: float = float(initial_time_seconds)
         self.turn_start: float = time.time()
+        self.position_counts: Dict[str, int] = {}
+        self.position_counts[self._repetition_key()] = 1
 
     def __getstate__(self) -> Dict:
         """Pickle: bake in elapsed time so the clock survives a restart."""
@@ -61,6 +64,9 @@ class GameEngine:
             self.initial_time_seconds = 900
         if not hasattr(self, "increment_seconds"):
             self.increment_seconds = 0
+        if not hasattr(self, "position_counts"):
+            self.position_counts = {}
+            self.position_counts[self._repetition_key()] = 1
         self.turn_start = time.time()
 
     @staticmethod
@@ -110,6 +116,36 @@ class GameEngine:
             ]
         return data
 
+    def _repetition_key(self) -> str:
+        """Return the complete variant position identity used for threefold repetition."""
+        pieces = sorted(
+            (p.color.value, p.type.value, p.position.to_notation(), bool(p.has_moved))
+            for p in self.board.get_all_pieces(Color.WHITE) + self.board.get_all_pieces(Color.BLACK)
+        )
+        rule_states = []
+        for rules in (self.white_rules, self.black_rules):
+            state = self._rules_persistence(rules)
+            # Absolute clocks are not position state; only their remaining
+            # effect windows matter. France's counter stops mattering once the
+            # original queen-removal event has happened.
+            half_clock = state.pop("half_move_clock", None)
+            if "poisoned" in state and half_clock is not None:
+                for entry in state["poisoned"]:
+                    entry["expiry"] = max(0, entry["expiry"] - half_clock)
+            if state.get("queen_removed"):
+                state.pop("move_count", None)
+            elif "move_count" in state and "queen_killed_at_move" in state:
+                state["moves_until_queen_removal"] = max(
+                    0, state["queen_killed_at_move"] - state.pop("move_count")
+                )
+            rule_states.append(state)
+        return json.dumps({
+            "pieces": pieces,
+            "turn": self.current_player.value,
+            "en_passant": self._position_data(self.board.en_passant_target),
+            "rules": rule_states,
+        }, sort_keys=True, separators=(",", ":"))
+
     def to_persistence_dict(self) -> Dict:
         """Versioned, JSON-safe engine state; never contains executable data."""
         pieces = []
@@ -140,6 +176,7 @@ class GameEngine:
             "turn_start": self.turn_start,
             "initial_time_seconds": self.initial_time_seconds,
             "increment_seconds": self.increment_seconds,
+            "position_counts": self.position_counts,
             "white_rules": self._rules_persistence(self.white_rules),
             "black_rules": self._rules_persistence(self.black_rules),
         }
@@ -202,6 +239,9 @@ class GameEngine:
                         rules.poisoned.append({"piece": piece, "expiry": entry["expiry"],
                                                "cure_rank": entry["cure_rank"],
                                                "left_home": entry.get("left_home", True)})
+        engine.position_counts = dict(data.get("position_counts", {}))
+        if not engine.position_counts:
+            engine.position_counts[engine._repetition_key()] = 1
         return engine
 
     def _get_pieces_snapshot(self) -> List[Dict]:
@@ -388,6 +428,13 @@ class GameEngine:
                 self.game_over = True
                 self.winner = None
                 self.termination_reason = "no_legal_moves"
+            else:
+                position_key = self._repetition_key()
+                self.position_counts[position_key] = self.position_counts.get(position_key, 0) + 1
+                if self.position_counts[position_key] >= 3:
+                    self.game_over = True
+                    self.winner = None
+                    self.termination_reason = "draw_repetition"
 
         # Deduct clock for the player who just moved
         elapsed = time.time() - self.turn_start

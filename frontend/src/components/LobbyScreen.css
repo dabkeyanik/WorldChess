@@ -1485,6 +1485,16 @@
   .arena-standalone-drawer{width:100%!important;max-height:calc(100vh - 36px)!important;padding:22px!important}
 }
 
+/* Bot configuration is a self-contained arena instrument, not a native menu. */
+.arena-drawer-overlay:has(.bot-setup-drawer){place-items:center!important;padding:20px!important}
+.arena-standalone-drawer.bot-setup-drawer{width:min(720px,calc(100vw - 40px))!important;max-height:none!important;overflow:visible!important;padding:34px 38px!important}
+.bot-setup-drawer .diff-dropdown{position:static!important;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:9px;padding:8px;border-color:rgba(214,188,121,.26);background:rgba(3,11,25,.58);box-shadow:none}
+.bot-setup-drawer .diff-option{display:grid;grid-template-columns:16px 1fr;grid-template-rows:auto auto;column-gap:9px;min-height:72px;padding:12px;border:1px solid rgba(255,255,255,.07)!important;border-radius:5px;color:#c7d1d8}
+.bot-setup-drawer .diff-option--active{border-color:rgba(121,220,162,.55)!important;background:rgba(121,220,162,.1)}
+.bot-setup-drawer .diff-opt-name{align-self:end;min-width:0;color:#eee5d3;font:600 13px Inter,system-ui,sans-serif;letter-spacing:.03em}.bot-setup-drawer .diff-opt-desc{grid-column:2;color:#8294a5;font:10px/1.35 Inter,system-ui,sans-serif}.bot-setup-drawer .diff-option--active .diff-opt-desc{color:#9ccbb0}
+.difficulty-mark{display:inline-block;width:10px;height:10px;border:1px solid rgba(255,255,255,.28);border-radius:50%;background:#79dca2;box-shadow:0 0 12px rgba(121,220,162,.3)}.difficulty-mark--medium{background:#d8bd79;box-shadow:0 0 12px rgba(216,189,121,.28)}.difficulty-mark--hard{background:#d66e79;box-shadow:0 0 12px rgba(214,110,121,.28)}
+@media(max-width:620px){.arena-standalone-drawer.bot-setup-drawer{width:calc(100vw - 24px)!important;padding:24px 20px!important}.bot-setup-drawer .diff-dropdown{grid-template-columns:1fr}.bot-setup-drawer .diff-option{min-height:54px}}
+
 /* Matchmaking scenes are deliberately different products, not radar recolors. */
 .ranked-pairing,.random-globe,.choice-scout{position:absolute;left:62%;top:48%;width:min(54vw,720px);height:min(62vh,610px);transform:translate(-50%,-50%)}
 
