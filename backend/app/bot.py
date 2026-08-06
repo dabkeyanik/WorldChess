@@ -685,6 +685,10 @@ def review_game(engine: GameEngine) -> dict:
     replay = GameEngine(engine.white_country, engine.black_country,
                         getattr(engine, "initial_time_seconds", 900),
                         getattr(engine, "increment_seconds", 0))
+    # A complete review must always return promptly on a small production
+    # worker. After this budget, remaining plies receive the fast static pass
+    # and are explicitly marked preliminary instead of hanging at 0/N.
+    review_deadline = _time.monotonic() + 7.0
 
     def expected_white(score: int, terminal=None) -> float:
         if terminal == Color.WHITE:
@@ -718,7 +722,12 @@ def review_game(engine: GameEngine) -> dict:
                        -100000 if sim.winner == Color.BLACK else
                        _evaluate(sim, Color.WHITE))
                 return raw, sim.winner, []
-            replies = _sorted_moves(sim)
+            if _time.monotonic() >= review_deadline:
+                return _evaluate(sim, Color.WHITE), None, []
+            # Move ordering puts forcing captures first. A bounded reply set
+            # catches immediate tactical refutations without multiplying every
+            # ply by the full variant branching factor.
+            replies = _sorted_moves(sim)[:6]
             scored_replies = []
             for reply in replies:
                 child = _copy_engine_for_search(sim)
@@ -811,7 +820,7 @@ def review_game(engine: GameEngine) -> dict:
                 "expected_after": round(actual_value, 4),
                 # A two-ply pass is useful for triage, but it is not deep enough
                 # to claim Stockfish-like certainty in tactical variants.
-                "confidence": "medium" if len(legal) <= 8 or same_move else "preliminary",
+                "confidence": "medium" if (_time.monotonic() < review_deadline and (len(legal) <= 8 or same_move)) else "preliminary",
                 "completed_depth": 2,
             },
         })
