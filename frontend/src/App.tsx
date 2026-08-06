@@ -8,15 +8,15 @@ import { gameAPI } from './utils/api';
 import { authApi } from './utils/authApi';
 import { friendsApi } from './utils/friendsApi';
 import { supabase } from './utils/supabase';
-import GameBoard from './components/GameBoard';
 import LobbyScreen from './components/LobbyScreen';
 import UiIcon from './components/UiIcon';
-import BanPhase from './components/BanPhase';
-import Leaderboard from './components/Leaderboard';
 import AuthScreen from './components/AuthScreen';
 import UsernameScreen from './components/UsernameScreen';
-import FriendsPanel from './components/FriendsPanel';
-import CountryCodex from './components/CountryCodex';
+const FriendsPanel = React.lazy(() => import('./components/FriendsPanel'));
+const CountryCodex = React.lazy(() => import('./components/CountryCodex'));
+const Leaderboard = React.lazy(() => import('./components/Leaderboard'));
+const GameBoard = React.lazy(() => import('./components/GameBoard'));
+const BanPhase = React.lazy(() => import('./components/BanPhase'));
 const AnalysisLab = React.lazy(() => import('./components/AnalysisLab'));
 const ProfilePage = React.lazy(() => import('./components/ProfilePage'));
 
@@ -812,8 +812,8 @@ const App: React.FC = () => {
         </div>
       </header>
 
-      {notification && <div className="notification-message">{notification}</div>}
-      {error && <div className="error-message">{error}</div>}
+      {notification && <div className="notification-message" role="status" aria-live="polite">{notification}</div>}
+      {error && <div className="error-message" role="alert">{error}</div>}
       {session && connectionState !== 'live' && (
         <div className="connection-message" role="status">
           {connectionState === 'connecting' ? 'Connecting to game…' : 'Connection interrupted — retrying safely…'}
@@ -829,11 +829,11 @@ const App: React.FC = () => {
           playerColor
         );
         return isBanning ? (
-          <BanPhase
+          <React.Suspense fallback={<div className="analysis-loading" role="status">Preparing country selection…</div>}><BanPhase
             session={session!}
             playerColor={playerColor!}
             playerId={effectivePlayerId}
-          />
+          /></React.Suspense>
         ) : (
           <LobbyScreen
             session={session}
@@ -865,7 +865,7 @@ const App: React.FC = () => {
       })()}
 
       {screen === 'game' && session?.game_state && (
-        <GameBoard
+        <React.Suspense fallback={<div className="analysis-loading" role="status">Preparing the board…</div>}><GameBoard
           session={session}
           playerColor={playerColor}
           playerId={effectivePlayerId}
@@ -876,14 +876,14 @@ const App: React.FC = () => {
           onSessionUpdate={setSession}
           onGoHome={handleGoHome}
           onOpenAnalysis={openStudio}
-        />
+        /></React.Suspense>
       )}
 
       {showLeaderboard && (
-        <Leaderboard currentUserId={authUser?.id} onClose={closeLeaderboard} />
+        <React.Suspense fallback={<div className="analysis-loading" role="status">Loading leaderboard…</div>}><Leaderboard currentUserId={authUser?.id} onClose={closeLeaderboard} /></React.Suspense>
       )}
 
-      {showCodex && <CountryCodex onClose={closeCodex} />}
+      {showCodex && <React.Suspense fallback={<div className="analysis-loading" role="status">Opening World Codex…</div>}><CountryCodex onClose={closeCodex} /></React.Suspense>}
       {showAnalysisLab && <React.Suspense fallback={<div className="analysis-loading" role="status">Preparing Position Studio…</div>}><AnalysisLab session={archivedReview??session} onClose={closeStudio} /></React.Suspense>}
       {profileUsername&&<React.Suspense fallback={<div className="analysis-loading" role="status">Loading player profile…</div>}><ProfilePage username={profileUsername} isMine={profileUsername.toLowerCase()===authUser?.username.toLowerCase()} onClose={closeProfile} onExplore={()=>openFriends('explore')} onLogout={handleLogout} onAnalyze={openArchivedReview} onViewProfile={openProfile}/></React.Suspense>}
 
@@ -909,7 +909,7 @@ const App: React.FC = () => {
       )}
 
       {showFriendsPanel && authUser && authToken && (
-        <FriendsPanel
+        <React.Suspense fallback={<div className="analysis-loading" role="status">Opening social network…</div>}><FriendsPanel
           authUser={authUser}
           authToken={authToken}
           friendsData={friendsData}
@@ -920,7 +920,7 @@ const App: React.FC = () => {
           onChallengeFriend={handleChallengeFriend}
           onAcceptInvite={handleAcceptInvite}
           onDeclineInvite={handleDeclineInvite}
-        />
+        /></React.Suspense>
       )}
     </div>
   );

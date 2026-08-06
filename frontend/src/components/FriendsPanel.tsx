@@ -57,6 +57,14 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
     return () => clearTimeout(t);
   }, [searchQ, authToken]);
 
+  useEffect(() => {
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !removeTarget) onClose();
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [onClose, removeTarget]);
+
   const handleSendRequest = async (targetId: string) => {
     setActionError('');
     setSentIds(prev => new Set(prev).add(targetId));
@@ -111,7 +119,7 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
 
   return (
     <div className="fp-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className="friends-panel">
+      <div className="friends-panel" role="dialog" aria-modal="true" aria-label="Friends and player discovery">
 
         {removeTarget && (
           <div className="fp-confirm-scrim" role="dialog" aria-modal="true" aria-label="Remove friend">

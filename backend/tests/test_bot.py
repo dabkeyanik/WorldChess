@@ -1,4 +1,5 @@
 import threading
+import pytest
 
 from app.bot import _run_search, analyze_position
 from app.models.engine import GameEngine
@@ -101,7 +102,7 @@ def test_analysis_reports_work_and_honestly_marks_cancellation():
     cancel = threading.Event()
     cancel.set()
     result = analyze_position(
-        GameEngine(Country.NORMAL, Country.NORMAL),
+        GameEngine(Country.NORMAL, Country.USA),
         max_depth=4,
         time_limit=2,
         cancel_event=cancel,
@@ -113,3 +114,19 @@ def test_analysis_reports_work_and_honestly_marks_cancellation():
     assert result["completed_depth"] == 0
     assert result["elapsed_ms"] >= 0
     assert result["engine_clones"] >= 1
+
+
+@pytest.mark.parametrize("white,black", [
+    (Country.USA, Country.COLOMBIA),
+    (Country.FRANCE, Country.INDIA),
+    (Country.JEFF, Country.NDONGO),
+    (Country.AUSTRALIA, Country.MEXICO),
+    (Country.JAPAN, Country.SAUDI_ARABIA),
+])
+def test_medium_search_always_returns_a_legal_variant_move(white, black):
+    engine = GameEngine(white, black)
+    selected = _run_search(engine, Color.WHITE, max_depth=2)
+    assert selected is not None
+    piece = engine.board.get_piece(selected.from_pos)
+    assert piece is not None and piece.color == Color.WHITE
+    assert engine.is_move_legal(piece, selected)
