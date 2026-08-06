@@ -123,6 +123,14 @@ class TestUK:
 # ── FRANCE ───────────────────────────────────────────────────────────────────
 
 class TestFrance:
+    def test_black_queen_removed_on_frances_fifteenth_move(self):
+        """The timed queen removal must use France's color, not assume White."""
+        eng = engine(Country.UK, Country.FRANCE)
+        eng.current_player = Color.BLACK
+        eng.black_rules.move_count = 14
+        apply(eng, "a7", "a6")
+        assert eng.board.get_piece(pos("d8")) is None
+
     def test_en_passant_window_stays_open(self):
         """France can en passant turns after the double-pawn advance."""
         eng = engine(Country.FRANCE, Country.UK)
@@ -603,6 +611,13 @@ class TestAustralia:
 # ── COLOMBIA ─────────────────────────────────────────────────────────────────
 
 class TestColombia:
+    def test_black_target_survives_persistence_and_is_exposed_to_owner(self):
+        eng = engine(Country.USA, Country.COLOMBIA)
+        target = eng.black_rules.target_square.to_notation()
+        restored = GameEngine.from_persistence_dict(eng.to_persistence_dict())
+        assert restored.black_rules.target_square.to_notation() == target
+        assert restored.get_game_state()["black_cartel_boss_target"] == target
+
     def test_target_square_assigned_on_start(self):
         """Colombia gets a random target square on the enemy's back rank at game start."""
         eng = engine(Country.COLOMBIA, Country.UK)

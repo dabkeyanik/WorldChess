@@ -23,7 +23,7 @@ export interface GameState {
   game_over: boolean;
   winner: string | null;
   termination_reason?: 'royal_capture' | 'royal_destroyed' | 'self_destruction' | 'timeout' |
-    'resignation' | 'abandonment' | 'draw_agreement' | 'no_legal_moves' | null;
+    'resignation' | 'abandonment' | 'draw_agreement' | 'draw_repetition' | 'no_legal_moves' | null;
   white_cartel_boss: string | null;
   black_cartel_boss: string | null;
   white_cartel_boss_dead: boolean;

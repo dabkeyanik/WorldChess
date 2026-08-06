@@ -446,9 +446,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 className="diff-selector-btn"
                 onClick={() => setDiffOpen(o => !o)}
               >
-                <span className="diff-sel-icon">
-                  {difficulty === 'easy' ? '🟢' : difficulty === 'medium' ? '🟡' : '🔴'}
-                </span>
+                <span className={`diff-sel-icon difficulty-mark difficulty-mark--${difficulty}`} aria-hidden="true" />
                 <span className="diff-sel-text">
                   <span className="diff-sel-name">
                     {difficulty.charAt(0).toUpperCase() + difficulty.slice(1)} Bot
@@ -468,7 +466,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       className={`diff-option${difficulty === d ? ' diff-option--active' : ''}`}
                       onClick={() => { setDifficulty(d); setDiffOpen(false); }}
                     >
-                      <span>{d === 'easy' ? '🟢' : d === 'medium' ? '🟡' : '🔴'}</span>
+                      <span className={`difficulty-mark difficulty-mark--${d}`} aria-hidden="true" />
                       <span className="diff-opt-name">{d.charAt(0).toUpperCase() + d.slice(1)}</span>
                       <span className="diff-opt-desc">
                         {d === 'easy' ? 'Good for learning' : d === 'medium' ? 'Balanced challenge' : 'Expert level'}

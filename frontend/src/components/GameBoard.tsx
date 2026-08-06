@@ -72,7 +72,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       ));
       if (session.game_state.game_over) { setGameEnded(true); setShowEndModal(true); }
     }
-  }, [session.game_state?.move_count, session.game_state?.game_over]);
+  }, [session.game_state]);
 
   // Sync clocks from server (authoritative) on every poll
   useEffect(() => {
@@ -288,6 +288,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     try {
       const updated = await gameAPI.setCartelBoss(session.session_id, playerColor, pos, playerId);
       setGameState(updated);
+      onSessionUpdate({ ...session, game_state: updated });
     } catch {
       setError('Failed to set cartel boss');
     }
@@ -562,9 +563,12 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     try {
       const updated = await gameAPI.drawAction(session.session_id, playerColor, action, playerId);
       onSessionUpdate(updated);
-      if (action === 'accept') {
+      if (updated.game_state) setGameState(updated.game_state);
+      setError('');
+      if (updated.game_state?.game_over) {
         setGameState(updated.game_state);
         setGameEnded(true);
+        setShowEndModal(true);
       }
     } catch (err) {
       setError('Draw action failed');
@@ -713,6 +717,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     resignation: 'The game ended by resignation.',
     abandonment: 'The absent player forfeited the game.',
     draw_agreement: 'Both sides agreed to a draw.',
+    draw_repetition: 'The same position occurred three times.',
     no_legal_moves: 'No legal moves remained.',
   };
 
