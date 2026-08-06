@@ -253,7 +253,7 @@ class GameAPI {
   }
 
   async botMove(sessionId: string, botColor: string): Promise<GameState> {
-    const response = await this.api.post(`/session/${sessionId}/bot-move`, { bot_color: botColor });
+    const response = await this.api.post(`/session/${sessionId}/bot-move`, { bot_color: botColor }, { timeout: 12000 });
     return response.data;
   }
 }

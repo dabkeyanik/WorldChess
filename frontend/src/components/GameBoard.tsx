@@ -51,6 +51,8 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   const [botThinking, setBotThinking] = useState(false);
   const [presenceNow, setPresenceNow] = useState(() => Date.now() / 1000);
   const botThinkingRef = useRef(false);
+  const botRetryCountRef = useRef(0);
+  const [botRetryNonce, setBotRetryNonce] = useState(0);
   const [showEndModal, setShowEndModal] = useState(true);
   const [showRules, setShowRules] = useState(false);
   const [draggingSquare, setDraggingSquare] = useState<string | null>(null);
@@ -107,12 +109,57 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     if (!botColor || !gameState || gameState.game_over) return;
     if (gameState.current_player !== botColor) return;
     if (botThinkingRef.current) return;
+    let cancelled = false;
+    let retryTimer: number | undefined;
     botThinkingRef.current = true;
     setBotThinking(true);
     gameAPI.botMove(session.session_id, botColor)
-      .catch(err => console.error('Bot move failed:', err))
-      .finally(() => { botThinkingRef.current = false; setBotThinking(false); });
-  }, [gameState?.current_player, gameState?.move_count, gameState?.game_over]);
+      .then(updated => {
+        if (cancelled) return;
+        botRetryCountRef.current = 0;
+        setGameState(updated);
+        onSessionUpdate({
+          ...session,
+          status: updated.game_over ? 'finished' : session.status,
+          game_state: updated,
+        });
+        setError('');
+        if (updated.game_over) { setGameEnded(true); setShowEndModal(true); }
+      })
+      .catch(async err => {
+        if (cancelled) return;
+        console.error('Bot move failed:', err);
+        setError('The bot connection paused. Reconnecting…');
+        try {
+          const authoritative = await gameAPI.getSession(session.session_id, playerId);
+          if (cancelled) return;
+          onSessionUpdate(authoritative);
+          if (authoritative.game_state) setGameState(authoritative.game_state);
+          if (authoritative.game_state?.current_player !== botColor || authoritative.game_state?.game_over) {
+            botRetryCountRef.current = 0;
+            return;
+          }
+        } catch (syncError) {
+          console.error('Bot turn resync failed:', syncError);
+        }
+        const attempt = ++botRetryCountRef.current;
+        retryTimer = window.setTimeout(
+          () => setBotRetryNonce(value => value + 1),
+          Math.min(1500 * attempt, 10000),
+        );
+      })
+      .finally(() => {
+        if (!cancelled) {
+          botThinkingRef.current = false;
+          setBotThinking(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
+      botThinkingRef.current = false;
+    };
+  }, [botColor, gameState?.current_player, gameState?.move_count, gameState?.game_over, botRetryNonce, session.session_id]);
 
   // Auto-clear errors after 3 seconds
   useEffect(() => {

@@ -963,7 +963,17 @@ async def _bot_move_impl(session_id: str, body: BotMoveRequest):
             rules.set_cartel_boss(_random.choice(eligible))
 
     try:
-        result = await _bot.pick_move(session.engine, bot_color, depth=getattr(session, 'bot_depth', 3))
+        result = await asyncio.wait_for(
+            _bot.pick_move(session.engine, bot_color, depth=getattr(session, 'bot_depth', 3)),
+            timeout=10.0,
+        )
+    except asyncio.TimeoutError:
+        # A bot turn must never strand a game. Search is already cooperative,
+        # but this outer deadline also covers executor starvation or an
+        # unexpected variant branch. Fall back to a legal random move.
+        event("bot.search_timeout", session_id=session_id, color=bot_color.value,
+              depth=getattr(session, 'bot_depth', 3))
+        result = _bot._random_move(session.engine, bot_color)
     except RuntimeError as e:
         raise HTTPException(status_code=503, detail=str(e))
 
@@ -986,6 +996,9 @@ async def _bot_move_impl(session_id: str, body: BotMoveRequest):
     session.touch()
     session_manager.save(session_id)
     notify_session(session_id)
+    event("bot.move", session_id=session_id, color=bot_color.value,
+          from_square=from_sq, to_square=to_sq,
+          difficulty_depth=getattr(session, 'bot_depth', 3))
     return session.engine.get_game_state()
 
 
