@@ -8,6 +8,9 @@ interface FriendsPanelProps {
   authUser: User;
   authToken: string;
   friendsData: FriendsData;
+  view: 'network' | 'explore';
+  onViewChange: (view: 'network' | 'explore') => void;
+  onViewProfile: (username: string) => void;
   onClose: () => void;
   onChallengeFriend: (friendId: string) => Promise<void>;
   onAcceptInvite: (inviteId: number, sessionId: string, inviteType?: 'game' | 'rematch') => Promise<void>;
@@ -15,7 +18,7 @@ interface FriendsPanelProps {
 }
 
 const FriendsPanel: React.FC<FriendsPanelProps> = ({
-  authUser, authToken, friendsData, onClose,
+  authUser, authToken, friendsData, view, onViewChange, onViewProfile, onClose,
   onChallengeFriend, onAcceptInvite, onDeclineInvite,
 }) => {
   const [searchQ, setSearchQ] = useState('');
@@ -132,15 +135,21 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
           <button className="fp-close" onClick={onClose} aria-label="Close"><UiIcon name="close" /></button>
         </div>
 
-        <div className="fp-code-row">
+        <nav className="fp-nav" aria-label="Social navigation">
+          <button className={view === 'network' ? 'active' : ''} onClick={() => onViewChange('network')}>My network</button>
+          <button className={view === 'explore' ? 'active' : ''} onClick={() => onViewChange('explore')}><UiIcon name="search" size={14}/> Explore players</button>
+        </nav>
+
+        {view === 'network' && <div className="fp-code-row">
           <span className="fp-code-label">Your code</span>
           <code className="fp-code">{authUser.friend_code}</code>
           <button className="fp-copy-btn" onClick={handleCopyCode} title="Copy friend code">
             {copiedCode ? '✓' : '⧉'}
           </button>
-        </div>
+        </div>}
 
-        <div className="fp-search">
+        {view === 'explore' && <div className="fp-explore-intro"><small>PLAYER DIRECTORY</small><h2>Find your next rival.</h2><p>Search the World Chess arena, inspect a public record, or send a connection request.</p></div>}
+        {view === 'explore' && <div className="fp-search fp-search--explore">
           <input
             type="text"
             placeholder="Search username or paste code..."
@@ -155,7 +164,7 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
               )}
               {searchResults.map(u => (
                 <div key={u.id} className="fp-search-item">
-                  <span className="fp-search-name">{u.username}</span>
+                  <button className="fp-search-name" onClick={() => onViewProfile(u.username)}>{u.username}<small>View public record</small></button>
                   {sentIds.has(u.id) ? (
                     <span className="fp-sent-label">Sent ✓</span>
                   ) : (
@@ -167,11 +176,11 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
               ))}
             </div>
           )}
-        </div>
+        </div>}
 
         {actionError && <p className="fp-error">{actionError}</p>}
 
-        {incoming_requests.length > 0 && (
+        {view === 'network' && incoming_requests.length > 0 && (
           <div className="fp-section">
             <div className="fp-section-title">Requests ({incoming_requests.length})</div>
             {incoming_requests.filter(req => !dismissedActions.has(`request-${req.id}`)).map(req => (
@@ -184,7 +193,7 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
           </div>
         )}
 
-        {outgoing_requests.length > 0 && (
+        {view === 'network' && outgoing_requests.length > 0 && (
           <div className="fp-section">
             <div className="fp-section-title">Pending ({outgoing_requests.length})</div>
             {outgoing_requests.filter(req => !dismissedActions.has(`outgoing-${req.id}`)).map(req => (
@@ -200,7 +209,7 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
           </div>
         )}
 
-        {invites.length > 0 && (
+        {view === 'network' && invites.length > 0 && (
           <div className="fp-section">
             <div className="fp-section-title">Game Invites ({invites.length})</div>
             {invites.filter(inv => !dismissedActions.has(`invite-${inv.id}`)).map((inv: GameInvite) => (
@@ -216,7 +225,7 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
           </div>
         )}
 
-        <div className="fp-section fp-section-friends">
+        {view === 'network' && <div className="fp-section fp-section-friends">
           <div className="fp-section-title">
             Friends ({friends.filter(f => f.online).length} online)
           </div>
@@ -226,7 +235,7 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
           {friends.map(f => (
             <div key={f.id} className="fp-row">
               <span className={`fp-dot${f.online ? ' fp-dot-online' : ''}`} />
-              <span className="fp-row-name">{f.username}</span>
+              <button className="fp-row-name fp-profile-link" onClick={() => onViewProfile(f.username)}>{f.username}</button>
               <button
                 className="fp-action-btn fp-challenge-btn"
                 onClick={() => handleChallenge(f.id)}
@@ -244,7 +253,7 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
               </button>
             </div>
           ))}
-        </div>
+        </div>}
 
       </div>
     </div>
