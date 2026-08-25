@@ -111,3 +111,6 @@
 .analysis-square:hover{background-image:linear-gradient(rgba(121,220,162,.1),rgba(121,220,162,.1)),url('/assets/board/world-arena-board.png')!important;background-size:100% 100%,800% 800%!important;background-position:0 0,var(--board-texture-position)!important}
 .analysis-square.last-move{background-image:linear-gradient(rgba(235,188,57,.34),rgba(235,188,57,.34)),url('/assets/board/world-arena-board.png')!important;background-size:100% 100%,800% 800%!important;background-position:0 0,var(--board-texture-position)!important}
 .analysis-square.analysis-selected,.analysis-square.last-move.analysis-selected{background-image:linear-gradient(rgba(62,169,118,.32),rgba(62,169,118,.32)),url('/assets/board/world-arena-board.png')!important;background-size:100% 100%,800% 800%!important;background-position:0 0,var(--board-texture-position)!important}
+.analysis-search-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;margin:8px 0 10px;background:rgba(215,190,117,.13);border-block:1px solid rgba(215,190,117,.13)}
+.analysis-search-metrics span{padding:7px 6px;background:rgba(4,17,35,.82);color:#76879e;font:8px Inter,sans-serif;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.analysis-search-metrics b{display:block;margin-bottom:2px;color:#dce6eb;font:500 10px monospace;letter-spacing:.02em;text-transform:none}

@@ -21,6 +21,7 @@ from .models.session import GameSession
 
 from .state import session_manager, redis_sync, redis_async, user_db as _user_db
 from . import bot as _bot
+from . import analysis_engine as _analysis
 from .telemetry import event
 
 log = logging.getLogger(__name__)
@@ -152,8 +153,8 @@ async def analyze_lab(body: LabAnalysisRequest):
     job_key = f"lab:{body.analysis_key or uuid.uuid4().hex}"
     cancel = _bot.begin_analysis_job(job_key)
     try:
-        return await asyncio.to_thread(_bot.analyze_position, engine, body.depth,
-                                       min(2.0, .35 + body.depth * .35), cancel)
+        return await asyncio.to_thread(_analysis.analyze_position, engine, body.depth,
+                                       min(6.0, .35 + body.depth * .9), cancel, 5)
     finally:
         _bot.finish_analysis_job(job_key, cancel)
 
@@ -236,14 +237,14 @@ async def analyze_session(session_id: str, depth: int = 3, ply: Optional[int] = 
     engine = session.engine
     if ply is not None:
         try:
-            engine = _bot.position_at_ply(session.engine, ply)
+            engine = _analysis.position_at_ply(session.engine, ply)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
     job_key = f"session:{session_id}"
     cancel = _bot.begin_analysis_job(job_key)
     try:
-        result = await asyncio.to_thread(_bot.analyze_position, engine, depth,
-                                         min(2.0, .35 + depth * .35), cancel)
+        result = await asyncio.to_thread(_analysis.analyze_position, engine, depth,
+                                         min(6.0, .35 + depth * .9), cancel, 5)
         result["engine_state"] = engine.to_persistence_dict()
         return result
     finally:
@@ -255,7 +256,7 @@ async def review_session(session_id: str):
     session = session_manager.get_session(session_id)
     if not session or not session.engine:
         raise HTTPException(404, "Game record not found")
-    return await asyncio.to_thread(_bot.review_game, session.engine)
+    return await asyncio.to_thread(_analysis.review_game, session.engine)
 
 
 @asynccontextmanager
