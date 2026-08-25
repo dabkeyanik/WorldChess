@@ -1373,10 +1373,17 @@ async def _auto_concede_loop():
 
 
 @router.get("/session/{session_id}/legal-moves/{piece_pos}")
-def get_legal_moves(session_id: str, piece_pos: str):
+async def get_legal_moves(session_id: str, piece_pos: str):
     # Always calculate from the authoritative position. Previously a request
     # routed to a stale worker could reject a perfectly legal piece selection.
-    session = session_manager.reload_from_db(session_id)
+    # Share the move lock as well: a selection arriving at the bot/player turn
+    # boundary must read either the complete old turn or the complete new one.
+    async with _session_mutation_lock(session_id):
+        session = await asyncio.to_thread(session_manager.reload_from_db, session_id)
+        return _legal_moves_impl(session, piece_pos)
+
+
+def _legal_moves_impl(session, piece_pos: str):
     if not session or not session.engine:
         raise HTTPException(status_code=404, detail="Session not found")
     try:
