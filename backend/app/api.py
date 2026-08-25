@@ -240,7 +240,10 @@ async def analyze_session(session_id: str, depth: int = 3, ply: Optional[int] = 
             engine = _analysis.position_at_ply(session.engine, ply)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
-    job_key = f"session:{session_id}"
+    # Each recorded position is an independent analysis job.  Using one key
+    # for the entire session made a background prefetch cancel whichever ply
+    # the player was currently inspecting (and vice versa).
+    job_key = f"session:{session_id}:ply:{ply if ply is not None else 'live'}:depth:{depth}"
     cancel = _bot.begin_analysis_job(job_key)
     try:
         result = await asyncio.to_thread(_analysis.analyze_position, engine, depth,

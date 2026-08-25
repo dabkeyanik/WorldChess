@@ -111,7 +111,9 @@ async def archived_game_analysis(game_id: int, depth: int = 3, ply: int | None =
             engine = analysis_engine.position_at_ply(engine, ply)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
-    job_key = f"archive:{game_id}"
+    # Do not let parallel review prefetches cancel one another.  Cancellation
+    # remains scoped to a duplicate request for this exact position/depth.
+    job_key = f"archive:{game_id}:ply:{ply if ply is not None else 'final'}:depth:{depth}"
     cancel = bot.begin_analysis_job(job_key)
     try:
         result = await asyncio.to_thread(analysis_engine.analyze_position, engine, depth,
