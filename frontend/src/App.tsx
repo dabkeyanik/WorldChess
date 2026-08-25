@@ -12,13 +12,13 @@ import LobbyScreen from './components/LobbyScreen';
 import UiIcon from './components/UiIcon';
 import AuthScreen from './components/AuthScreen';
 import UsernameScreen from './components/UsernameScreen';
+import ProfilePage from './components/ProfilePage';
 const FriendsPanel = React.lazy(() => import('./components/FriendsPanel'));
 const CountryCodex = React.lazy(() => import('./components/CountryCodex'));
 const Leaderboard = React.lazy(() => import('./components/Leaderboard'));
 const GameBoard = React.lazy(() => import('./components/GameBoard'));
 const BanPhase = React.lazy(() => import('./components/BanPhase'));
 const AnalysisLab = React.lazy(() => import('./components/AnalysisLab'));
-const ProfilePage = React.lazy(() => import('./components/ProfilePage'));
 
 type AppScreen = 'lobby' | 'game';
 
