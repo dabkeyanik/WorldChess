@@ -12,6 +12,10 @@ from . import analysis_engine
 
 router = APIRouter(prefix='/auth', tags=['auth'])
 
+
+def _interactive_analysis_budget(depth: int) -> float:
+    return {1: .18, 2: .45, 3: 1.2, 4: 2.5, 5: 5.0}[depth]
+
 _USERNAME_RE = re.compile(r'^[a-zA-Z0-9_-]{2,30}$')
 
 
@@ -117,7 +121,7 @@ async def archived_game_analysis(game_id: int, depth: int = 3, ply: int | None =
     cancel = bot.begin_analysis_job(job_key)
     try:
         result = await asyncio.to_thread(analysis_engine.analyze_position, engine, depth,
-                                         min(6.0, .35 + depth * .9), cancel, 5)
+                                         _interactive_analysis_budget(depth), cancel, 5)
         result['engine_state'] = engine.to_persistence_dict()
         return result
     finally:

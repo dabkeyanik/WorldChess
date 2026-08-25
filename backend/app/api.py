@@ -42,6 +42,11 @@ def _resolve_username(player_id: str) -> str:
     return "Guest " + player_id[:5].upper()
 
 router = APIRouter()
+
+
+def _interactive_analysis_budget(depth: int) -> float:
+    """Keep navigation responsive; completed iterations are still published."""
+    return {1: .18, 2: .45, 3: 1.2, 4: 2.5, 5: 5.0}[depth]
 limiter = Limiter(key_func=get_remote_address)
 BOT_PLAYER_ID = "worldchess_bot"
 
@@ -154,7 +159,7 @@ async def analyze_lab(body: LabAnalysisRequest):
     cancel = _bot.begin_analysis_job(job_key)
     try:
         return await asyncio.to_thread(_analysis.analyze_position, engine, body.depth,
-                                       min(6.0, .35 + body.depth * .9), cancel, 5)
+                                       _interactive_analysis_budget(body.depth), cancel, 5)
     finally:
         _bot.finish_analysis_job(job_key, cancel)
 
@@ -247,7 +252,7 @@ async def analyze_session(session_id: str, depth: int = 3, ply: Optional[int] = 
     cancel = _bot.begin_analysis_job(job_key)
     try:
         result = await asyncio.to_thread(_analysis.analyze_position, engine, depth,
-                                         min(6.0, .35 + depth * .9), cancel, 5)
+                                         _interactive_analysis_budget(depth), cancel, 5)
         result["engine_state"] = engine.to_persistence_dict()
         return result
     finally:
