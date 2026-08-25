@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from .auth import require_user, get_token_payload
 from .models.users import User
 from .state import user_db
+from . import analysis_engine
 
 router = APIRouter(prefix='/auth', tags=['auth'])
 
@@ -107,14 +108,14 @@ async def archived_game_analysis(game_id: int, depth: int = 3, ply: int | None =
     engine = GameEngine.from_persistence_dict(engine_state)
     if ply is not None:
         try:
-            engine = bot.position_at_ply(engine, ply)
+            engine = analysis_engine.position_at_ply(engine, ply)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
     job_key = f"archive:{game_id}"
     cancel = bot.begin_analysis_job(job_key)
     try:
-        result = await asyncio.to_thread(bot.analyze_position, engine, depth,
-                                         min(2.0, .35 + depth * .35), cancel)
+        result = await asyncio.to_thread(analysis_engine.analyze_position, engine, depth,
+                                         min(6.0, .35 + depth * .9), cancel, 5)
         result['engine_state'] = engine.to_persistence_dict()
         return result
     finally:
@@ -131,4 +132,4 @@ async def archived_game_review(game_id: int):
     from . import bot
     import asyncio
     engine = GameEngine.from_persistence_dict(engine_state)
-    return await asyncio.to_thread(bot.review_game, engine)
+    return await asyncio.to_thread(analysis_engine.review_game, engine)
