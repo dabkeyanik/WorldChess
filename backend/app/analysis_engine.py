@@ -471,7 +471,9 @@ def review_game(engine: GameEngine) -> dict:
                         engine.initial_time_seconds, engine.increment_seconds)
     analyses = []
     for recorded, _ in engine.move_history:
-        before = analyze_position(replay, 2, .22, multipv=5)
+        # A shallow result remains useful for navigation, but it is not
+        # authoritative enough to call a tactical queen move "Best".
+        before = analyze_position(replay, 2, .45, multipv=5)
         if not analyses:
             analyses.append(before)
         mover = replay.current_player
@@ -493,7 +495,9 @@ def review_game(engine: GameEngine) -> dict:
         after = analyze_position(replay, 1, .08, multipv=5)
         actual_expected = .5 + .5 * math.tanh(actual_score / 600)
         regret = max(0.0, (expected_before - actual_expected) if mover == Color.WHITE else (actual_expected - expected_before))
-        classification = ("best" if same or regret <= .005 else "excellent" if regret <= .015 else
+        verified = before["completed_depth"] >= 2 and actual_key in before.get("root_scores", {})
+        classification = ("pending" if not verified else
+                          "best" if same or regret <= .005 else "excellent" if regret <= .015 else
                           "good" if regret <= .04 else "inaccuracy" if regret <= .09 else
                           "mistake" if regret <= .18 else "blunder")
         # Recommendation belongs to the position before the played move; the
@@ -503,7 +507,7 @@ def review_game(engine: GameEngine) -> dict:
         after["move_quality"] = {"classification": classification, "regret": round(regret, 4),
                                  "expected_before": round(expected_before, 4),
                                  "expected_after": round(actual_expected, 4),
-                                 "confidence": ("medium" if before["completed_depth"] >= 2 else "preliminary"),
+                                 "confidence": ("medium" if verified else "preliminary"),
                                  "completed_depth": before["completed_depth"]}
         analyses.append(after)
     return {"analyses": analyses, "calibration": "reversible-search-v1",
