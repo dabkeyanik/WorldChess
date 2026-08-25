@@ -962,9 +962,16 @@ async def _bot_move_impl(session_id: str, body: BotMoveRequest):
         if eligible:
             rules.set_cartel_boss(_random.choice(eligible))
 
+    # Search a private snapshot.  Even if a future evaluator accidentally
+    # mutates its input, the authoritative session board cannot be damaged.
+    search_engine = GameEngine.from_persistence_dict(session.engine.to_persistence_dict())
+    pieces_before = (
+        len(session.engine.board.get_all_pieces(Color.WHITE)),
+        len(session.engine.board.get_all_pieces(Color.BLACK)),
+    )
     try:
         result = await asyncio.wait_for(
-            _bot.pick_move(session.engine, bot_color, depth=getattr(session, 'bot_depth', 3)),
+            _bot.pick_move(search_engine, bot_color, depth=getattr(session, 'bot_depth', 3)),
             timeout=10.0,
         )
     except asyncio.TimeoutError:
@@ -973,7 +980,7 @@ async def _bot_move_impl(session_id: str, body: BotMoveRequest):
         # unexpected variant branch. Fall back to a legal random move.
         event("bot.search_timeout", session_id=session_id, color=bot_color.value,
               depth=getattr(session, 'bot_depth', 3))
-        result = _bot._random_move(session.engine, bot_color)
+        result = _bot._random_move(search_engine, bot_color)
     except RuntimeError as e:
         raise HTTPException(status_code=503, detail=str(e))
 
@@ -989,6 +996,14 @@ async def _bot_move_impl(session_id: str, body: BotMoveRequest):
 
     if not session.engine.make_move(move):
         raise HTTPException(status_code=500, detail="Bot returned an illegal move")
+
+    pieces_after = (
+        len(session.engine.board.get_all_pieces(Color.WHITE)),
+        len(session.engine.board.get_all_pieces(Color.BLACK)),
+    )
+    event("bot.board_integrity", session_id=session_id, color=bot_color.value,
+          pieces_before=pieces_before, pieces_after=pieces_after,
+          from_square=from_sq, to_square=to_sq)
 
     if session.engine.game_over:
         session.status = "finished"

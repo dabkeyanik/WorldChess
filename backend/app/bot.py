@@ -142,12 +142,21 @@ def _metric(name: str, amount: int = 1) -> None:
         metrics[name] = metrics.get(name, 0) + amount
 
 def _copy_engine_for_search(engine: GameEngine) -> GameEngine:
-    """Deepcopy the engine without move history — significantly faster."""
+    """Copy an engine for search without ever mutating the live game.
+
+    Move history can be large, so search clones deliberately replace it with
+    empty lists through deepcopy's memo.  The previous implementation briefly
+    assigned empty histories to ``engine`` itself.  A concurrent legal-moves,
+    persistence, or SSE request could therefore observe and save a partially
+    dismantled live game while the bot was thinking.
+    """
     _metric("engine_clones")
-    hist, log, snap = engine.move_history, engine.move_log, engine._initial_snapshot
-    engine.move_history = engine.move_log = engine._initial_snapshot = []
-    sim = copy.deepcopy(engine)
-    engine.move_history, engine.move_log, engine._initial_snapshot = hist, log, snap
+    memo = {
+        id(engine.move_history): [],
+        id(engine.move_log): [],
+        id(engine._initial_snapshot): [],
+    }
+    sim = copy.deepcopy(engine, memo)
     sim.white_time = sim.black_time = 9999.0
     sim.turn_start = _time.time()
     return sim

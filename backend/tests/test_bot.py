@@ -1,13 +1,38 @@
+import copy
 import threading
 import pytest
 
-from app.bot import _run_search, analyze_position
+from app.bot import _copy_engine_for_search, _run_search, analyze_position
 from app.models.engine import GameEngine
 from app.models.types import Color, Country, Move, Position
 
 
 def _move(engine: GameEngine, start: str, end: str) -> None:
     assert engine.make_move(Move(Position.from_notation(start), Position.from_notation(end)))
+
+
+def test_search_clone_never_temporarily_mutates_live_history(monkeypatch):
+    """Concurrent requests must never observe a half-emptied bot game."""
+    engine = GameEngine(Country.INDIA, Country.NDONGO)
+    _move(engine, "e2", "e4")
+    history = engine.move_history
+    move_log = engine.move_log
+    initial = engine._initial_snapshot
+    real_deepcopy = copy.deepcopy
+
+    def observing_deepcopy(value, memo=None):
+        assert engine.move_history is history and len(engine.move_history) == 1
+        assert engine.move_log is move_log and len(engine.move_log) == 1
+        assert engine._initial_snapshot is initial and len(engine._initial_snapshot) > 0
+        return real_deepcopy(value, memo)
+
+    monkeypatch.setattr("app.bot.copy.deepcopy", observing_deepcopy)
+    cloned = _copy_engine_for_search(engine)
+
+    assert cloned is not engine
+    assert cloned.move_history == []
+    assert len(engine.board.get_all_pieces(Color.WHITE)) == 16
+    assert len(engine.board.get_all_pieces(Color.BLACK)) == 14
 
 
 def test_medium_bot_does_not_repeat_observed_knight_blunder():

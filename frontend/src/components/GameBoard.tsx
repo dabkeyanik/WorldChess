@@ -452,6 +452,22 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
           setError('');
         } catch (err: any) {
           const detail = err?.response?.data?.detail;
+          // A rejected piece that the live board says belongs to us means the
+          // browser and authoritative game diverged.  Repair the board now
+          // instead of leaving ghost pieces selectable until a reload.
+          if (detail === 'Not your piece' || detail === 'No piece at position') {
+            try {
+              const authoritative = await gameAPI.getSession(session.session_id, playerId);
+              onSessionUpdate(authoritative);
+              if (authoritative.game_state) setGameState(authoritative.game_state);
+              setSelectedSquare(null);
+              setLegalMoves([]);
+              setError('The board changed on the server. Position restored.');
+              return;
+            } catch (syncError) {
+              console.error('Board resync failed', syncError);
+            }
+          }
           setError(detail ? `Couldn't show moves: ${detail}` : 'Couldn’t reach the game server. Tap the piece again.');
           console.error(err);
         }
