@@ -14,6 +14,18 @@ export default class AppErrorBoundary extends React.Component<React.PropsWithChi
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
     console.error('World Chess UI crashed', error, info.componentStack);
+    // A tab left open across a Render deployment can still point at a hashed
+    // lazy chunk from the previous build.  Recover once automatically while
+    // retaining the current route and active-game credentials.  The marker is
+    // specific to the missing asset, so a genuine repeat failure still reaches
+    // the diagnostic screen instead of creating a reload loop.
+    if (/Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk .* failed/i.test(error.message)) {
+      const marker = `worldchess_chunk_recovery:${error.message}`;
+      if (!sessionStorage.getItem(marker)) {
+        sessionStorage.setItem(marker, new Date().toISOString());
+        window.location.reload();
+      }
+    }
   }
 
   private copyDiagnostic = async () => {

@@ -133,4 +133,10 @@ if os.path.isdir(FRONTEND_DIST):
 
     @app.get("/{full_path:path}")
     def serve_frontend(full_path: str):
-        return FileResponse(os.path.join(FRONTEND_DIST, "index.html"))
+        # index.html names content-hashed JS chunks.  Caching the shell across
+        # a deployment can leave an open/reloaded browser requesting chunks
+        # that no longer exist in the new container.
+        return FileResponse(
+            os.path.join(FRONTEND_DIST, "index.html"),
+            headers={"Cache-Control": "no-store, max-age=0", "Pragma": "no-cache"},
+        )
