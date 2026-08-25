@@ -21,7 +21,7 @@ from .models.types import Color, Move, Piece, PieceType, Position
 
 INF = 1_000_000
 MATE = 100_000
-MAX_QPLY = 8
+MAX_QPLY = 4
 PIECE_VALUE = {
     PieceType.PAWN: 100, PieceType.KNIGHT: 320, PieceType.BISHOP: 335,
     PieceType.ROOK: 510, PieceType.QUEEN: 930, PieceType.KING: 20_000,
@@ -275,9 +275,25 @@ def _quiescence(position: SearchPosition, alpha: int, beta: int, ctx: Context, p
         beta = min(beta, stand)
     if ply >= MAX_QPLY:
         return stand, []
-    noisy = [m for m in position.moves() if m.is_capture or m.is_en_passant or m.promotion_to or m.is_explosion]
+    # Variant quiescence must not recursively chase every nominal capture.
+    # Keep forcing effects and captures that pass a cheap SEE-like material
+    # screen; cap the branch count as a final safety rail.
+    board = position.engine.board
+    noisy = []
+    for move in position.moves():
+        if not (move.is_capture or move.is_en_passant or move.promotion_to or move.is_explosion):
+            continue
+        attacker, victim = board.get_piece(move.from_pos), board.get_piece(move.to_pos)
+        favorable = bool(
+            move.promotion_to or move.is_explosion or move.is_en_passant or
+            (attacker and victim and (victim.type == PieceType.KING or
+             PIECE_VALUE[victim.type] + 100 >= PIECE_VALUE[attacker.type]))
+        )
+        if favorable:
+            noisy.append(move)
+    noisy = _ordered(position, noisy)[:8]
     best_score, best_line = stand, []
-    for move in _ordered(position, noisy):
+    for move in noisy:
         position.make(move)
         try:
             score, line = _quiescence(position, alpha, beta, ctx, ply + 1)
@@ -381,6 +397,7 @@ def analyze_position(engine: GameEngine, max_depth: int = 4, time_limit: float =
     roots = position.moves()
     completed_depth = 0
     completed: List[Tuple[int, Move, List[Move]]] = []
+    completed_all: List[Tuple[int, Move, List[Move]]] = []
     for depth in range(1, requested + 1):
         iteration: List[Tuple[int, Move, List[Move]]] = []
         try:
@@ -393,7 +410,7 @@ def analyze_position(engine: GameEngine, max_depth: int = 4, time_limit: float =
                     position.unmake()
                 iteration.append((score, move, [move] + child))
             iteration.sort(key=lambda item: item[0], reverse=engine.current_player == Color.WHITE)
-            completed, completed_depth = iteration[:line_count], depth
+            completed_all, completed, completed_depth = iteration, iteration[:line_count], depth
         except SearchExpired:
             break
     if not completed:
@@ -413,6 +430,9 @@ def analyze_position(engine: GameEngine, max_depth: int = 4, time_limit: float =
         "best_move": lines[0]["move"] if lines else None,
         "principal_variation": lines[0]["principal_variation"] if lines else [],
         "top_lines": lines, "depth": completed_depth, "requested_depth": requested,
+        "root_scores": {f"{move.from_pos.to_notation()}{move.to_pos.to_notation()}"
+                        f"{move.promotion_to.value if move.promotion_to else ''}": score
+                        for score, move, _ in (completed_all or completed)},
         "completed_depth": completed_depth, "selective_depth": ctx.selective_depth,
         "nodes": ctx.nodes, "qnodes": ctx.qnodes,
         "nodes_per_second": round(ctx.nodes / (elapsed / 1000)),
@@ -449,9 +469,11 @@ def review_game(engine: GameEngine) -> dict:
     """Fast progressive review using the same search and score semantics as Studio."""
     replay = GameEngine(engine.white_country, engine.black_country,
                         engine.initial_time_seconds, engine.increment_seconds)
-    analyses = [analyze_position(replay, 1, .12, multipv=3)]
+    analyses = []
     for recorded, _ in engine.move_history:
-        before = analyses[-1]
+        before = analyze_position(replay, 2, .22, multipv=5)
+        if not analyses:
+            analyses.append(before)
         mover = replay.current_player
         actual = next((m for p in replay.board.get_all_pieces(mover)
                        for m in replay.get_effective_legal_moves(p)
@@ -460,17 +482,29 @@ def review_game(engine: GameEngine) -> dict:
         expected_before = .5 + .5 * math.tanh(before["score"] / 600)
         best = before.get("best_move")
         same = bool(best and best["from"] == actual.from_pos.to_notation() and best["to"] == actual.to_pos.to_notation())
+        actual_key = (actual.from_pos.to_notation() + actual.to_pos.to_notation() +
+                      (actual.promotion_to.value if actual.promotion_to else ""))
+        actual_score = before.get("root_scores", {}).get(actual_key)
+        if actual_score is None:
+            # A timed iteration may not have completed. Do not invent a
+            # blunder label from evaluations at different horizons.
+            actual_score = before["score"]
         _apply_search_move(replay, actual)
-        after = analyze_position(replay, 1, .12, multipv=3)
-        expected_after = .5 + .5 * math.tanh(after["score"] / 600)
-        regret = max(0.0, (expected_before - expected_after) if mover == Color.WHITE else (expected_after - expected_before))
+        after = analyze_position(replay, 1, .08, multipv=5)
+        actual_expected = .5 + .5 * math.tanh(actual_score / 600)
+        regret = max(0.0, (expected_before - actual_expected) if mover == Color.WHITE else (actual_expected - expected_before))
         classification = ("best" if same or regret <= .005 else "excellent" if regret <= .015 else
                           "good" if regret <= .04 else "inaccuracy" if regret <= .09 else
                           "mistake" if regret <= .18 else "blunder")
+        # Recommendation belongs to the position before the played move; the
+        # displayed evaluation belongs to the resulting position.
+        after["best_move"] = before.get("best_move")
+        after["principal_variation"] = before.get("principal_variation", [])
         after["move_quality"] = {"classification": classification, "regret": round(regret, 4),
                                  "expected_before": round(expected_before, 4),
-                                 "expected_after": round(expected_after, 4),
-                                 "confidence": "preliminary", "completed_depth": after["completed_depth"]}
+                                 "expected_after": round(actual_expected, 4),
+                                 "confidence": ("medium" if before["completed_depth"] >= 2 else "preliminary"),
+                                 "completed_depth": before["completed_depth"]}
         analyses.append(after)
     return {"analyses": analyses, "calibration": "reversible-search-v1",
             "search_version": "reversible-id-v1", "evaluation_version": "variant-eval-v2"}
