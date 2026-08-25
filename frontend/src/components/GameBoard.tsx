@@ -387,6 +387,15 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
         playerId
       );
       setGameState(newGameState);
+      // Keep App's session and this board on the same authoritative revision.
+      // Without this, the first-mounted board advanced locally while the
+      // parent retained the pre-move position until SSE (or a full rejoin).
+      // The next legal-move request could then be made from a split state.
+      onSessionUpdate({
+        ...session,
+        status: newGameState.game_over ? 'finished' : session.status,
+        game_state: newGameState,
+      });
       setSelectedSquare(null);
       setLegalMoves([]);
       setError('');
@@ -521,8 +530,22 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
         setError('');
         return moves;
       })
-      .catch((err) => {
-        setError('Couldn’t reach the game server. Try the piece again.');
+      .catch(async (err: any) => {
+        const detail = err?.response?.data?.detail;
+        if (detail === 'Not your piece' || detail === 'No piece at position') {
+          try {
+            const authoritative = await gameAPI.getSession(session.session_id, playerId);
+            onSessionUpdate(authoritative);
+            if (authoritative.game_state) setGameState(authoritative.game_state);
+            setSelectedSquare(null);
+            setLegalMoves([]);
+            setError('The board changed on the server. Position restored.');
+            return [];
+          } catch (syncError) {
+            console.error('Drag board resync failed', syncError);
+          }
+        }
+        setError(detail ? `Couldn't show moves: ${detail}` : 'Couldn’t reach the game server. Try the piece again.');
         console.error(err);
         return [];
       });
