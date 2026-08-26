@@ -4,7 +4,7 @@ from unittest.mock import patch
 from app.models.session import GameSession
 from app.models.engine import GameEngine
 from app.models.types import Country, Move, PieceType, Position
-from app.api import _apply_abandonment_if_due
+from app.api import _apply_abandonment_if_due, _build_pvp_rematch_session
 
 
 def test_game_start_resets_abandonment_window():
@@ -105,6 +105,31 @@ def test_matchmaking_can_reserve_and_credential_both_seats():
     assert session.add_player("queued_black", black_token)[:2] == (True, "black")
     assert session.add_player("queued_white", black_token)[0] is False
     assert session.add_player("queued_black", white_token)[0] is False
+
+
+def test_rematch_preserves_mode_clock_names_and_swaps_reserved_seats():
+    original = GameSession("original", initial_time_seconds=300, increment_seconds=2)
+    original.game_type = "casual_random"
+    original.white_player_id = "white-user-id"
+    original.black_player_id = "black-user-id"
+    original.white_username = "WhiteName"
+    original.black_username = "BlackName"
+    original.white_glicko_rating = 1610
+    original.black_glicko_rating = 1490
+
+    rematch = _build_pvp_rematch_session(original)
+
+    assert rematch.game_type == "casual_random"
+    assert rematch.initial_time_seconds == 300
+    assert rematch.increment_seconds == 2
+    assert rematch.white_player_id == "black-user-id"
+    assert rematch.black_player_id == "white-user-id"
+    assert rematch.white_username == "BlackName"
+    assert rematch.black_username == "WhiteName"
+    assert rematch.white_glicko_rating == 1490
+    assert rematch.black_glicko_rating == 1610
+    assert rematch.white_player_token_hash is None
+    assert rematch.black_player_token_hash is None
 
 
 def test_engine_json_round_trip_preserves_playable_state():

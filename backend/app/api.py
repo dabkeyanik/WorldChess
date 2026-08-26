@@ -737,6 +737,28 @@ class RematchRequest(BaseModel):
     player_id: str
 
 
+def _build_pvp_rematch_session(session: GameSession) -> GameSession:
+    """Create a rematch with the same rules and authoritative swapped seats."""
+    rematch = GameSession(
+        initial_time_seconds=getattr(session, "initial_time_seconds", 900),
+        increment_seconds=getattr(session, "increment_seconds", 0),
+    )
+    rematch.game_type = getattr(session, "game_type", "casual_choice")
+    rematch.public = False
+    # Swap colors while preserving identities. Token hashes intentionally start
+    # empty: each known player claims their reserved seat through /join and
+    # receives a fresh private credential.
+    rematch.white_player_id = session.black_player_id
+    rematch.black_player_id = session.white_player_id
+    rematch.white_username = session.black_username or _resolve_username(session.black_player_id)
+    rematch.black_username = session.white_username or _resolve_username(session.white_player_id)
+    rematch.white_glicko_rating = session.black_glicko_rating
+    rematch.white_glicko_rd = session.black_glicko_rd
+    rematch.black_glicko_rating = session.white_glicko_rating
+    rematch.black_glicko_rd = session.white_glicko_rd
+    return rematch
+
+
 @limiter.limit("5/minute")
 @router.post("/session/{session_id}/rematch")
 def rematch(request: Request, session_id: str, body: RematchRequest):
@@ -755,7 +777,11 @@ def rematch(request: Request, session_id: str, body: RematchRequest):
     # Bot game: accept immediately — bot never requests rematch itself
     bot_color = getattr(session, 'bot_color', None)
     if bot_color:
-        new_session = GameSession()
+        new_session = GameSession(
+            initial_time_seconds=getattr(session, "initial_time_seconds", 900),
+            increment_seconds=getattr(session, "increment_seconds", 0),
+        )
+        new_session.game_type = getattr(session, "game_type", "casual_choice")
         human_color = 'black' if bot_color == 'white' else 'white'
         human_id = session.black_player_id if human_color == 'black' else session.white_player_id
         if bot_color == 'white':
@@ -766,6 +792,10 @@ def rematch(request: Request, session_id: str, body: RematchRequest):
             new_session.black_player_id = BOT_PLAYER_ID
         new_session.bot_color = bot_color
         new_session.bot_depth = getattr(session, 'bot_depth', 3)
+        new_session.white_username = ("Bot" if bot_color == "white" else
+                                      session.white_username or _resolve_username(human_id))
+        new_session.black_username = ("Bot" if bot_color == "black" else
+                                      session.black_username or _resolve_username(human_id))
         session_manager.sessions[new_session.session_id] = new_session
         session_manager.save(new_session.session_id)
         session.rematch_session_id = new_session.session_id
@@ -792,10 +822,9 @@ def rematch(request: Request, session_id: str, body: RematchRequest):
                 log.exception("Failed to create persistent rematch notification for %s", session_id)
         return {"rematch_session_id": None, "rematch_requested_by": player_color}
 
-    # Other player already requested — both agreed, create the rematch session
-    # Leave PvP seats open so each authenticated browser receives a fresh
-    # private seat credential through the normal /join flow.
-    new_session = GameSession()
+    # Other player already requested — both agreed. Preserve the exact queue
+    # mode/time control and reserve swapped seats for the same two identities.
+    new_session = _build_pvp_rematch_session(session)
     session_manager.sessions[new_session.session_id] = new_session
     session_manager.save(new_session.session_id)
     session.rematch_session_id = new_session.session_id

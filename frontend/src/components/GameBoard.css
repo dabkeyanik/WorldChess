@@ -715,6 +715,7 @@
   margin-bottom: 8px; color: #6870b0;
 }
 .rematch-waiting { color: #ffb300; }
+.rematch-state{display:flex;align-items:center;justify-content:center;gap:12px;margin:12px auto 16px;padding:12px 16px;border:1px solid rgba(121,220,162,.24);border-radius:8px;background:linear-gradient(110deg,rgba(121,220,162,.09),rgba(216,189,121,.04));color:#79dca2;text-align:left}.rematch-state>div{display:grid;gap:3px}.rematch-state strong{color:#e9e1cc;font:600 13px Inter,system-ui,sans-serif}.rematch-state span{color:#91a2af;font:11px Inter,system-ui,sans-serif}.rematch-state--waiting svg{animation:rematch-orbit 1.5s linear infinite}@keyframes rematch-orbit{to{transform:rotate(360deg)}}
 
 .rematch-request-popup p {
   font-family: 'VT323', monospace;
