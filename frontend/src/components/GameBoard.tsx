@@ -934,10 +934,10 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
                 {session.rematch_declined ? (
                   <p className="rematch-status">Rematch declined.</p>
                 ) : session.rematch_requested_by === playerColor ? (
-                  <p className="rematch-status rematch-waiting">⏳ Waiting for opponent to accept...</p>
+                  <div className="rematch-state rematch-state--waiting"><UiIcon name="refresh" size={18} /><div><strong>Rematch signal sent</strong><span>Waiting for your opponent to accept</span></div></div>
                 ) : session.rematch_requested_by ? (
                   <div className="rematch-request-popup">
-                    <p className="rematch-status">Opponent wants a rematch!</p>
+                    <div className="rematch-state rematch-state--incoming"><UiIcon name="refresh" size={18} /><div><strong>Rematch requested</strong><span>Your opponent is ready for another game</span></div></div>
                     <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
                       <button onClick={onRematch} className="play-again-btn rematch-btn"><UiIcon name="check" size={17} /> Accept</button>
                       <button onClick={onDeclineRematch} className="play-again-btn decline-btn"><UiIcon name="close" size={17} /> Decline</button>
