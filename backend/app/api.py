@@ -22,6 +22,7 @@ from .models.session import GameSession
 from .state import session_manager, redis_sync, redis_async, user_db as _user_db
 from . import bot as _bot
 from . import analysis_engine as _analysis
+from . import analysis_gateway as _analysis_gateway
 from .telemetry import event
 
 log = logging.getLogger(__name__)
@@ -158,8 +159,9 @@ async def analyze_lab(body: LabAnalysisRequest):
     job_key = f"lab:{body.analysis_key or uuid.uuid4().hex}"
     cancel = _bot.begin_analysis_job(job_key)
     try:
-        return await asyncio.to_thread(_analysis.analyze_position, engine, body.depth,
-                                       _interactive_analysis_budget(body.depth), cancel, 5)
+        return await _analysis_gateway.analyze(
+            engine, body.depth, _interactive_analysis_budget(body.depth), 5, cancel
+        )
     finally:
         _bot.finish_analysis_job(job_key, cancel)
 
@@ -251,8 +253,9 @@ async def analyze_session(session_id: str, depth: int = 3, ply: Optional[int] = 
     job_key = f"session:{session_id}:ply:{ply if ply is not None else 'live'}:depth:{depth}"
     cancel = _bot.begin_analysis_job(job_key)
     try:
-        result = await asyncio.to_thread(_analysis.analyze_position, engine, depth,
-                                         _interactive_analysis_budget(depth), cancel, 5)
+        result = await _analysis_gateway.analyze(
+            engine, depth, _interactive_analysis_budget(depth), 5, cancel
+        )
         result["engine_state"] = engine.to_persistence_dict()
         return result
     finally:
@@ -264,7 +267,7 @@ async def review_session(session_id: str):
     session = session_manager.get_session(session_id)
     if not session or not session.engine:
         raise HTTPException(404, "Game record not found")
-    return await asyncio.to_thread(_analysis.review_game, session.engine)
+    return await _analysis_gateway.review(session.engine)
 
 
 @asynccontextmanager
