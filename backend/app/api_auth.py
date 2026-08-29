@@ -9,6 +9,7 @@ from .auth import require_user, get_token_payload
 from .models.users import User
 from .state import user_db
 from . import analysis_engine
+from . import analysis_gateway
 
 router = APIRouter(prefix='/auth', tags=['auth'])
 
@@ -120,8 +121,9 @@ async def archived_game_analysis(game_id: int, depth: int = 3, ply: int | None =
     job_key = f"archive:{game_id}:ply:{ply if ply is not None else 'final'}:depth:{depth}"
     cancel = bot.begin_analysis_job(job_key)
     try:
-        result = await asyncio.to_thread(analysis_engine.analyze_position, engine, depth,
-                                         _interactive_analysis_budget(depth), cancel, 5)
+        result = await analysis_gateway.analyze(
+            engine, depth, _interactive_analysis_budget(depth), 5, cancel
+        )
         result['engine_state'] = engine.to_persistence_dict()
         return result
     finally:
@@ -138,4 +140,4 @@ async def archived_game_review(game_id: int):
     from . import bot
     import asyncio
     engine = GameEngine.from_persistence_dict(engine_state)
-    return await asyncio.to_thread(analysis_engine.review_game, engine)
+    return await analysis_gateway.review(engine)

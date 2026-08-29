@@ -117,11 +117,6 @@ def _claim_or_enqueue(queue_type: str, pid: str, username: str,
                 pipe.execute()
 
                 if not opponent:
-                    # Some misconfigured Redis proxies acknowledge a write but
-                    # do not retain it. Never tell the UI it is searching when
-                    # its entry has already vanished.
-                    if redis_sync.hget(key, pid) != my_raw:
-                        raise RedisError("Redis did not retain matchmaking entry")
                     return None
                 return {
                     "other_pid": other_pid,
@@ -242,9 +237,8 @@ def join_queue(request: Request, queue_type: str, body: JoinQueueBody):
     try:
         # Check if this player already has a pending match result.
         key = _match_key(queue_type, pid)
-        raw = redis_sync.get(key)
+        raw = redis_sync.getdel(key)
         if raw:
-            redis_sync.delete(key)
             data = json.loads(raw)
             return {"matched": True, **data}
 
@@ -271,22 +265,17 @@ def queue_status(request: Request, queue_type: str, player_id: str):
     try:
         # Fast path: match result already stored by the other player's join call
         key = _match_key(queue_type, pid)
-        raw = redis_sync.get(key)
+        raw = redis_sync.getdel(key)
         if raw:
-            redis_sync.delete(key)
             data = json.loads(raw)
             return {"in_queue": True, "matched": True, **data}
 
         raw_entry = redis_sync.hget(QUEUE_KEYS[queue_type], pid)
         if not raw_entry:
             return {"in_queue": False, "matched": False}
-        entry = _decode_entry(raw_entry, pid[:8])
-        username = entry["username"]
-
-        result = _try_match(queue_type, pid, username,
-                            entry["time_seconds"], entry["increment_seconds"])
-        if result:
-            return {"in_queue": True, **result}
+        # Matching is completed atomically by the joining request. Re-running
+        # WATCH/HGETALL/HSET on every UI poll needlessly scans and rewrites the
+        # queue, rapidly exhausting request-metered Redis plans.
         return {"in_queue": True, "matched": False}
     except RedisError as exc:
         event("matchmaking.storage_error", queue=queue_type, operation="status",
