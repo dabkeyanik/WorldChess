@@ -62,6 +62,8 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     x: number; y: number; from: string; src: string; size: number; activated: boolean;
   } | null>(null);
   const dragMovesRef = useRef<Promise<string[]>>(Promise.resolve([]));
+  const legalMoveRequestsRef = useRef<Map<string, Promise<string[]>>>(new Map());
+  const positionRevisionRef = useRef(session.game_state?.move_count ?? 0);
   const suppressClickRef = useRef(false);
 
   // Sync game state when parent session updates (App.tsx owns the poll)
@@ -75,6 +77,13 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       if (session.game_state.game_over) { setGameEnded(true); setShowEndModal(true); }
     }
   }, [session.game_state]);
+
+  useEffect(() => {
+    // Legal moves are immutable for one board revision. Discard them only
+    // when an authoritative move advances the position.
+    legalMoveRequestsRef.current.clear();
+    positionRevisionRef.current = session.game_state?.move_count ?? 0;
+  }, [session.game_state?.move_count]);
 
   // Sync clocks from server (authoritative) on every poll
   useEffect(() => {
@@ -367,6 +376,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     const mexicanInPlaceCapture = movingPiece?.type === 'pawn' && targetPiece &&
       (movingPiece.color === 'white' ? gameState.white_country : gameState.black_country) === 'MEXICO';
     if (optimistic && movingPiece && !isPromotion && !mexicanInPlaceCapture) {
+      positionRevisionRef.current = gameState.move_count + 1;
       setGameState({
         ...gameState,
         pieces: [
@@ -376,6 +386,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       });
       setSelectedSquare(null);
       setLegalMoves([]);
+      legalMoveRequestsRef.current.clear();
     }
 
     try {
@@ -401,7 +412,10 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       setError('');
       if (newGameState.game_over) setGameEnded(true);
     } catch (err: any) {
-      if (optimistic) setGameState(stateBeforeMove);
+      if (optimistic) {
+        positionRevisionRef.current = stateBeforeMove.move_count;
+        setGameState(stateBeforeMove);
+      }
       const detail = err?.response?.data?.detail;
       const requestId = err?.response?.headers?.['x-request-id'];
       const opponentCountry = playerColor === 'white' ? gameState.black_country : gameState.white_country;
@@ -413,6 +427,19 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       }
       console.error('Move rejected', { detail, requestId, error: err });
     }
+  };
+
+  const loadLegalMoves = (from: string): Promise<string[]> => {
+    if (!gameState) return Promise.resolve([]);
+    const key = `${gameState.move_count}:${from}`;
+    const cached = legalMoveRequestsRef.current.get(key);
+    if (cached) return cached;
+    const request = gameAPI.getLegalMoves(session.session_id, from).catch((error) => {
+      legalMoveRequestsRef.current.delete(key);
+      throw error;
+    });
+    legalMoveRequestsRef.current.set(key, request);
+    return request;
   };
 
   const handleSquareClick = async (square: string) => {
@@ -456,7 +483,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
         // Select the piece and get its legal moves
         setSelectedSquare(square);
         try {
-          const moves = await gameAPI.getLegalMoves(session.session_id, square);
+          const moves = await loadLegalMoves(square);
           setLegalMoves(moves);
           setError('');
         } catch (err: any) {
@@ -509,6 +536,9 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       size,
       activated: false,
     };
+    // Start the only legal-move lookup at pointer-down rather than after the
+    // drag threshold. Most of its latency is hidden inside the user's gesture.
+    dragMovesRef.current = loadLegalMoves(piece.position).catch(() => []);
   };
 
   const activatePieceDrag = (dragStart: NonNullable<typeof dragStartRef.current>, x: number, y: number) => {
@@ -524,10 +554,13 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     }
     setSelectedSquare(dragStart.from);
     setLegalMoves([]);
-    dragMovesRef.current = gameAPI.getLegalMoves(session.session_id, dragStart.from)
+    const requestedRevision = gameState?.move_count ?? -1;
+    dragMovesRef.current = loadLegalMoves(dragStart.from)
       .then((moves) => {
-        setLegalMoves(moves);
-        setError('');
+        if (positionRevisionRef.current === requestedRevision) {
+          setLegalMoves(moves);
+          setError('');
+        }
         return moves;
       })
       .catch(async (err: any) => {
@@ -591,10 +624,10 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     // piece and its destination markers selected.
     if (!targetSquare || targetSquare === dragStart.from) return;
 
-    const moves = legalMoves.includes(targetSquare) ? legalMoves : await dragMovesRef.current;
-    if (targetSquare && moves.includes(targetSquare)) {
-      await commitMove(dragStart.from, targetSquare, true);
-    }
+    // Do not hold the dropped piece hostage to a separate legal-moves request.
+    // The move endpoint is authoritative and validates every country rule;
+    // optimistic rendering is rolled back if the server rejects the square.
+    await commitMove(dragStart.from, targetSquare, true);
   };
 
   const handlePiecePointerCancel = (event: React.PointerEvent<HTMLSpanElement>) => {

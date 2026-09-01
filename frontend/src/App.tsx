@@ -302,8 +302,8 @@ const App: React.FC = () => {
     };
 
     pollTimer = setInterval(() => {
-      // Waiting-room cancellation is an edge-triggered event and Redis pub/sub
-      // does not replay it to a subscriber that reconnects a moment too late.
+      // Waiting-room cancellation is an edge-triggered event and a reconnect
+      // can begin after it was emitted.
       // Verify pre-game existence even while SSE is open; active games retain
       // the cheaper reconnect-only polling behavior.
       if (cancelled || (!isPregame && es?.readyState === EventSource.OPEN)) return;
