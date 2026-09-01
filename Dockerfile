@@ -31,7 +31,6 @@ ENV WORKERS=4
 ENV ALLOWED_ORIGINS=*
 # Required at runtime (set in Render / Railway / Fly.io dashboard):
 #   DATABASE_URL        — Supabase Postgres connection string
-#   REDIS_URL           — Redis connection string (e.g. rediss://... for Upstash)
 #   SUPABASE_JWT_SECRET — Supabase JWT secret (project settings → API → JWT secret)
 
 EXPOSE 8000

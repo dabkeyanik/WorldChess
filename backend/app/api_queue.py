@@ -1,294 +1,106 @@
-"""Matchmaking queues: ranked, casual_random, casual_choice.
-
-Queue state lives in Redis hashes (`queue:ranked`, etc.). Redis WATCH/MULTI
-transactions atomically evict stale entries, then either match the caller with
-the longest-waiting opponent or enqueue them. When a match is found the
-caller's Python creates the session and drops a short-lived Redis key for the
-opponent so their next status poll can pick it up.
-"""
-
-import json
-import time
+"""PostgreSQL-backed ranked and casual matchmaking."""
+import json, time
 from typing import Optional
-
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 from slowapi import Limiter
 from slowapi.util import get_remote_address
-from redis.exceptions import RedisError, WatchError
-
 from .auth import decode_token
-from .state import session_manager, redis_sync
+from .state import coordination, session_manager
 from .telemetry import event
 
 router = APIRouter(prefix='/queue', tags=['queue'])
 limiter = Limiter(key_func=get_remote_address)
+_QUEUE_TTL = _MATCH_TTL = 120
+QUEUE_TYPES = {'ranked', 'casual_random', 'casual_choice'}
 
-_QUEUE_TTL = 120  # seconds before an unmatched entry is evicted
-_MATCH_KEY_TTL = 120  # seconds the match-result key lives in Redis
-
-QUEUE_KEYS = {
-    'ranked':        'queue:ranked',
-    'casual_random': 'queue:casual_random',
-    'casual_choice': 'queue:casual_choice',
-}
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-def _match_key(queue_type: str, player_id: str) -> str:
-    return f"queue_match:{queue_type}:{player_id}"
-
-
-def _entry_json(username: str, time_seconds: int = 900, increment_seconds: int = 0) -> str:
-    return json.dumps({"joined_at": time.time(), "username": username,
-                       "time_seconds": time_seconds, "increment_seconds": increment_seconds})
-
-
-def _queue_username(player_id: str, supplied: Optional[str]) -> str:
+def _queue_username(pid, supplied):
     name = (supplied or '').strip()
-    if name:
-        return name
-    if player_id.startswith('player_'):
-        return 'Guest ' + player_id[7:12].upper()
-    return player_id[:8]
+    return name or (('Guest ' + pid[7:12].upper()) if pid.startswith('player_') else pid[:8])
 
+def _claim_or_enqueue(queue_type, pid, username, time_seconds=900, increment_seconds=0):
+    now = time.time()
+    with coordination.transaction() as cur:
+        cur.execute("DELETE FROM wc_matchmaking_queue WHERE expires_at<=%s", (now,))
+        cur.execute("""SELECT player_id,username,joined_at FROM wc_matchmaking_queue
+          WHERE queue_type=%s AND player_id<>%s AND time_seconds=%s AND increment_seconds=%s
+          ORDER BY joined_at FOR UPDATE SKIP LOCKED LIMIT 1""",
+          (queue_type,pid,time_seconds,increment_seconds))
+        opponent = cur.fetchone()
+        cur.execute("SELECT joined_at FROM wc_matchmaking_queue WHERE queue_type=%s AND player_id=%s", (queue_type,pid))
+        mine = cur.fetchone(); my_joined = float(mine['joined_at']) if mine else now
+        if opponent:
+            cur.execute("DELETE FROM wc_matchmaking_queue WHERE queue_type=%s AND player_id IN (%s,%s)", (queue_type,pid,opponent['player_id']))
+            return {'other_pid':opponent['player_id'],'other_username':opponent['username'],
+              'my_joined_at':my_joined,'other_joined_at':float(opponent['joined_at']),
+              'time_seconds':time_seconds,'increment_seconds':increment_seconds}
+        cur.execute("""INSERT INTO wc_matchmaking_queue
+          (queue_type,player_id,username,time_seconds,increment_seconds,joined_at,expires_at)
+          VALUES(%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(queue_type,player_id) DO UPDATE SET
+          username=EXCLUDED.username,expires_at=EXCLUDED.expires_at""",
+          (queue_type,pid,username,time_seconds,increment_seconds,my_joined,now+_QUEUE_TTL))
+    return None
 
-def _decode_entry(raw: str, fallback_username: str) -> dict:
-    try:
-        entry = json.loads(raw)
-        return {
-            "joined_at": float(entry["joined_at"]),
-            "username": str(entry.get("username") or fallback_username),
-            "time_seconds": int(entry.get("time_seconds", 900)),
-            "increment_seconds": int(entry.get("increment_seconds", 0)),
-        }
-    except (TypeError, ValueError, KeyError, json.JSONDecodeError):
-        return {"joined_at": 0.0, "username": fallback_username,
-                "time_seconds": 900, "increment_seconds": 0}
+def _consume_match(queue_type, pid):
+    with coordination.transaction() as cur:
+        cur.execute("DELETE FROM wc_match_results WHERE queue_type=%s AND player_id=%s AND expires_at>%s RETURNING payload", (queue_type,pid,time.time()))
+        row=cur.fetchone(); return dict(row['payload']) if row else None
 
+def _require_ranked_identity(request, queue_type, player_id):
+    if queue_type != 'ranked': return
+    token=request.headers.get('Authorization','').removeprefix('Bearer ').strip()
+    payload=decode_token(token) if token else None
+    if not payload: raise HTTPException(401,'Ranked queue requires a logged-in account')
+    if payload.get('sub') != player_id: raise HTTPException(403,'Queue player does not match authenticated account')
 
-def _claim_or_enqueue(queue_type: str, pid: str, username: str,
-                      time_seconds: int = 900, increment_seconds: int = 0) -> Optional[dict]:
-    """Atomically claim the oldest opponent or persist this player.
-
-    WATCH/MULTI works on ordinary Redis deployments and avoids the production
-    Lua compatibility failure that acknowledged enqueues without retaining the
-    hash entry. Contending requests retry from a fresh snapshot.
-    """
-    key = QUEUE_KEYS[queue_type]
-    new_raw = _entry_json(username, time_seconds, increment_seconds)
-    cutoff = time.time() - _QUEUE_TTL
-
-    for _ in range(8):
-        with redis_sync.pipeline() as pipe:
-            try:
-                pipe.watch(key)
-                snapshot = pipe.hgetall(key)
-                valid = {}
-                stale = []
-                for queued_pid, raw in snapshot.items():
-                    entry = _decode_entry(raw, queued_pid[:8])
-                    if entry["joined_at"] < cutoff:
-                        stale.append(queued_pid)
-                    else:
-                        valid[queued_pid] = (raw, entry)
-
-                opponents = [
-                    (entry[1]["joined_at"], queued_pid, entry)
-                    for queued_pid, entry in valid.items()
-                    if queued_pid != pid
-                    and entry[1]["time_seconds"] == time_seconds
-                    and entry[1]["increment_seconds"] == increment_seconds
-                ]
-                opponent = min(opponents, default=None)
-                my_raw, my_entry = valid.get(pid, (new_raw, _decode_entry(new_raw, username)))
-
-                pipe.multi()
-                if stale:
-                    pipe.hdel(key, *stale)
-                if opponent:
-                    _, other_pid, (other_raw, other_entry) = opponent
-                    pipe.hdel(key, pid, other_pid)
-                else:
-                    # Re-polling preserves the original queue time.
-                    pipe.hset(key, pid, my_raw)
-                pipe.execute()
-
-                if not opponent:
-                    return None
-                return {
-                    "other_pid": other_pid,
-                    "other_username": other_entry["username"],
-                    "my_joined_at": my_entry["joined_at"],
-                    "other_joined_at": other_entry["joined_at"],
-                    "time_seconds": time_seconds,
-                    "increment_seconds": increment_seconds,
-                }
-            except WatchError:
-                continue
-    raise RedisError("Matchmaking queue remained busy after repeated retries")
-
-
-def _require_ranked_identity(request: Request, queue_type: str, player_id: str) -> None:
-    if queue_type != 'ranked':
-        return
-    token = request.headers.get('Authorization', '').removeprefix('Bearer ').strip()
-    payload = decode_token(token) if token else None
-    if not payload:
-        raise HTTPException(401, 'Ranked queue requires a logged-in account')
-    if payload.get('sub') != player_id:
-        raise HTTPException(403, 'Queue player does not match authenticated account')
-
-
-def _try_match(queue_type: str, pid: str, username: str,
-               time_seconds: int = 900, increment_seconds: int = 0):
-    """Claim a queue opponent and create a credentialed game session."""
-    result = _claim_or_enqueue(queue_type, pid, username, time_seconds, increment_seconds)
-    if not result:
-        return None
-
-    other_pid      = result["other_pid"]
-    other_username = result.get("other_username") or other_pid[:8]
-    my_jat         = result["my_joined_at"]
-    other_jat      = result["other_joined_at"]
-
-    # Whoever joined first plays white
-    if my_jat <= other_jat:
-        white_pid, black_pid = pid, other_pid
-        white_user, black_user = username, other_username
-        my_color, their_color = "white", "black"
-    else:
-        white_pid, black_pid = other_pid, pid
-        white_user, black_user = other_username, username
-        my_color, their_color = "black", "white"
-
-    session = session_manager.create_session()
-    session.game_type = queue_type
-    session.initial_time_seconds = result["time_seconds"]
-    session.increment_seconds = result["increment_seconds"]
-
-    # Reserve both seats through the normal admission path.  Assigning the
-    # player ids directly leaves the seats without credential hashes, so the
-    # subsequent /join request rejects both matched players as impostors.
-    white_added, white_color, white_token = session.add_player(white_pid)
-    black_added, black_color, black_token = session.add_player(black_pid)
-    if not (white_added and black_added and white_color == "white" and black_color == "black"):
-        raise RuntimeError("Could not reserve matchmaking session seats")
-
-    session.white_username  = white_user
-    session.black_username  = black_user
-    session.touch()
-    session_manager.save(session.session_id)
-
-    # Store result for the opponent (they may be polling /status)
-    their_token = white_token if their_color == "white" else black_token
-    my_token = white_token if my_color == "white" else black_token
-    opponent_key = _match_key(queue_type, other_pid)
-    opponent_result = json.dumps({
-        "session_id": session.session_id,
-        "player_color": their_color,
-        "player_token": their_token,
-    })
-    redis_sync.setex(opponent_key, _MATCH_KEY_TTL, opponent_result)
-    if redis_sync.get(opponent_key) != opponent_result:
-        raise RedisError("Redis did not retain opponent match result")
-
-    event("matchmaking.matched", queue=queue_type, session_id=session.session_id,
-          white_player=white_pid, black_player=black_pid,
-          time_seconds=result["time_seconds"], increment_seconds=result["increment_seconds"])
-    return {
-        "matched": True,
-        "session_id": session.session_id,
-        "player_color": my_color,
-        "player_token": my_token,
-    }
-
-
-# ---------------------------------------------------------------------------
-# Request body
-# ---------------------------------------------------------------------------
+def _try_match(queue_type,pid,username,time_seconds=900,increment_seconds=0):
+    result=_claim_or_enqueue(queue_type,pid,username,time_seconds,increment_seconds)
+    if not result: return None
+    op,ou=result['other_pid'],result['other_username']
+    if result['my_joined_at'] <= result['other_joined_at']:
+        wp,bp,wu,bu,myc,theirc=pid,op,username,ou,'white','black'
+    else: wp,bp,wu,bu,myc,theirc=op,pid,ou,username,'black','white'
+    session=session_manager.create_session(); session.game_type=queue_type
+    session.initial_time_seconds=result['time_seconds']; session.increment_seconds=result['increment_seconds']
+    wa,wc,wt=session.add_player(wp); ba,bc,bt=session.add_player(bp)
+    if not (wa and ba and wc=='white' and bc=='black'): raise RuntimeError('Could not reserve matchmaking session seats')
+    session.white_username,session.black_username=wu,bu; session.touch(); session_manager.save(session.session_id)
+    payload={'session_id':session.session_id,'player_color':theirc,'player_token':wt if theirc=='white' else bt}
+    with coordination.transaction() as cur:
+        cur.execute("""INSERT INTO wc_match_results(queue_type,player_id,payload,expires_at)
+          VALUES(%s,%s,%s::jsonb,%s) ON CONFLICT(queue_type,player_id) DO UPDATE SET payload=EXCLUDED.payload,expires_at=EXCLUDED.expires_at""",
+          (queue_type,op,json.dumps(payload),time.time()+_MATCH_TTL))
+    event('matchmaking.matched',queue=queue_type,session_id=session.session_id,white_player=wp,black_player=bp)
+    return {'matched':True,'session_id':session.session_id,'player_color':myc,'player_token':wt if myc=='white' else bt}
 
 class JoinQueueBody(BaseModel):
-    player_id: str
-    username: Optional[str] = None
-    time_seconds: int = 900
-    increment_seconds: int = 0
-
-
-# ---------------------------------------------------------------------------
-# Routes
-# ---------------------------------------------------------------------------
+    player_id:str; username:Optional[str]=None; time_seconds:int=900; increment_seconds:int=0
 
 @router.post('/{queue_type}')
 @limiter.limit('30/minute')
-def join_queue(request: Request, queue_type: str, body: JoinQueueBody):
-    if queue_type not in QUEUE_KEYS:
-        raise HTTPException(400, 'Invalid queue type')
-
-    _require_ranked_identity(request, queue_type, body.player_id)
-
-    pid      = body.player_id
-    username = _queue_username(pid, body.username)
-    if body.time_seconds not in (60, 180, 300, 600, 900, 1800) or body.increment_seconds not in (0, 1, 2, 3, 5, 10, 15, 30):
-        raise HTTPException(400, 'Unsupported time control')
-
-    try:
-        # Check if this player already has a pending match result.
-        key = _match_key(queue_type, pid)
-        raw = redis_sync.getdel(key)
-        if raw:
-            data = json.loads(raw)
-            return {"matched": True, **data}
-
-        result = _try_match(queue_type, pid, username, body.time_seconds, body.increment_seconds)
-        if result:
-            return result
-        event("matchmaking.joined", queue=queue_type, player_id=pid,
-              time_seconds=body.time_seconds, increment_seconds=body.increment_seconds)
-        return {"matched": False}
-    except RedisError as exc:
-        event("matchmaking.storage_error", queue=queue_type, operation="join",
-              error=type(exc).__name__)
-        raise HTTPException(503, "Matchmaking storage is temporarily unavailable") from exc
-
+def join_queue(request:Request,queue_type:str,body:JoinQueueBody):
+    if queue_type not in QUEUE_TYPES: raise HTTPException(400,'Invalid queue type')
+    _require_ranked_identity(request,queue_type,body.player_id)
+    if body.time_seconds not in (60,180,300,600,900,1800) or body.increment_seconds not in (0,1,2,3,5,10,15,30): raise HTTPException(400,'Unsupported time control')
+    pending=_consume_match(queue_type,body.player_id)
+    if pending: return {'matched':True,**pending}
+    return _try_match(queue_type,body.player_id,_queue_username(body.player_id,body.username),body.time_seconds,body.increment_seconds) or {'matched':False}
 
 @router.get('/{queue_type}/status')
-def queue_status(request: Request, queue_type: str, player_id: str):
-    if queue_type not in QUEUE_KEYS:
-        raise HTTPException(400, 'Invalid queue type')
-    _require_ranked_identity(request, queue_type, player_id)
-
-    pid = player_id
-
-    try:
-        # Fast path: match result already stored by the other player's join call
-        key = _match_key(queue_type, pid)
-        raw = redis_sync.getdel(key)
-        if raw:
-            data = json.loads(raw)
-            return {"in_queue": True, "matched": True, **data}
-
-        raw_entry = redis_sync.hget(QUEUE_KEYS[queue_type], pid)
-        if not raw_entry:
-            return {"in_queue": False, "matched": False}
-        # Matching is completed atomically by the joining request. Re-running
-        # WATCH/HGETALL/HSET on every UI poll needlessly scans and rewrites the
-        # queue, rapidly exhausting request-metered Redis plans.
-        return {"in_queue": True, "matched": False}
-    except RedisError as exc:
-        event("matchmaking.storage_error", queue=queue_type, operation="status",
-              error=type(exc).__name__)
-        raise HTTPException(503, "Matchmaking storage is temporarily unavailable") from exc
-
+def queue_status(request:Request,queue_type:str,player_id:str):
+    if queue_type not in QUEUE_TYPES: raise HTTPException(400,'Invalid queue type')
+    _require_ranked_identity(request,queue_type,player_id); pending=_consume_match(queue_type,player_id)
+    if pending: return {'in_queue':True,'matched':True,**pending}
+    with coordination.transaction() as cur:
+        cur.execute("SELECT 1 FROM wc_matchmaking_queue WHERE queue_type=%s AND player_id=%s AND expires_at>%s",(queue_type,player_id,time.time()))
+        waiting=cur.fetchone() is not None
+    return {'in_queue':waiting,'matched':False}
 
 @router.delete('/{queue_type}')
-def leave_queue(request: Request, queue_type: str, player_id: str):
-    if queue_type not in QUEUE_KEYS:
-        raise HTTPException(400, 'Invalid queue type')
-    _require_ranked_identity(request, queue_type, player_id)
-    redis_sync.hdel(QUEUE_KEYS[queue_type], player_id)
-    redis_sync.delete(_match_key(queue_type, player_id))
-    event("matchmaking.left", queue=queue_type, player_id=player_id)
-    return {'ok': True}
+def leave_queue(request:Request,queue_type:str,player_id:str):
+    if queue_type not in QUEUE_TYPES: raise HTTPException(400,'Invalid queue type')
+    _require_ranked_identity(request,queue_type,player_id)
+    with coordination.transaction() as cur:
+        cur.execute("DELETE FROM wc_matchmaking_queue WHERE queue_type=%s AND player_id=%s",(queue_type,player_id))
+        cur.execute("DELETE FROM wc_match_results WHERE queue_type=%s AND player_id=%s",(queue_type,player_id))
+    event('matchmaking.left',queue=queue_type,player_id=player_id); return {'ok':True}

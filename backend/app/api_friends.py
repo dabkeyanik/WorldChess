@@ -12,7 +12,7 @@ from slowapi.util import get_remote_address
 
 from .auth import require_user
 from .models.users import User
-from .state import user_db, redis_sync, redis_async
+from .state import user_db, coordination
 
 router = APIRouter(prefix='/friends', tags=['friends'])
 limiter = Limiter(key_func=get_remote_address)
@@ -23,7 +23,7 @@ _FRIENDS_CHANNEL = "notify:friends:{uid}"
 
 def _notify(uid: str):
     """Push a friends-update event to any active SSE subscriber for this user."""
-    redis_sync.publish(_FRIENDS_CHANNEL.format(uid=uid), "1")
+    coordination.publish(_FRIENDS_CHANNEL.format(uid=uid))
 
 
 def _snapshot(user: User) -> dict:
@@ -35,36 +35,30 @@ def _snapshot(user: User) -> dict:
     }
 
 
-async def _pubsub_wait(ps, timeout: float):
-    """Poll a Redis PubSub handle until a message arrives or timeout elapses."""
+async def _event_wait(channel: str, after_id: int, timeout: float):
     deadline = asyncio.get_event_loop().time() + timeout
     while asyncio.get_event_loop().time() < deadline:
-        msg = await ps.get_message(ignore_subscribe_messages=True, timeout=0.0)
-        if msg:
-            return msg
+        event_id = await asyncio.to_thread(coordination.event_after, channel, after_id)
+        if event_id is not None:
+            return event_id
         remaining = deadline - asyncio.get_event_loop().time()
-        await asyncio.sleep(min(0.05, max(remaining, 0)))
+        await asyncio.sleep(min(0.25, max(remaining, 0)))
     return None
 
 
 @router.post('/sse-ticket')
 async def get_sse_ticket(user: User = Depends(require_user)):
-    """Issue a short-lived ticket (stored in Redis) that authorises one SSE connection."""
+    """Issue a short-lived, single-use ticket that authorises one SSE connection."""
     ticket = str(uuid.uuid4())
-    redis_sync.setex(
-        f"sse_ticket:{ticket}",
-        _TICKET_TTL,
-        json.dumps({'uid': user.id}),
-    )
+    coordination.issue_ticket(ticket, 'friends', {'uid': user.id}, _TICKET_TTL)
     return {'ticket': ticket}
 
 
 @router.get('/stream')
 async def friends_stream(request: Request, ticket: str = ''):
-    raw = redis_sync.getdel(f"sse_ticket:{ticket}")
-    if not raw:
+    entry = coordination.consume_ticket(ticket, 'friends')
+    if not entry:
         raise HTTPException(401, 'Invalid or expired ticket')
-    entry = json.loads(raw)
     user = user_db.get_user_by_id(entry['uid'])
     if not user:
         raise HTTPException(401, 'User not found')
@@ -72,22 +66,16 @@ async def friends_stream(request: Request, ticket: str = ''):
     channel = _FRIENDS_CHANNEL.format(uid=uid)
 
     async def gen():
-        async with redis_async.pubsub() as ps:
-            await ps.subscribe(channel)
-            try:
-                yield f'data: {json.dumps(_snapshot(user))}\n\n'
-                while True:
-                    if await request.is_disconnected():
-                        break
-                    msg = await _pubsub_wait(ps, timeout=30)
-                    if msg is None:
-                        yield ': keepalive\n\n'
-                        continue
-                    fresh = user_db.get_user_by_id(uid)
-                    if fresh:
-                        yield f'data: {json.dumps(_snapshot(fresh))}\n\n'
-            finally:
-                await ps.unsubscribe(channel)
+        cursor = await asyncio.to_thread(coordination.latest_event_id, channel)
+        yield f'data: {json.dumps(_snapshot(user))}\n\n'
+        while True:
+            if await request.is_disconnected(): break
+            event_id = await _event_wait(channel, cursor, timeout=30)
+            if event_id is None:
+                yield ': keepalive\n\n'; continue
+            cursor = event_id
+            fresh = user_db.get_user_by_id(uid)
+            if fresh: yield f'data: {json.dumps(_snapshot(fresh))}\n\n'
 
     return StreamingResponse(
         gen(), media_type='text/event-stream',

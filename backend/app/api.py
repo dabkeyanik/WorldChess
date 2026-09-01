@@ -19,7 +19,7 @@ from .models.types import Country, Color, Position, Move, PieceType, Piece
 from .models.engine import GameEngine
 from .models.session import GameSession
 
-from .state import session_manager, redis_sync, redis_async, user_db as _user_db
+from .state import session_manager, coordination, user_db as _user_db
 from . import bot as _bot
 from . import analysis_engine as _analysis
 from . import analysis_gateway as _analysis_gateway
@@ -229,7 +229,7 @@ async def create_session(request: Request):
 
 def notify_session(session_id: str):
     """Publish an update event to all SSE subscribers for this session."""
-    redis_sync.publish(f"notify:session:{session_id}", "1")
+    coordination.publish(f"notify:session:{session_id}")
 
 
 @router.get("/session/{session_id}/analysis")
@@ -273,32 +273,24 @@ async def review_session(session_id: str):
 @asynccontextmanager
 async def _session_mutation_lock(session_id: str, ttl: int = 20):
     """Serialize game mutations across Uvicorn workers."""
-    key = f"lock:session:{session_id}"
-    owner = uuid.uuid4().hex
-    acquired = await asyncio.to_thread(redis_sync.set, key, owner, nx=True, ex=ttl)
+    lock = coordination.advisory_lock(f"session:{session_id}")
+    acquired = await asyncio.to_thread(lock.__enter__)
     if not acquired:
+        await asyncio.to_thread(lock.__exit__, None, None, None)
         raise HTTPException(status_code=409, detail="Another game action is already processing")
     try:
         yield
     finally:
-        release = """
-        if redis.call('GET', KEYS[1]) == ARGV[1] then
-            return redis.call('DEL', KEYS[1])
-        end
-        return 0
-        """
-        await asyncio.to_thread(redis_sync.eval, release, 1, key, owner)
+        await asyncio.to_thread(lock.__exit__, None, None, None)
 
 
-async def _pubsub_wait(ps, timeout: float):
-    """Poll a Redis PubSub handle until a message arrives or timeout elapses."""
+async def _event_wait(channel: str, after_id: int, timeout: float):
     deadline = asyncio.get_event_loop().time() + timeout
     while asyncio.get_event_loop().time() < deadline:
-        msg = await ps.get_message(ignore_subscribe_messages=True, timeout=0.0)
-        if msg:
-            return msg
+        event_id = await asyncio.to_thread(coordination.event_after, channel, after_id)
+        if event_id is not None: return event_id
         remaining = deadline - asyncio.get_event_loop().time()
-        await asyncio.sleep(min(0.05, max(remaining, 0)))
+        await asyncio.sleep(min(0.25, max(remaining, 0)))
     return None
 
 
@@ -317,10 +309,7 @@ def create_session_stream_ticket(request: Request, session_id: str,
     if viewer_color and not session.verify_player_token(viewer_color, request.headers.get("x-player-token")):
         raise HTTPException(status_code=403, detail="Invalid player seat credential")
     ticket = uuid.uuid4().hex
-    redis_sync.setex(
-        f"session_stream_ticket:{ticket}", 30,
-        json.dumps({"session_id": session_id, "viewer_color": viewer_color}),
-    )
+    coordination.issue_ticket(ticket, 'session', {"session_id": session_id, "viewer_color": viewer_color}, 30)
     return {"ticket": ticket}
 
 
@@ -329,10 +318,9 @@ async def stream_session(session_id: str, ticket: str):
     initial_session = session_manager.get_session(session_id)
     if not initial_session:
         raise HTTPException(status_code=404, detail="Session not found")
-    raw_ticket = redis_sync.getdel(f"session_stream_ticket:{ticket}")
-    if not raw_ticket:
+    ticket_data = coordination.consume_ticket(ticket, 'session')
+    if not ticket_data:
         raise HTTPException(status_code=401, detail="Invalid or expired stream ticket")
-    ticket_data = json.loads(raw_ticket)
     if ticket_data.get("session_id") != session_id:
         raise HTTPException(status_code=403, detail="Stream ticket is for another session")
     viewer_color = ticket_data.get("viewer_color")
@@ -340,38 +328,36 @@ async def stream_session(session_id: str, ticket: str):
     channel = f"notify:session:{session_id}"
 
     async def generator():
-        async with redis_async.pubsub() as ps:
-            await ps.subscribe(channel)
-            try:
-                while True:
-                    msg = await _pubsub_wait(ps, timeout=25)
-                    if msg is None:
-                        yield ": ping\n\n"
-                        continue
-                    # Reload from Postgres so cross-worker updates are always fresh
-                    session = await asyncio.to_thread(session_manager.reload_from_db, session_id)
-                    if not session:
-                        yield "event: cancelled\ndata: {}\n\n"
-                        break
-                    if _finalize_engine_result(session):
-                        session_manager.save(session_id)
-                    data = session.to_dict()
-                    gs = data.get("game_state")
-                    if gs:
-                        if viewer_color == "white":
-                            gs["black_cartel_boss"] = None
-                            gs["black_cartel_boss_target"] = None
-                        elif viewer_color == "black":
-                            gs["white_cartel_boss"] = None
-                            gs["white_cartel_boss_target"] = None
-                        else:
-                            gs["white_cartel_boss"] = None
-                            gs["black_cartel_boss"] = None
-                            gs["white_cartel_boss_target"] = None
-                            gs["black_cartel_boss_target"] = None
-                    yield f"data: {json.dumps(data)}\n\n"
-            finally:
-                await ps.unsubscribe(channel)
+        cursor = await asyncio.to_thread(coordination.latest_event_id, channel)
+        while True:
+            event_id = await _event_wait(channel, cursor, timeout=25)
+            if event_id is not None:
+                cursor = event_id
+            else:
+                yield ": ping\n\n"
+                continue
+            # Reload from Postgres so cross-worker updates are always fresh.
+            session = await asyncio.to_thread(session_manager.reload_from_db, session_id)
+            if not session:
+                yield "event: cancelled\ndata: {}\n\n"
+                break
+            if _finalize_engine_result(session):
+                session_manager.save(session_id)
+            data = session.to_dict()
+            gs = data.get("game_state")
+            if gs:
+                if viewer_color == "white":
+                    gs["black_cartel_boss"] = None
+                    gs["black_cartel_boss_target"] = None
+                elif viewer_color == "black":
+                    gs["white_cartel_boss"] = None
+                    gs["white_cartel_boss_target"] = None
+                else:
+                    gs["white_cartel_boss"] = None
+                    gs["black_cartel_boss"] = None
+                    gs["white_cartel_boss_target"] = None
+                    gs["black_cartel_boss_target"] = None
+            yield f"data: {json.dumps(data)}\n\n"
 
     return StreamingResponse(generator(), media_type="text/event-stream")
 
@@ -1393,11 +1379,11 @@ async def _auto_concede_loop():
     """Background task: forfeit a player who has been absent for 5 minutes in a live game."""
     while True:
         await asyncio.sleep(30)
-        # Use a Redis lock so only one worker processes concedes per cycle.
-        acquired = await asyncio.to_thread(
-            lambda: redis_sync.set("leader:concede_loop", "1", nx=True, ex=35)
-        )
+        # One database advisory lock elects a single worker for each cycle.
+        lock = coordination.advisory_lock("leader:concede_loop")
+        acquired = await asyncio.to_thread(lock.__enter__)
         if not acquired:
+            await asyncio.to_thread(lock.__exit__, None, None, None)
             continue
         try:
             now = time.time()
@@ -1410,7 +1396,7 @@ async def _auto_concede_loop():
             import logging
             logging.getLogger(__name__).exception("Auto-concede loop failed")
         finally:
-            await asyncio.to_thread(redis_sync.delete, "leader:concede_loop")
+            await asyncio.to_thread(lock.__exit__, None, None, None)
 
 
 @router.get("/session/{session_id}/legal-moves/{piece_pos}")
