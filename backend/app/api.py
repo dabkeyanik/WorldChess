@@ -328,21 +328,7 @@ async def stream_session(session_id: str, ticket: str):
     channel = f"notify:session:{session_id}"
 
     async def generator():
-        cursor = await asyncio.to_thread(coordination.latest_event_id, channel)
-        while True:
-            event_id = await _event_wait(channel, cursor, timeout=25)
-            if event_id is not None:
-                cursor = event_id
-            else:
-                yield ": ping\n\n"
-                continue
-            # Reload from Postgres so cross-worker updates are always fresh.
-            session = await asyncio.to_thread(session_manager.reload_from_db, session_id)
-            if not session:
-                yield "event: cancelled\ndata: {}\n\n"
-                break
-            if _finalize_engine_result(session):
-                session_manager.save(session_id)
+        def stream_data(session: GameSession) -> dict:
             data = session.to_dict()
             gs = data.get("game_state")
             if gs:
@@ -357,7 +343,32 @@ async def stream_session(session_id: str, ticket: str):
                     gs["black_cartel_boss"] = None
                     gs["white_cartel_boss_target"] = None
                     gs["black_cartel_boss_target"] = None
-            yield f"data: {json.dumps(data)}\n\n"
+            return data
+
+        cursor = await asyncio.to_thread(coordination.latest_event_id, channel)
+        # A reconnect may begin after the event that triggered it. Always send
+        # the current authoritative state first so terminal events (draws,
+        # resignations, rematches) cannot be lost at the cursor boundary.
+        current = await asyncio.to_thread(session_manager.reload_from_db, session_id)
+        if not current:
+            yield "event: cancelled\ndata: {}\n\n"
+            return
+        yield f"data: {json.dumps(stream_data(current))}\n\n"
+        while True:
+            event_id = await _event_wait(channel, cursor, timeout=25)
+            if event_id is not None:
+                cursor = event_id
+            else:
+                yield ": ping\n\n"
+                continue
+            # Reload from Postgres so cross-worker updates are always fresh.
+            session = await asyncio.to_thread(session_manager.reload_from_db, session_id)
+            if not session:
+                yield "event: cancelled\ndata: {}\n\n"
+                break
+            if _finalize_engine_result(session):
+                session_manager.save(session_id)
+            yield f"data: {json.dumps(stream_data(session))}\n\n"
 
     return StreamingResponse(generator(), media_type="text/event-stream")
 
@@ -732,7 +743,15 @@ def _build_pvp_rematch_session(session: GameSession) -> GameSession:
         initial_time_seconds=getattr(session, "initial_time_seconds", 900),
         increment_seconds=getattr(session, "increment_seconds", 0),
     )
-    rematch.game_type = getattr(session, "game_type", "casual_choice")
+    original_mode = getattr(session, "game_type", None)
+    if original_mode not in {"ranked", "casual_random", "casual_choice"}:
+        # Very old persisted games predate game_type. A recorded ban proves it
+        # used the random/ban flow; never silently convert that rematch to the
+        # country-choice lobby.
+        original_mode = "casual_random" if (
+            getattr(session, "white_ban", None) or getattr(session, "black_ban", None)
+        ) else "casual_choice"
+    rematch.game_type = original_mode
     rematch.public = False
     # Swap colors while preserving identities. Token hashes intentionally start
     # empty: each known player claims their reserved seat through /join and
