@@ -18,7 +18,7 @@ from .api import router, limiter, _auto_concede_loop
 from .api_auth import router as auth_router
 from .api_friends import router as friends_router
 from .api_queue import router as queue_router
-from .state import session_manager, user_db, redis_sync
+from .state import session_manager, user_db, coordination
 
 log = logging.getLogger(__name__)
 
@@ -41,6 +41,7 @@ async def _cleanup_loop() -> None:
                 waiting_ttl=WAITING_TTL, active_ttl=ACTIVE_TTL, finished_ttl=FINISHED_TTL
             )
             user_db.cleanup_expired_invites()
+            coordination.cleanup()
         except Exception:
             log.exception("Error during session cleanup")
 
@@ -93,34 +94,12 @@ app.include_router(queue_router, prefix="/api")
 
 @app.get("/api/health/ready")
 async def readiness():
-    """Dependency-aware readiness check with a real Redis persistence probe."""
-    checks = {"postgres": False, "redis": False}
+    """Dependency-aware readiness check for the sole state dependency."""
+    checks = {"postgres": False}
     try:
-        await asyncio.to_thread(session_manager._get_conn)
-        checks["postgres"] = True
+        checks["postgres"] = bool(await asyncio.to_thread(coordination.ping))
     except Exception:
         log.exception("Postgres readiness check failed")
-    try:
-        def verify_redis_round_trip() -> bool:
-            token = uuid.uuid4().hex
-            string_key = f"health:string-probe:{token}"
-            hash_key = f"health:hash-probe:{token}"
-            value = uuid.uuid4().hex
-            try:
-                if not redis_sync.set(string_key, value, ex=15):
-                    return False
-                redis_sync.hset(hash_key, "field", value)
-                redis_sync.expire(hash_key, 15)
-                return (
-                    redis_sync.get(string_key) == value
-                    and redis_sync.hget(hash_key, "field") == value
-                )
-            finally:
-                redis_sync.delete(string_key, hash_key)
-
-        checks["redis"] = bool(await asyncio.to_thread(verify_redis_round_trip))
-    except Exception:
-        log.exception("Redis readiness check failed")
     if not all(checks.values()):
         from fastapi.responses import JSONResponse
         return JSONResponse({"status": "unavailable", "checks": checks}, status_code=503)

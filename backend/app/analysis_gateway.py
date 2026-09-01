@@ -21,7 +21,7 @@ from fastapi import HTTPException
 
 from . import analysis_engine
 from .models.engine import GameEngine
-from .state import redis_sync
+from .state import coordination
 
 log = logging.getLogger(__name__)
 SERVICE_URL = os.environ.get("ANALYSIS_SERVICE_URL", "").rstrip("/")
@@ -45,9 +45,8 @@ def _signature(body: bytes) -> str:
 
 async def _cache_get(key: str) -> Optional[dict]:
     try:
-        raw = await asyncio.to_thread(redis_sync.get, key)
-        if raw:
-            result = json.loads(raw)
+        result = await asyncio.to_thread(coordination.cache_get, key)
+        if result:
             result["cache_hit"] = True
             return result
     except Exception:
@@ -57,8 +56,7 @@ async def _cache_get(key: str) -> Optional[dict]:
 
 async def _cache_put(key: str, result: dict) -> None:
     try:
-        await asyncio.to_thread(redis_sync.setex, key, CACHE_TTL,
-                                json.dumps(result, separators=(",", ":"), default=str))
+        await asyncio.to_thread(coordination.cache_put, key, result, CACHE_TTL)
     except Exception:
         log.warning("analysis_cache_write_failed key=%s", key, exc_info=True)
 

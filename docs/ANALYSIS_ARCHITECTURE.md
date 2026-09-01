@@ -1,41 +1,32 @@
-# Analysis deployment
+# WorldChess runtime architecture
 
-WorldChess separates latency-sensitive gameplay from CPU-heavy analysis.
+WorldChess has one required state service: the PostgreSQL database identified
+by the existing `DATABASE_URL`. Redis is not required.
 
-## Services
+PostgreSQL stores game sessions, users, matchmaking entries, one-time SSE
+tickets, short-lived notification events, and analysis results. Matchmaking
+claims use `FOR UPDATE SKIP LOCKED`; cross-worker game mutations use advisory
+locks. Every transient table has an expiry index and the five-minute cleanup
+loop removes expired rows. Notification events are retained for five minutes.
+Analysis results default to a 30-day TTL.
+The cache is also capped at 5,000 entries, evicting the oldest first, to protect the
+hosted PostgreSQL free-tier storage allowance.
 
-- The main API owns authentication, matchmaking, authoritative moves and game
-  persistence. It uses `REDIS_URL` for queues, locks, notifications and cached
-  analysis results.
-- The analysis service is stateless and runs the exact country-variant engine.
-  Build it with `Dockerfile.analysis` and expose port `8000`.
-- Position and review responses are cached in Redis from a hash of the complete
-  persisted engine state. Reopening a move therefore does not repeat the search.
+CPU-heavy analysis can run in the web process, or through the optional
+stateless `ANALYSIS_SERVICE_URL`. The web application caches identical
+variant-aware positions in PostgreSQL, so review navigation reuses completed
+work and a separate analysis container does not need database credentials.
 
-## Environment
-
-Set these on the main API:
+Required production configuration:
 
 ```text
-REDIS_URL=rediss://default:...@...upstash.io:6379
-ANALYSIS_SERVICE_URL=https://your-analysis-service.example.com
-ANALYSIS_SERVICE_SECRET=<a long random value>
+DATABASE_URL=postgresql://...
 ```
 
-Set the same `ANALYSIS_SERVICE_SECRET` on the analysis service. The analysis
-container does not need database or Redis credentials.
+Optional analysis-service configuration remains unchanged:
 
-`ANALYSIS_CONCURRENCY` defaults to `2`, preventing a burst of browser prefetch
-requests from exhausting a small instance's memory. Review calls have a
-120-second gateway timeout; interactive positions retain a 20-second timeout.
-
-If `ANALYSIS_SERVICE_URL` is unset, local development uses an in-process
-fallback. Production should set it so deep searches cannot consume gameplay
-workers. `ANALYSIS_CACHE_TTL` defaults to 30 days.
-
-## Resource behavior
-
-The analysis container uses one process intentionally. The engine already uses
-bounded search budgets; horizontal replicas provide concurrency without each
-small instance multiplying Python memory. The main API can continue using
-multiple workers because it no longer performs production analysis locally.
+```text
+ANALYSIS_SERVICE_URL=https://...
+ANALYSIS_SERVICE_SECRET=...
+ANALYSIS_CACHE_TTL=2592000
+```

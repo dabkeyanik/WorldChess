@@ -85,7 +85,6 @@ Required environment variables on Render:
 | `ALLOWED_ORIGINS` | Comma-separated allowed CORS origins |
 | `SUPABASE_URL` | Supabase project URL used to discover JWT signing keys |
 | `SUPABASE_JWT_SECRET` | Supabase secret for HS256 authentication tokens |
-| `REDIS_URL` | Redis URL used for matchmaking and live updates |
 | `SESSIONS_FILE` | Path for session persistence (e.g. `/data/sessions.pkl`) |
 | `DEV` | Set to `0` in production |
 

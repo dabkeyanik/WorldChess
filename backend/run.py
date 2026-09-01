@@ -6,7 +6,6 @@ Production:   DEV=0 WORKERS=4 python run.py
 
 Environment variables:
   DATABASE_URL  — Supabase Postgres connection string (required)
-  REDIS_URL     — Redis connection string (default: redis://localhost:6379)
   PORT          — HTTP port (default: 8000)
   WORKERS       — Number of uvicorn workers (default: 1 in dev, 4 in prod)
   DEV           — Set to 0 to disable auto-reload and enable multi-worker mode
