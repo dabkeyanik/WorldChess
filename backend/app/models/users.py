@@ -53,7 +53,7 @@ class UserDatabase:
     """Thread-safe PostgreSQL database using a connection pool."""
 
     def __init__(self, dsn: str):
-        self._pool = psycopg2.pool.ThreadedConnectionPool(1, 10, dsn)
+        self._pool = psycopg2.pool.ThreadedConnectionPool(1, 5, dsn)
         self._init_db()
 
     @contextmanager
