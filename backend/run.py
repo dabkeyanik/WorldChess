@@ -2,12 +2,12 @@
 Application entry point.
 
 Development:  python run.py
-Production:   DEV=0 WORKERS=4 python run.py
+Production:   DEV=0 WORKERS=1 python run.py
 
 Environment variables:
   DATABASE_URL  — Supabase Postgres connection string (required)
   PORT          — HTTP port (default: 8000)
-  WORKERS       — Number of uvicorn workers (default: 1 in dev, 4 in prod)
+  WORKERS       — Number of uvicorn workers (default: 1)
   DEV           — Set to 0 to disable auto-reload and enable multi-worker mode
 """
 
@@ -19,7 +19,7 @@ load_dotenv()
 
 if __name__ == '__main__':
     dev     = os.environ.get('DEV', '1').lower() not in ('0', 'false', 'no')
-    workers = None if dev else int(os.environ.get('WORKERS', '4'))
+    workers = None if dev else int(os.environ.get('WORKERS', '1'))
     uvicorn.run(
         "app:app",
         host="0.0.0.0",

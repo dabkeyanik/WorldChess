@@ -27,6 +27,7 @@ log = logging.getLogger(__name__)
 SERVICE_URL = os.environ.get("ANALYSIS_SERVICE_URL", "").rstrip("/")
 SERVICE_SECRET = os.environ.get("ANALYSIS_SERVICE_SECRET", "")
 CACHE_TTL = int(os.environ.get("ANALYSIS_CACHE_TTL", str(30 * 24 * 60 * 60)))
+_LOCAL_ANALYSIS_SLOT = asyncio.Semaphore(1)
 
 
 def _canonical(payload: dict) -> bytes:
@@ -99,8 +100,11 @@ async def analyze(engine: GameEngine, depth: int, budget: float, multipv: int = 
             result["fallback_used"] = True
             result["preliminary"] = True
     else:
-        result = await asyncio.to_thread(analysis_engine.analyze_position, engine, depth,
-                                         budget, cancel, multipv)
+        # Variant search copies board states aggressively. Serializing local
+        # searches avoids multiple large trees exhausting the web container.
+        async with _LOCAL_ANALYSIS_SLOT:
+            result = await asyncio.to_thread(analysis_engine.analyze_position, engine, depth,
+                                             budget, cancel, multipv)
     # Never let a temporary remote outage poison the deep-result cache with a
     # deliberately shallow emergency response.
     if not result.get("fallback_used"):
@@ -121,6 +125,7 @@ async def review(engine: GameEngine) -> dict:
             log.warning("analysis_service_unavailable operation=review", exc_info=True)
             raise HTTPException(503, "Game Review is warming up. Position navigation remains available.") from exc
     else:
-        result = await asyncio.to_thread(analysis_engine.review_game, engine)
+        async with _LOCAL_ANALYSIS_SLOT:
+            result = await asyncio.to_thread(analysis_engine.review_game, engine)
     await _cache_put(key, result)
     return result

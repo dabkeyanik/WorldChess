@@ -20,7 +20,7 @@ _MAX_ANALYSIS_CACHE_ROWS = 5000
 
 class PostgresCoordination:
     def __init__(self, dsn: str):
-        self._pool = psycopg2.pool.ThreadedConnectionPool(1, 12, dsn)
+        self._pool = psycopg2.pool.ThreadedConnectionPool(1, 8, dsn)
         self._init_db()
 
     @contextmanager

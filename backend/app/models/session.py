@@ -309,7 +309,11 @@ class SessionManager:
         try:
             conn = self._get_conn()
             with conn.cursor() as cur:
-                cur.execute("SELECT meta, engine_state FROM game_sessions")
+                # Historical games live in wc_games. Only recent live-session
+                # rows belong in RAM; loading the entire table on every worker
+                # made memory usage grow forever with the site's history.
+                cur.execute("""SELECT meta, engine_state FROM game_sessions
+                    WHERE updated_at >= NOW() - INTERVAL '2 hours'""")
                 rows = cur.fetchall()
             for meta_raw, engine_bytes in rows:
                 try:

@@ -28,7 +28,9 @@ _QUIESCENCE_DEPTH = 3      # resolve forcing capture sequences past nominal dept
 # the real opening count may be slightly lower — thresholds are intentionally loose.
 _OPENING_MIN_PIECES  = 26   # ≥ this → opening  (reduce depth: high branching, low tactics)
 _ENDGAME_MAX_PIECES  = 12   # ≤ this → endgame  (depth unchanged but search is already fast)
-_executor = ThreadPoolExecutor(max_workers=4)
+# Two searches are enough for bot play without letting several large search
+# trees compete for a small production instance's memory.
+_executor = ThreadPoolExecutor(max_workers=2)
 
 PIECE_VALUES: dict[str, int] = {
     "queen":  900,

@@ -9,7 +9,7 @@ services:
       - key: DEV
         value: '0'
       - key: WORKERS
-        value: '4'
+        value: '1'
       - key: DATABASE_URL
         sync: false
       - key: ANALYSIS_SERVICE_URL
