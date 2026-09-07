@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { authApi } from '../utils/authApi';
-import { User } from '../types/user';
+import { authApi } from '../services/authApi';
+import { User } from '../models/user';
 import './AuthScreen.css';
 
 interface UsernameScreenProps {

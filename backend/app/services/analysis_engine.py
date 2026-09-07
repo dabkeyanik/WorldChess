@@ -1,0 +1,514 @@
+"""Variant-safe search used exclusively by Position Studio and Game Review.
+
+Gameplay bots intentionally remain in :mod:`app.bot`.  This module provides a
+separate, measurable search path built around reversible mutations instead of
+deep-copying a ``GameEngine`` at every node.
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import math
+import threading
+import time
+from dataclasses import dataclass
+from typing import Dict, Iterable, List, Optional, Tuple
+
+from ..models.engine import GameEngine
+from ..models.types import Color, Move, Piece, PieceType, Position
+
+
+INF = 1_000_000
+MATE = 100_000
+MAX_QPLY = 4
+PIECE_VALUE = {
+    PieceType.PAWN: 100, PieceType.KNIGHT: 320, PieceType.BISHOP: 335,
+    PieceType.ROOK: 510, PieceType.QUEEN: 930, PieceType.KING: 20_000,
+}
+
+
+class SearchExpired(Exception):
+    pass
+
+
+@dataclass(slots=True)
+class UndoState:
+    grid: List[List[Optional[Piece]]]
+    piece_fields: List[Tuple[Piece, PieceType, Color, Position, bool, Optional[str]]]
+    white_rules: dict
+    black_rules: dict
+    en_passant: Optional[Position]
+    current_player: Color
+    game_over: bool
+    winner: Optional[Color]
+    termination_reason: Optional[str]
+    position_hash: int
+
+
+def _rule_snapshot(rules, pieces: Iterable[Piece]) -> dict:
+    # Rule state is tiny, but may point at a live piece (Colombia/Australia).
+    # Preserve those identities while copying only containers and counters.
+    memo = {id(piece): piece for piece in pieces}
+    return copy.deepcopy(rules.__dict__, memo)
+
+
+def _apply_search_move(engine: GameEngine, move: Move) -> None:
+    """Apply one authoritative variant move without clocks/history/SAN."""
+    piece = engine.board.get_piece(move.from_pos)
+    if piece is None:
+        raise ValueError("Search attempted to move a missing piece")
+    mover = piece.color
+    rules = engine.white_rules if mover == Color.WHITE else engine.black_rules
+    opponent = engine.black_rules if mover == Color.WHITE else engine.white_rules
+    result = rules.apply_move(move, engine.board)
+    engine.board.en_passant_target = None
+    moved = engine.board.get_piece(move.to_pos)
+    if moved and moved.type == PieceType.PAWN and abs(move.to_pos.rank - move.from_pos.rank) == 2:
+        engine.board.en_passant_target = Position(move.to_pos.file, (move.to_pos.rank + move.from_pos.rank) // 2)
+    opponent.on_opponent_move(move, engine.board, result)
+    other = Color.BLACK if mover == Color.WHITE else Color.WHITE
+    if opponent.find_royal_piece(engine.board) is None:
+        engine.game_over, engine.winner, engine.termination_reason = True, mover, "royal_capture"
+    elif rules.find_royal_piece(engine.board) is None:
+        engine.game_over, engine.winner, engine.termination_reason = True, other, "royal_capture"
+    else:
+        engine.current_player = other
+
+
+def _hash_position(engine: GameEngine) -> int:
+    """Compact 128-bit identity containing every persisted rule feature."""
+    h = hashlib.blake2b(digest_size=16, person=b"WorldChessSearch")
+    h.update(engine.white_country.value.encode())
+    h.update(b"|")
+    h.update(engine.black_country.value.encode())
+    h.update(b"|" + engine.current_player.value.encode())
+    for piece in sorted(
+        engine.board.get_all_pieces(Color.WHITE) + engine.board.get_all_pieces(Color.BLACK),
+        key=lambda p: (p.position.rank, p.position.file, p.color.value, p.type.value),
+    ):
+        h.update(bytes((piece.position.rank * 8 + piece.position.file,
+                        0 if piece.color == Color.WHITE else 1,
+                        list(PieceType).index(piece.type), int(piece.has_moved))))
+        if piece.id:
+            h.update(piece.id.encode())
+    if engine.board.en_passant_target:
+        h.update(b"e" + engine.board.en_passant_target.to_notation().encode())
+    for rules in (engine.white_rules, engine.black_rules):
+        state = engine._rules_persistence(rules)
+        h.update(repr(sorted(state.items(), key=lambda item: item[0])).encode())
+    return int.from_bytes(h.digest(), "big")
+
+
+class SearchPosition:
+    """Mutable search position with exact journal-based make/unmake."""
+
+    def __init__(self, source: GameEngine):
+        # One boundary copy isolates analysis from gameplay. No recursive node
+        # performs an engine deepcopy.
+        self.engine = GameEngine.from_persistence_dict(source.to_persistence_dict())
+        self.hash = _hash_position(self.engine)
+        self.stack: List[UndoState] = []
+
+    def moves(self) -> List[Move]:
+        moves: List[Move] = []
+        for piece in self.engine.board.get_all_pieces(self.engine.current_player):
+            moves.extend(self.engine.get_effective_legal_moves(piece))
+        return moves
+
+    def make(self, move: Move) -> None:
+        pieces = self.engine.board.get_all_pieces(Color.WHITE) + self.engine.board.get_all_pieces(Color.BLACK)
+        self.stack.append(UndoState(
+            grid=[row[:] for row in self.engine.board.board],
+            piece_fields=[(p, p.type, p.color, Position(p.position.file, p.position.rank),
+                           p.has_moved, p.id) for p in pieces],
+            white_rules=_rule_snapshot(self.engine.white_rules, pieces),
+            black_rules=_rule_snapshot(self.engine.black_rules, pieces),
+            en_passant=(Position(self.engine.board.en_passant_target.file,
+                                 self.engine.board.en_passant_target.rank)
+                        if self.engine.board.en_passant_target else None),
+            current_player=self.engine.current_player,
+            game_over=self.engine.game_over,
+            winner=self.engine.winner,
+            termination_reason=self.engine.termination_reason,
+            position_hash=self.hash,
+        ))
+        _apply_search_move(self.engine, move)
+        self.hash = _hash_position(self.engine)
+
+    def unmake(self) -> None:
+        undo = self.stack.pop()
+        for piece, kind, color, position, moved, piece_id in undo.piece_fields:
+            piece.type, piece.color, piece.position = kind, color, position
+            piece.has_moved, piece.id = moved, piece_id
+        self.engine.board.board = [row[:] for row in undo.grid]
+        self.engine.board.en_passant_target = undo.en_passant
+        self.engine.white_rules.__dict__.clear()
+        self.engine.white_rules.__dict__.update(undo.white_rules)
+        self.engine.black_rules.__dict__.clear()
+        self.engine.black_rules.__dict__.update(undo.black_rules)
+        self.engine.current_player = undo.current_player
+        self.engine.game_over, self.engine.winner = undo.game_over, undo.winner
+        self.engine.termination_reason = undo.termination_reason
+        self.hash = undo.position_hash
+
+
+@dataclass(slots=True)
+class TTEntry:
+    key: int
+    depth: int
+    score: int
+    bound: str
+    best: Optional[Tuple[int, int, Optional[str]]]
+    generation: int
+
+
+class TranspositionTable:
+    def __init__(self, size: int = 1 << 17):
+        self.size = size
+        self.entries: List[Optional[TTEntry]] = [None] * size
+        self.generation = 0
+
+    def new_search(self) -> int:
+        self.generation += 1
+        return self.generation
+
+    def get(self, key: int) -> Optional[TTEntry]:
+        entry = self.entries[key % self.size]
+        return entry if entry and entry.key == key else None
+
+    def put(self, entry: TTEntry) -> None:
+        index = entry.key % self.size
+        old = self.entries[index]
+        if old is None or entry.depth >= old.depth or entry.generation > old.generation:
+            self.entries[index] = entry
+
+
+_TT = TranspositionTable()
+_CACHE: Dict[Tuple[int, int, int], dict] = {}
+_CACHE_LOCK = threading.Lock()
+
+
+@dataclass
+class Context:
+    deadline: float
+    cancel: Optional[threading.Event]
+    generation: int
+    nodes: int = 0
+    qnodes: int = 0
+    tt_hits: int = 0
+    cutoffs: int = 0
+    selective_depth: int = 0
+
+    def tick(self, ply: int) -> None:
+        self.nodes += 1
+        self.selective_depth = max(self.selective_depth, ply)
+        if self.nodes & 255 == 0 and (time.monotonic() >= self.deadline or (self.cancel and self.cancel.is_set())):
+            raise SearchExpired()
+
+
+def _move_key(move: Move) -> Tuple[int, int, Optional[str]]:
+    return (move.from_pos.rank * 8 + move.from_pos.file,
+            move.to_pos.rank * 8 + move.to_pos.file,
+            move.promotion_to.value if move.promotion_to else None)
+
+
+def _evaluate(position: SearchPosition) -> int:
+    engine = position.engine
+    if engine.game_over:
+        return MATE if engine.winner == Color.WHITE else -MATE if engine.winner == Color.BLACK else 0
+    total = 10 if engine.current_player == Color.WHITE else -10
+    for color, sign in ((Color.WHITE, 1), (Color.BLACK, -1)):
+        rules = engine.white_rules if color == Color.WHITE else engine.black_rules
+        royal = rules.find_royal_piece(engine.board)
+        for piece in engine.board.get_all_pieces(color):
+            value = PIECE_VALUE[piece.type]
+            center = 7 - (abs(piece.position.file - 3.5) + abs(piece.position.rank - 3.5))
+            value += int(center * (5 if piece.type in (PieceType.KNIGHT, PieceType.BISHOP) else 2))
+            if piece is royal:
+                value += 240
+            total += sign * value
+        # Variant liabilities/progress which ordinary material misses.
+        if hasattr(rules, "poisoned"):
+            total -= sign * 90 * len(rules.poisoned)
+        if hasattr(rules, "cartel_boss") and rules.cartel_boss is not None:
+            distance = abs(rules.cartel_boss.position.rank - rules.target_square.rank) if rules.target_square else 7
+            total += sign * (180 - distance * 18)
+        if hasattr(rules, "queen_removed") and not rules.queen_removed:
+            remaining = max(0, rules.queen_killed_at_move - rules.move_count)
+            total -= sign * max(0, 180 - remaining * 12)
+    return total
+
+
+def _ordered(position: SearchPosition, moves: List[Move], tt_move=None) -> List[Move]:
+    board = position.engine.board
+    def priority(move: Move) -> int:
+        if tt_move and _move_key(move) == tt_move:
+            return 1_000_000
+        attacker = board.get_piece(move.from_pos)
+        victim = board.get_piece(move.to_pos)
+        score = 0
+        if position.engine.game_over:
+            score += 900_000
+        if victim and attacker:
+            score += 20_000 + PIECE_VALUE[victim.type] * 12 - PIECE_VALUE[attacker.type]
+        if move.promotion_to:
+            score += 18_000 + PIECE_VALUE[move.promotion_to]
+        if move.is_explosion:
+            score += 17_000
+        if move.is_castle:
+            score += 700
+        return score
+    return sorted(moves, key=priority, reverse=True)
+
+
+def _quiescence(position: SearchPosition, alpha: int, beta: int, ctx: Context, ply: int) -> Tuple[int, List[Move]]:
+    ctx.tick(ply)
+    ctx.qnodes += 1
+    stand = _evaluate(position)
+    maximizing = position.engine.current_player == Color.WHITE
+    if maximizing:
+        if stand >= beta: return stand, []
+        alpha = max(alpha, stand)
+    else:
+        if stand <= alpha: return stand, []
+        beta = min(beta, stand)
+    if ply >= MAX_QPLY:
+        return stand, []
+    # Variant quiescence must not recursively chase every nominal capture.
+    # Keep forcing effects and captures that pass a cheap SEE-like material
+    # screen; cap the branch count as a final safety rail.
+    board = position.engine.board
+    noisy = []
+    for move in position.moves():
+        if not (move.is_capture or move.is_en_passant or move.promotion_to or move.is_explosion):
+            continue
+        attacker, victim = board.get_piece(move.from_pos), board.get_piece(move.to_pos)
+        favorable = bool(
+            move.promotion_to or move.is_explosion or move.is_en_passant or
+            (attacker and victim and (victim.type == PieceType.KING or
+             PIECE_VALUE[victim.type] + 100 >= PIECE_VALUE[attacker.type]))
+        )
+        if favorable:
+            noisy.append(move)
+    noisy = _ordered(position, noisy)[:8]
+    best_score, best_line = stand, []
+    for move in noisy:
+        position.make(move)
+        try:
+            score, line = _quiescence(position, alpha, beta, ctx, ply + 1)
+        finally:
+            position.unmake()
+        if (maximizing and score > best_score) or (not maximizing and score < best_score):
+            best_score, best_line = score, [move] + line
+        if maximizing: alpha = max(alpha, best_score)
+        else: beta = min(beta, best_score)
+        if alpha >= beta:
+            ctx.cutoffs += 1
+            break
+    return best_score, best_line
+
+
+def _search(position: SearchPosition, depth: int, alpha: int, beta: int,
+            ctx: Context, ply: int = 0) -> Tuple[int, List[Move]]:
+    ctx.tick(ply)
+    if position.engine.game_over:
+        score = _evaluate(position)
+        if abs(score) >= MATE:
+            score += (-ply if score > 0 else ply)
+        return score, []
+    if depth <= 0:
+        return _quiescence(position, alpha, beta, ctx, ply)
+    original_alpha, original_beta = alpha, beta
+    entry = _TT.get(position.hash)
+    if entry and entry.depth >= depth:
+        ctx.tt_hits += 1
+        if entry.bound == "exact": return entry.score, []
+        if entry.bound == "lower": alpha = max(alpha, entry.score)
+        elif entry.bound == "upper": beta = min(beta, entry.score)
+        if alpha >= beta: return entry.score, []
+    moves = _ordered(position, position.moves(), entry.best if entry else None)
+    if not moves:
+        return _evaluate(position), []
+    maximizing = position.engine.current_player == Color.WHITE
+    best = -INF if maximizing else INF
+    best_move, best_line = None, []
+    for move in moves:
+        position.make(move)
+        try:
+            score, child = _search(position, depth - 1, alpha, beta, ctx, ply + 1)
+        finally:
+            position.unmake()
+        if (maximizing and score > best) or (not maximizing and score < best):
+            best, best_move, best_line = score, move, [move] + child
+        if maximizing: alpha = max(alpha, best)
+        else: beta = min(beta, best)
+        if alpha >= beta:
+            ctx.cutoffs += 1
+            break
+    bound = "upper" if best <= original_alpha else "lower" if best >= original_beta else "exact"
+    _TT.put(TTEntry(position.hash, depth, best, bound,
+                    _move_key(best_move) if best_move else None, ctx.generation))
+    return best, best_line
+
+
+def _payload(move: Move, engine: Optional[GameEngine] = None) -> dict:
+    notation = None
+    if engine:
+        piece = engine.board.get_piece(move.from_pos)
+        if piece:
+            try: notation = engine._compute_san(move, piece)
+            except Exception: notation = None
+    return {"from": move.from_pos.to_notation(), "to": move.to_pos.to_notation(),
+            "promotion": move.promotion_to.value if move.promotion_to else None,
+            "notation": notation}
+
+
+def _annotate(source: GameEngine, line: List[Move]) -> List[dict]:
+    position = SearchPosition(source)
+    out = []
+    for move in line:
+        matched = next((m for m in position.moves() if _move_key(m) == _move_key(move)), None)
+        if not matched: break
+        out.append(_payload(matched, position.engine))
+        position.make(matched)
+    return out
+
+
+def _present(score: int) -> float:
+    if abs(score) >= MATE - 1000:
+        return 99.0 if score > 0 else -99.0
+    return round(score / 100, 2)
+
+
+def analyze_position(engine: GameEngine, max_depth: int = 4, time_limit: float = 3.0,
+                     cancel_event: Optional[threading.Event] = None, multipv: int = 5) -> dict:
+    """Iterative-deepening MultiPV analysis; publishes completed iterations only."""
+    started = time.monotonic()
+    position = SearchPosition(engine)
+    requested = max(1, min(max_depth, 10))
+    line_count = max(1, min(multipv, 5))
+    cache_key = (position.hash, requested, line_count)
+    with _CACHE_LOCK:
+        cached = _CACHE.get(cache_key)
+    if cached:
+        return {**cached, "cache_hit": True, "elapsed_ms": 0}
+    ctx = Context(started + max(.15, min(time_limit, 15.0)), cancel_event, _TT.new_search())
+    roots = position.moves()
+    completed_depth = 0
+    completed: List[Tuple[int, Move, List[Move]]] = []
+    completed_all: List[Tuple[int, Move, List[Move]]] = []
+    for depth in range(1, requested + 1):
+        iteration: List[Tuple[int, Move, List[Move]]] = []
+        try:
+            tt = _TT.get(position.hash)
+            for move in _ordered(position, roots, tt.best if tt else None):
+                position.make(move)
+                try:
+                    score, child = _search(position, depth - 1, -INF, INF, ctx, 1)
+                finally:
+                    position.unmake()
+                iteration.append((score, move, [move] + child))
+            iteration.sort(key=lambda item: item[0], reverse=engine.current_player == Color.WHITE)
+            completed_all, completed, completed_depth = iteration, iteration[:line_count], depth
+        except SearchExpired:
+            break
+    if not completed:
+        # A legal, immediately useful result is preferable to a blocking blank.
+        for move in _ordered(position, roots)[:line_count]:
+            position.make(move)
+            score = _evaluate(position)
+            position.unmake()
+            completed.append((score, move, [move]))
+    elapsed = max(1, round((time.monotonic() - started) * 1000))
+    lines = [{"score_pawns": _present(score), "move": _payload(move),
+              "principal_variation": _annotate(engine, line)} for score, move, line in completed]
+    score = completed[0][0] if completed else _evaluate(position)
+    result = {
+        "score": score, "score_pawns": _present(score),
+        "forced_result": "white" if score >= MATE - 1000 else "black" if score <= -MATE + 1000 else None,
+        "best_move": lines[0]["move"] if lines else None,
+        "principal_variation": lines[0]["principal_variation"] if lines else [],
+        "top_lines": lines, "depth": completed_depth, "requested_depth": requested,
+        "root_scores": {f"{move.from_pos.to_notation()}{move.to_pos.to_notation()}"
+                        f"{move.promotion_to.value if move.promotion_to else ''}": score
+                        for score, move, _ in (completed_all or completed)},
+        "completed_depth": completed_depth, "selective_depth": ctx.selective_depth,
+        "nodes": ctx.nodes, "qnodes": ctx.qnodes,
+        "nodes_per_second": round(ctx.nodes / (elapsed / 1000)),
+        "elapsed_ms": elapsed, "transposition_hits": ctx.tt_hits,
+        "transposition_cutoffs": ctx.cutoffs, "hash_bits": 128,
+        "cache_hit": False, "engine_clones": 1,
+        "all_root_moves_completed": completed_depth > 0,
+        "fallback_used": completed_depth == 0,
+        "preliminary": completed_depth < requested,
+        "side_to_move": engine.current_player.value,
+        "engine": "WorldChess Reversible Analysis",
+        "search_version": "reversible-id-v1", "evaluation_version": "variant-eval-v2",
+    }
+    if completed_depth == requested:
+        with _CACHE_LOCK:
+            if len(_CACHE) >= 512: _CACHE.pop(next(iter(_CACHE)))
+            _CACHE[cache_key] = result
+    return result
+
+
+def position_at_ply(engine: GameEngine, ply: int) -> GameEngine:
+    if ply < 0 or ply > len(engine.move_history):
+        raise ValueError("Move index is outside this game")
+    position = SearchPosition(GameEngine(engine.white_country, engine.black_country,
+                                         engine.initial_time_seconds, engine.increment_seconds))
+    for recorded, _ in engine.move_history[:ply]:
+        move = next((m for m in position.moves() if _move_key(m) == _move_key(recorded)), None)
+        if move is None: raise ValueError("Stored game cannot be replayed under its variant rules")
+        position.make(move)
+    return GameEngine.from_persistence_dict(position.engine.to_persistence_dict())
+
+
+def review_game(engine: GameEngine) -> dict:
+    """Fast progressive review using the same search and score semantics as Studio."""
+    replay = GameEngine(engine.white_country, engine.black_country,
+                        engine.initial_time_seconds, engine.increment_seconds)
+    analyses = []
+    for recorded, _ in engine.move_history:
+        # A shallow result remains useful for navigation, but it is not
+        # authoritative enough to call a tactical queen move "Best".
+        before = analyze_position(replay, 2, .45, multipv=5)
+        if not analyses:
+            analyses.append(before)
+        mover = replay.current_player
+        actual = next((m for p in replay.board.get_all_pieces(mover)
+                       for m in replay.get_effective_legal_moves(p)
+                       if _move_key(m) == _move_key(recorded)), None)
+        if actual is None: break
+        expected_before = .5 + .5 * math.tanh(before["score"] / 600)
+        best = before.get("best_move")
+        same = bool(best and best["from"] == actual.from_pos.to_notation() and best["to"] == actual.to_pos.to_notation())
+        actual_key = (actual.from_pos.to_notation() + actual.to_pos.to_notation() +
+                      (actual.promotion_to.value if actual.promotion_to else ""))
+        actual_score = before.get("root_scores", {}).get(actual_key)
+        if actual_score is None:
+            # A timed iteration may not have completed. Do not invent a
+            # blunder label from evaluations at different horizons.
+            actual_score = before["score"]
+        _apply_search_move(replay, actual)
+        after = analyze_position(replay, 1, .08, multipv=5)
+        actual_expected = .5 + .5 * math.tanh(actual_score / 600)
+        regret = max(0.0, (expected_before - actual_expected) if mover == Color.WHITE else (actual_expected - expected_before))
+        verified = before["completed_depth"] >= 2 and actual_key in before.get("root_scores", {})
+        classification = ("pending" if not verified else
+                          "best" if same or regret <= .005 else "excellent" if regret <= .015 else
+                          "good" if regret <= .04 else "inaccuracy" if regret <= .09 else
+                          "mistake" if regret <= .18 else "blunder")
+        # Recommendation belongs to the position before the played move; the
+        # displayed evaluation belongs to the resulting position.
+        after["best_move"] = before.get("best_move")
+        after["principal_variation"] = before.get("principal_variation", [])
+        after["move_quality"] = {"classification": classification, "regret": round(regret, 4),
+                                 "expected_before": round(expected_before, 4),
+                                 "expected_after": round(actual_expected, 4),
+                                 "confidence": ("medium" if verified else "preliminary"),
+                                 "completed_depth": before["completed_depth"]}
+        analyses.append(after)
+    return {"analyses": analyses, "calibration": "reversible-search-v1",
+            "search_version": "reversible-id-v1", "evaluation_version": "variant-eval-v2"}

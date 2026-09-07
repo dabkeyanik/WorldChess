@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { FriendsData, FriendRequest, GameInvite, User } from '../types/user';
-import { friendsApi } from '../utils/friendsApi';
+import { FriendsData, FriendRequest, GameInvite, User } from '../models/user';
+import { friendsApi } from '../services/friendsApi';
 import './FriendsPanel.css';
 import UiIcon from './UiIcon';
 

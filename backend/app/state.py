@@ -1,5 +1,5 @@
 """
-Shared application state — imported by api.py, api_queue.py, api_friends.py.
+Application composition root shared by controllers and services.
 
 All durable state and cross-worker coordination use the existing Postgres DB.
 """
@@ -7,7 +7,7 @@ All durable state and cross-worker coordination use the existing Postgres DB.
 import os
 from .models.session import SessionManager
 from .models.users import UserDatabase
-from .postgres_coordination import PostgresCoordination
+from .repositories.coordination import PostgresCoordination
 
 _database_url = os.environ.get('DATABASE_URL')
 

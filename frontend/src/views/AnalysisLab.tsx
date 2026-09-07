@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { GamePiece, GameSession } from '../types/game';
-import { gameAPI } from '../utils/api';
-import { COUNTRY_DESCRIPTIONS } from '../utils/countryDescriptions';
+import { GamePiece, GameSession } from '../models/game';
+import { gameAPI } from '../services/api';
+import { COUNTRY_DESCRIPTIONS } from '../models/countryDescriptions';
 import './AnalysisLab.css';
 
 type Tool = 'erase' | `${'white'|'black'}-${GamePiece['type']}`;

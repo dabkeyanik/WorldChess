@@ -1,7 +1,7 @@
 import axios from 'axios';
 import { supabase } from './supabase';
-import { User } from '../types/user';
-import { GameSession } from '../types/game';
+import { User } from '../models/user';
+import { GameSession } from '../models/game';
 
 const API_BASE = import.meta.env.VITE_API_URL || '/api';
 const api = axios.create({ baseURL: API_BASE, headers: { 'Content-Type': 'application/json' } });

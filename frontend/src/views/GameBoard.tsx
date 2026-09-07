@@ -14,10 +14,10 @@ function _g2project(r: number, rd: number, rOpp: number, rdOpp: number, score: n
   const muNew  = mu + phiNew * phiNew * g * (score - E);
   return Math.round(SCALE * muNew + 1500 - r);
 }
-import { GameSession, GameState, GamePiece, HistoryEntry } from '../types/game';
-import { gameAPI } from '../utils/api';
-import { notationToCoordinates, coordinatesToNotation } from '../utils/chess';
-import { COUNTRY_DESCRIPTIONS } from '../utils/countryDescriptions';
+import { GameSession, GameState, GamePiece, HistoryEntry } from '../models/game';
+import { gameAPI } from '../services/api';
+import { notationToCoordinates, coordinatesToNotation } from '../models/chess';
+import { COUNTRY_DESCRIPTIONS } from '../models/countryDescriptions';
 import UiIcon from './UiIcon';
 import './GameBoard.css';
 
