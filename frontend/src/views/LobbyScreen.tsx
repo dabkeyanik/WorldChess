@@ -2,9 +2,9 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { GameSession } from '../types/game';
-import { gameAPI } from '../utils/api';
-import { COUNTRY_DESCRIPTIONS } from '../utils/countryDescriptions';
+import { GameSession } from '../models/game';
+import { gameAPI } from '../services/api';
+import { COUNTRY_DESCRIPTIONS } from '../models/countryDescriptions';
 import UiIcon from './UiIcon';
 import './LobbyScreen.css';
 

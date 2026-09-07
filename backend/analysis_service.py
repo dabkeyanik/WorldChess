@@ -20,7 +20,7 @@ from pydantic import BaseModel
 package = types.ModuleType("app")
 package.__path__ = [str(Path(__file__).parent / "app")]
 sys.modules.setdefault("app", package)
-analysis_engine = importlib.import_module("app.analysis_engine")
+analysis_engine = importlib.import_module("app.services.analysis_engine")
 GameEngine = importlib.import_module("app.models.engine").GameEngine
 
 app = FastAPI(title="WorldChess Analysis Service", docs_url=None, redoc_url=None)

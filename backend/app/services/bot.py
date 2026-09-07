@@ -1,0 +1,985 @@
+"""
+Bot for World Chess variant.
+
+Decision layers (in order):
+  1. Deterministic: take the winning move if one exists (no search needed)
+  2. Iterative-deepening alpha-beta (depth 1 → requested depth, time-capped at 7 s)
+  3. Fallback: random legal move
+"""
+
+import asyncio
+import threading
+import random
+import copy
+import json
+import time as _time
+from concurrent.futures import ThreadPoolExecutor
+from typing import List, Optional, Tuple
+
+from ..models.types import Color, PieceType, Position, Move
+from ..models.engine import GameEngine
+
+DEFAULT_DEPTH = 3
+_TIME_LIMIT = 7.0          # seconds — hard cap for all difficulties
+_QUIESCENCE_DEPTH = 3      # resolve forcing capture sequences past nominal depth
+
+# Phase thresholds (total pieces on board).
+# WorldChess starts with up to 32 pieces; some countries replace/remove pieces so
+# the real opening count may be slightly lower — thresholds are intentionally loose.
+_OPENING_MIN_PIECES  = 26   # ≥ this → opening  (reduce depth: high branching, low tactics)
+_ENDGAME_MAX_PIECES  = 12   # ≤ this → endgame  (depth unchanged but search is already fast)
+# Two searches are enough for bot play without letting several large search
+# trees compete for a small production instance's memory.
+_executor = ThreadPoolExecutor(max_workers=2)
+
+PIECE_VALUES: dict[str, int] = {
+    "queen":  900,
+    "rook":   500,
+    "bishop": 330,
+    "knight": 320,
+    "pawn":   100,
+    "king":   10000,
+}
+
+
+# ---------------------------------------------------------------------------
+# Deterministic win detection
+# ---------------------------------------------------------------------------
+
+def _blast_hits_royal(target_pos: Position, royal_pos: Position, radius: int) -> bool:
+    return (
+        abs(target_pos.file - royal_pos.file) <= radius and
+        abs(target_pos.rank - royal_pos.rank) <= radius
+    )
+
+
+def _find_winning_move(
+    engine: GameEngine, bot_color: Color
+) -> Optional[Tuple[str, str, Optional[PieceType]]]:
+    """Return a move that captures (or destroys via explosion) the opponent's royal piece."""
+    opponent_rules = engine.black_rules if bot_color == Color.WHITE else engine.white_rules
+    royal = opponent_rules.find_royal_piece(engine.board)
+    if not royal:
+        return None
+
+    bot_country = (engine.white_country if bot_color == Color.WHITE
+                   else engine.black_country).value
+
+    candidates: List[Tuple[str, str, Optional[PieceType]]] = []
+
+    for piece in engine.board.get_all_pieces(bot_color):
+        for move in engine.get_effective_legal_moves(piece):
+            if move.to_pos == royal.position:
+                candidates.append((move.from_pos.to_notation(),
+                                   move.to_pos.to_notation(),
+                                   move.promotion_to))
+                continue
+
+            if not move.is_capture:
+                continue
+
+            is_3x3 = (
+                (bot_country == "GERMANY" and piece.type == PieceType.KNIGHT) or
+                (bot_country in ("SAUDI_ARABIA", "JAPAN") and piece.type == PieceType.BISHOP)
+            )
+            if is_3x3 and _blast_hits_royal(move.to_pos, royal.position, radius=1):
+                candidates.append((move.from_pos.to_notation(),
+                                   move.to_pos.to_notation(),
+                                   move.promotion_to))
+                continue
+
+            if bot_country == "JEFF" and piece.type == PieceType.QUEEN:
+                if _blast_hits_royal(move.to_pos, royal.position, radius=2):
+                    candidates.append((move.from_pos.to_notation(),
+                                       move.to_pos.to_notation(),
+                                       move.promotion_to))
+
+    # Verify each candidate actually ends the game — catches Ndongo where capturing
+    # the first queen doesn't win (the second queen converts to a king instead).
+    for frm, to, promo in candidates:
+        sim = _copy_engine_for_search(engine)
+        _apply_move_sim(sim, Move(Position.from_notation(frm),
+                                  Position.from_notation(to),
+                                  promotion_to=promo))
+        if sim.game_over and sim.winner == bot_color:
+            return (frm, to, promo)
+
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Search helpers
+# ---------------------------------------------------------------------------
+
+_analysis_jobs: dict[str, threading.Event] = {}
+_analysis_jobs_lock = threading.Lock()
+_search_metrics = threading.local()
+
+
+def begin_analysis_job(key: str) -> threading.Event:
+    """Cancel an obsolete analysis and register its replacement."""
+    event = threading.Event()
+    with _analysis_jobs_lock:
+        previous = _analysis_jobs.get(key)
+        if previous:
+            previous.set()
+        _analysis_jobs[key] = event
+    return event
+
+
+def finish_analysis_job(key: str, event: threading.Event) -> None:
+    with _analysis_jobs_lock:
+        if _analysis_jobs.get(key) is event:
+            _analysis_jobs.pop(key, None)
+
+
+def _interactive_analysis_busy() -> bool:
+    with _analysis_jobs_lock:
+        return bool(_analysis_jobs)
+
+
+def _metric(name: str, amount: int = 1) -> None:
+    metrics = getattr(_search_metrics, "current", None)
+    if metrics is not None:
+        metrics[name] = metrics.get(name, 0) + amount
+
+def _copy_engine_for_search(engine: GameEngine) -> GameEngine:
+    """Copy an engine for search without ever mutating the live game.
+
+    Move history can be large, so search clones deliberately replace it with
+    empty lists through deepcopy's memo.  The previous implementation briefly
+    assigned empty histories to ``engine`` itself.  A concurrent legal-moves,
+    persistence, or SSE request could therefore observe and save a partially
+    dismantled live game while the bot was thinking.
+    """
+    _metric("engine_clones")
+    memo = {
+        id(engine.move_history): [],
+        id(engine.move_log): [],
+        id(engine._initial_snapshot): [],
+    }
+    sim = copy.deepcopy(engine, memo)
+    sim.white_time = sim.black_time = 9999.0
+    sim.turn_start = _time.time()
+    return sim
+
+
+def _apply_move_sim(engine: GameEngine, move: Move) -> None:
+    """Apply a move for search — no logging, no SAN, no clock deduction."""
+    piece = engine.board.get_piece(move.from_pos)
+    if not piece:
+        return
+
+    rules = engine.white_rules if piece.color == Color.WHITE else engine.black_rules
+    opp_rules = engine.black_rules if piece.color == Color.WHITE else engine.white_rules
+
+    result = rules.apply_move(move, engine.board)
+
+    engine.board.en_passant_target = None
+    moved = engine.board.get_piece(move.to_pos)
+    if (moved and moved.type == PieceType.PAWN and
+            move.to_pos.file == move.from_pos.file and
+            abs(move.to_pos.rank - move.from_pos.rank) == 2):
+        ep_rank = (move.from_pos.rank + move.to_pos.rank) // 2
+        engine.board.en_passant_target = Position(move.to_pos.file, ep_rank)
+
+    opp_rules.on_opponent_move(move, engine.board, result)
+
+    opp_color = Color.BLACK if piece.color == Color.WHITE else Color.WHITE
+    if opp_rules.find_royal_piece(engine.board) is None:
+        engine.game_over = True
+        engine.winner = piece.color
+    elif rules.find_royal_piece(engine.board) is None:
+        engine.game_over = True
+        engine.winner = opp_color
+    else:
+        engine.current_player = opp_color
+
+
+def _evaluate(engine: GameEngine, bot_color: Color) -> int:
+    _metric("evaluations")
+    opp_color = Color.BLACK if bot_color == Color.WHITE else Color.WHITE
+    score = 0
+    # Material remains dominant, but positional terms break the enormous number
+    # of equal-material ties that previously made the bot pick the first legal
+    # move (often a meaningless edge-pawn move).
+    bot_pieces = list(engine.board.get_all_pieces(bot_color))
+    opp_pieces = list(engine.board.get_all_pieces(opp_color))
+    total_pieces = len(bot_pieces) + len(opp_pieces)
+
+    for piece in bot_pieces:
+        score += PIECE_VALUES.get(piece.type.value, 0)
+        center = 7 - (abs(piece.position.file - 3.5) + abs(piece.position.rank - 3.5))
+        score += int(center * (4 if piece.type in (PieceType.KNIGHT, PieceType.BISHOP) else 1))
+    for piece in opp_pieces:
+        score -= PIECE_VALUES.get(piece.type.value, 0)
+        center = 7 - (abs(piece.position.file - 3.5) + abs(piece.position.rank - 3.5))
+        score -= int(center * (4 if piece.type in (PieceType.KNIGHT, PieceType.BISHOP) else 1))
+
+    # Mobility and immediate captures reward development, pressure and variant
+    # abilities without hard-coding every country matchup.
+    capture_pressure = {bot_color: 0, opp_color: 0}
+    for color, sign in ((bot_color, 1), (opp_color, -1)):
+        old_player = engine.current_player
+        engine.current_player = color
+        moves = _sorted_moves(engine)
+        engine.current_player = old_player
+        score += sign * len(moves) * 2
+        for move in moves:
+            target = engine.board.get_piece(move.to_pos)
+            if target:
+                victim = PIECE_VALUES.get(target.type.value, 0)
+                attacker = engine.board.get_piece(move.from_pos)
+                attacker_value = PIECE_VALUES.get(attacker.type.value, 0) if attacker else 0
+                # A real, legal capture threat matters far more than vague
+                # mobility. Prefer favorable exchanges and heavily punish a
+                # royal that can be taken immediately.
+                pressure = victim // 6 + max(0, victim - attacker_value) // 5
+                if target.type == PieceType.KING:
+                    pressure += 50000
+                capture_pressure[color] = max(capture_pressure[color], pressure)
+        enemy_rules = engine.black_rules if color == Color.WHITE else engine.white_rules
+        enemy_royal = enemy_rules.find_royal_piece(engine.board)
+        if enemy_royal:
+            distance = min(
+                (abs(p.position.file - enemy_royal.position.file) +
+                 abs(p.position.rank - enemy_royal.position.rank)
+                 for p in engine.board.get_all_pieces(color)),
+                default=14,
+            )
+            score += sign * max(0, 10 - distance) * 3
+
+    score += capture_pressure[bot_color]
+    score -= capture_pressure[opp_color]
+
+    # Opening discipline and queen safety. A shallow search otherwise values a
+    # pawn raid immediately but cannot see that the queen will run out of safe
+    # squares several quiet moves later (the reported ...Qh4/...Qxh2 trap).
+    # Apply the same terms to both sides so alpha-beta can compare plans fairly.
+    if total_pieces >= _OPENING_MIN_PIECES:
+        for color, sign in ((bot_color, 1), (opp_color, -1)):
+            home_rank = 0 if color == Color.WHITE else 7
+            pieces = bot_pieces if color == bot_color else opp_pieces
+            for piece in pieces:
+                if piece.type == PieceType.QUEEN:
+                    distance_from_home = abs(piece.position.rank - home_rank)
+                    # Crossing deep into the opponent camp before pieces are
+                    # developed must earn more than a single pawn to be sound.
+                    score -= sign * distance_from_home * 34
+
+                    old_player = engine.current_player
+                    engine.current_player = color
+                    queen_moves = engine.get_effective_legal_moves(piece)
+                    engine.current_player = old_player
+                    mobility = len(queen_moves)
+                    if mobility <= 1:
+                        score -= sign * 220
+                    elif mobility <= 3:
+                        score -= sign * 110
+
+                # Reward moving minor pieces off their original back rank. This
+                # makes ordinary development beat repeated queen sorties when
+                # no concrete tactic justifies them.
+                if piece.type in (PieceType.KNIGHT, PieceType.BISHOP):
+                    score += sign * (18 if piece.position.rank != home_rank else -8)
+    return score
+
+
+def _sorted_moves(engine: GameEngine) -> List[Move]:
+    """Legal moves for the current player, captures sorted first."""
+    _metric("legal_move_generations")
+    moves: List[Move] = []
+    for piece in engine.board.get_all_pieces(engine.current_player):
+        moves.extend(engine.get_effective_legal_moves(piece))
+
+    def _priority(m: Move) -> int:
+        target = engine.board.get_piece(m.to_pos)
+        attacker = engine.board.get_piece(m.from_pos)
+        victim_value = PIECE_VALUES.get(target.type.value, 0) if target else 0
+        attacker_value = PIECE_VALUES.get(attacker.type.value, 0) if attacker else 0
+        # Most-valuable-victim / least-valuable-attacker ordering improves
+        # alpha-beta cutoffs and makes forcing tactics finish within the cap.
+        return victim_value * 10 - attacker_value if target else 0
+
+    moves.sort(key=_priority, reverse=True)
+    return moves
+
+
+def _search_key(engine: GameEngine) -> tuple:
+    """Deterministic key including board and country-rule state.
+
+    Clocks and move notation are intentionally excluded; everything that can
+    alter legal moves or a variant outcome is included.
+    """
+    pieces = tuple(sorted(
+        (piece.color.value, piece.type.value, piece.position.to_notation(),
+         bool(piece.has_moved), piece.id or '')
+        for color in (Color.WHITE, Color.BLACK)
+        for piece in engine.board.get_all_pieces(color)
+    ))
+    rules = json.dumps({
+        "white": engine._rules_persistence(engine.white_rules),
+        "black": engine._rules_persistence(engine.black_rules),
+    }, sort_keys=True, separators=(',', ':'))
+    return (engine.white_country.value, engine.black_country.value,
+            engine.current_player.value, pieces,
+            engine.board.en_passant_target.to_notation() if engine.board.en_passant_target else None,
+            engine.game_over, engine.winner.value if engine.winner else None, rules)
+
+
+# ---------------------------------------------------------------------------
+# Alpha-beta with stop-event support
+# ---------------------------------------------------------------------------
+
+class _SearchAborted(Exception):
+    pass
+
+
+class _CombinedStop:
+    def __init__(self, external: Optional[threading.Event] = None):
+        self.local = threading.Event()
+        self.external = external
+
+    def set(self) -> None:
+        self.local.set()
+
+    def is_set(self) -> bool:
+        return self.local.is_set() or bool(self.external and self.external.is_set())
+
+
+def _quiescence(
+    engine: GameEngine,
+    alpha: int,
+    beta: int,
+    maximizing: bool,
+    bot_color: Color,
+    stop: threading.Event,
+    depth: int = _QUIESCENCE_DEPTH,
+) -> int:
+    """Continue through captures so the bot cannot stop analysis immediately
+    after hanging a queen/rook or winning a poisoned-looking pawn."""
+    if stop.is_set():
+        raise _SearchAborted()
+    if engine.game_over:
+        return 0 if engine.winner is None else 100000 if engine.winner == bot_color else -100000
+
+    stand_pat = _evaluate(engine, bot_color)
+    if depth <= 0:
+        return stand_pat
+
+    captures = [m for m in _sorted_moves(engine) if m.is_capture or m.is_en_passant]
+    if not captures:
+        return stand_pat
+
+    if maximizing:
+        value = stand_pat
+        if value >= beta:
+            return value
+        alpha = max(alpha, value)
+        for move in captures:
+            sim = _copy_engine_for_search(engine)
+            _apply_move_sim(sim, move)
+            value = max(value, _quiescence(sim, alpha, beta, False, bot_color, stop, depth - 1))
+            alpha = max(alpha, value)
+            if alpha >= beta:
+                break
+        return value
+
+    value = stand_pat
+    if value <= alpha:
+        return value
+    beta = min(beta, value)
+    for move in captures:
+        sim = _copy_engine_for_search(engine)
+        _apply_move_sim(sim, move)
+        value = min(value, _quiescence(sim, alpha, beta, True, bot_color, stop, depth - 1))
+        beta = min(beta, value)
+        if alpha >= beta:
+            break
+    return value
+
+
+def _alpha_beta(
+    engine: GameEngine,
+    depth: int,
+    alpha: int,
+    beta: int,
+    maximizing: bool,
+    bot_color: Color,
+    stop: threading.Event,
+    tt: Optional[dict] = None,
+) -> int:
+    _metric("nodes")
+    if stop.is_set():
+        raise _SearchAborted()
+
+    if engine.game_over:
+        return 0 if engine.winner is None else 100000 if engine.winner == bot_color else -100000
+
+    if depth == 0:
+        return _quiescence(engine, alpha, beta, maximizing, bot_color, stop)
+
+    alpha_original, beta_original = alpha, beta
+    key = (_search_key(engine), bot_color.value, maximizing)
+    cached = tt.get(key) if tt is not None else None
+    tt_move = None
+    if cached and cached[0] >= depth:
+        _metric("transposition_hits")
+        _, cached_score, bound, tt_move = cached
+        if bound == 'exact':
+            return cached_score
+        if bound == 'lower':
+            alpha = max(alpha, cached_score)
+        elif bound == 'upper':
+            beta = min(beta, cached_score)
+        if alpha >= beta:
+            return cached_score
+
+    moves = _sorted_moves(engine)
+    if tt_move:
+        moves.sort(key=lambda move: 0 if (move.from_pos.to_notation(), move.to_pos.to_notation()) == tt_move else 1)
+    if not moves:
+        return _evaluate(engine, bot_color)
+
+    if maximizing:
+        value = -999999
+        best_move = None
+        for move in moves:
+            sim = _copy_engine_for_search(engine)
+            _apply_move_sim(sim, move)
+            candidate = _alpha_beta(sim, depth - 1, alpha, beta, False, bot_color, stop, tt)
+            if candidate > value:
+                value, best_move = candidate, move
+            alpha = max(alpha, value)
+            if alpha >= beta:
+                break
+        if tt is not None:
+            bound = 'upper' if value <= alpha_original else 'lower' if value >= beta_original else 'exact'
+            tt[key] = (depth, value, bound, (best_move.from_pos.to_notation(), best_move.to_pos.to_notation()) if best_move else None)
+        return value
+    else:
+        value = 999999
+        best_move = None
+        for move in moves:
+            sim = _copy_engine_for_search(engine)
+            _apply_move_sim(sim, move)
+            candidate = _alpha_beta(sim, depth - 1, alpha, beta, True, bot_color, stop, tt)
+            if candidate < value:
+                value, best_move = candidate, move
+            beta = min(beta, value)
+            if alpha >= beta:
+                break
+        if tt is not None:
+            bound = 'upper' if value <= alpha_original else 'lower' if value >= beta_original else 'exact'
+            tt[key] = (depth, value, bound, (best_move.from_pos.to_notation(), best_move.to_pos.to_notation()) if best_move else None)
+        return value
+
+
+# ---------------------------------------------------------------------------
+# Iterative-deepening root search (runs in a worker thread)
+# ---------------------------------------------------------------------------
+
+def _run_search(engine: GameEngine, bot_color: Color, max_depth: int) -> Optional[Move]:
+    """
+    Iterative deepening: search depth 1, 2, ..., max_depth.
+    Stops early if the 7-second timer fires.
+    Always returns the best move found at the deepest *completed* depth.
+    """
+    stop = threading.Event()
+    timer = threading.Timer(_TIME_LIMIT, stop.set)
+    timer.daemon = True
+    timer.start()
+
+    best_move: Optional[Move] = None
+    tt: dict = {}
+
+    try:
+        for depth in range(1, max_depth + 1):
+            if stop.is_set():
+                break
+
+            # Collect and sort root moves each iteration
+            root_moves: List[Move] = []
+            for piece in engine.board.get_all_pieces(bot_color):
+                root_moves.extend(engine.get_effective_legal_moves(piece))
+
+            def _cap_val(m: Move) -> int:
+                t = engine.board.get_piece(m.to_pos)
+                return PIECE_VALUES.get(t.type.value, 0) if t else 0
+
+            root_moves.sort(key=_cap_val, reverse=True)
+
+            depth_best: Optional[Move] = None
+            depth_best_score = -999999
+
+            try:
+                for move in root_moves:
+                    if stop.is_set():
+                        raise _SearchAborted()
+
+                    sim = _copy_engine_for_search(engine)
+                    _apply_move_sim(sim, move)
+                    score = _alpha_beta(
+                        sim, depth - 1, -999999, 999999, False, bot_color, stop, tt
+                    )
+                    if score > depth_best_score:
+                        depth_best_score = score
+                        depth_best = move
+
+                # Completed this depth — commit result
+                if depth_best is not None:
+                    best_move = depth_best
+
+            except _SearchAborted:
+                # Partial depth — keep the previous depth's best move
+                break
+
+    finally:
+        timer.cancel()
+        stop.set()
+
+    return best_move
+
+
+def analyze_position(engine: GameEngine, max_depth: int = 3,
+                     time_limit: float = 4.0,
+                     cancel_event: Optional[threading.Event] = None) -> dict:
+    """Return a variant-aware evaluation and principal variation.
+
+    Scores are always from White's point of view, which keeps the evaluation
+    bar stable as the side to move changes. The PV is produced by repeatedly
+    searching the resulting position; this is deliberately bounded so an
+    analysis request cannot monopolise a web worker.
+    """
+    started = _time.monotonic()
+    _search_metrics.current = {
+        "nodes": 0, "engine_clones": 0, "legal_move_generations": 0,
+        "evaluations": 0, "transposition_hits": 0,
+    }
+    root = _copy_engine_for_search(engine)
+    perspective = root.current_player
+    deadline = _time.monotonic() + max(0.5, min(time_limit, 8.0))
+    pv = []
+    root_candidates = []
+    tt: dict = {}
+    score = _evaluate(root, perspective)
+    completed_depth = 0
+    fallback_used = False
+    all_root_moves_completed = False
+
+    for ply in range(max(1, min(max_depth, 5))):
+        remaining = deadline - _time.monotonic()
+        if remaining <= 0.05 or root.game_over:
+            break
+        legal = _sorted_moves(root)
+        if not legal:
+            break
+        # Seed every root move with a legal static fallback before the timed
+        # search begins.  Previously a deadline during the first candidate
+        # left Studio with a single line even when dozens of moves were legal.
+        if ply == 0:
+            root_candidates = []
+            for candidate_move in legal:
+                candidate_sim = _copy_engine_for_search(root)
+                _apply_move_sim(candidate_sim, candidate_move)
+                candidate_score = _evaluate(candidate_sim, Color.WHITE)
+                root_candidates.append((candidate_score, candidate_move))
+        stop = _CombinedStop(cancel_event)
+        timer = threading.Timer(remaining, stop.set)
+        timer.daemon = True
+        timer.start()
+        # Always keep a legal fallback. Dense variant openings can consume the
+        # whole time budget before alpha-beta finishes its first candidate;
+        # returning an evaluation with no move made the Studio falsely claim
+        # that an ordinary opening position was invalid.
+        best = legal[0]
+        fallback = _copy_engine_for_search(root)
+        _apply_move_sim(fallback, best)
+        best_score = _evaluate(fallback, root.current_player)
+        searched_roots = 0
+        try:
+            search_depth = max(1, min(max_depth - ply, 3))
+            for move in legal:
+                if stop.is_set():
+                    raise _SearchAborted()
+                sim = _copy_engine_for_search(root)
+                _apply_move_sim(sim, move)
+                candidate = _alpha_beta(
+                    sim, search_depth - 1, -999999, 999999, False,
+                    root.current_player, stop, tt,
+                )
+                searched_roots += 1
+                if ply == 0:
+                    white_score = candidate if perspective == Color.WHITE else -candidate
+                    for index, (_, seeded_move) in enumerate(root_candidates):
+                        if (seeded_move.from_pos == move.from_pos and seeded_move.to_pos == move.to_pos
+                                and seeded_move.promotion_to == move.promotion_to):
+                            root_candidates[index] = (white_score, seeded_move)
+                            break
+                if candidate > best_score:
+                    best_score, best = candidate, move
+        except _SearchAborted:
+            fallback_used = True
+        finally:
+            timer.cancel()
+            stop.set()
+        if best is None:
+            break
+        pv.append({
+            "from": best.from_pos.to_notation(),
+            "to": best.to_pos.to_notation(),
+            "promotion": best.promotion_to.value if best.promotion_to else None,
+        })
+        if ply == 0:
+            score = best_score if perspective == Color.WHITE else -best_score
+            all_root_moves_completed = searched_roots == len(legal)
+            completed_depth = search_depth if all_root_moves_completed else 0
+        _apply_move_sim(root, best)
+
+    def annotate_line(raw_line: list[dict]) -> list[dict]:
+        replay = _copy_engine_for_search(engine)
+        annotated = []
+        for item in raw_line:
+            frm, to = Position.from_notation(item["from"]), Position.from_notation(item["to"])
+            piece = replay.board.get_piece(frm)
+            if not piece:
+                break
+            matched = next((move for move in replay.get_effective_legal_moves(piece) if move.to_pos == to), None)
+            if not matched:
+                break
+            annotated.append({**item, "notation": replay._compute_san(matched, piece)})
+            _apply_move_sim(replay, matched)
+        return annotated
+
+    annotated_pv = annotate_line(pv)
+    root_candidates.sort(key=lambda item: item[0], reverse=perspective == Color.WHITE)
+
+    def candidate_line(candidate_move: Move, plies: int = 3) -> list[dict]:
+        """Build a short, independently playable continuation for each MultiPV root.
+
+        The old response reused the main PV only for line one and returned a
+        single move for every alternative.  A bounded greedy continuation is
+        substantially cheaper than five full searches while still respecting
+        the variant engine's legal moves, explosions, poison and royal rules.
+        """
+        branch = _copy_engine_for_search(engine)
+        line: list[dict] = []
+        first = candidate_move
+        for _ in range(plies):
+            move = first
+            first = None
+            if move is None:
+                legal = _sorted_moves(branch)
+                if not legal or branch.game_over:
+                    break
+                scored = []
+                for reply in legal[:8]:
+                    sim = _copy_engine_for_search(branch)
+                    _apply_move_sim(sim, reply)
+                    scored.append((_evaluate(sim, Color.WHITE), reply))
+                move = (max(scored, key=lambda item: item[0]) if branch.current_player == Color.WHITE
+                        else min(scored, key=lambda item: item[0]))[1]
+            piece = branch.board.get_piece(move.from_pos)
+            if not piece:
+                break
+            line.append({
+                "from": move.from_pos.to_notation(),
+                "to": move.to_pos.to_notation(),
+                "promotion": move.promotion_to.value if move.promotion_to else None,
+            })
+            _apply_move_sim(branch, move)
+        return annotate_line(line)
+
+    def present(value: int) -> float:
+        # Terminal values are categorical, not a claim that a royal is worth
+        # one thousand pawns. Keep the ordering while avoiding absurd UI loss.
+        if abs(value) >= 90000:
+            return 99.0 if value > 0 else -99.0
+        return round(value / 100.0, 2)
+
+    # Publish the principal line first; the subsequent deeper request fills
+    # alternatives without delaying the initial useful answer.
+    line_limit = 1 if max_depth <= 1 else 5
+    top_lines = [{
+        "score_pawns": present(candidate_score),
+        "move": {
+            "from": candidate_move.from_pos.to_notation(),
+            "to": candidate_move.to_pos.to_notation(),
+            "promotion": candidate_move.promotion_to.value if candidate_move.promotion_to else None,
+        },
+        "principal_variation": (annotated_pv if annotated_pv and annotated_pv[0]["from"] == candidate_move.from_pos.to_notation()
+                                and annotated_pv[0]["to"] == candidate_move.to_pos.to_notation()
+                                else candidate_line(candidate_move)),
+    } for candidate_score, candidate_move in root_candidates[:line_limit]]
+
+    metrics = dict(getattr(_search_metrics, "current", {}))
+    elapsed_ms = round((_time.monotonic() - started) * 1000)
+    published_best = top_lines[0]["move"] if top_lines else (pv[0] if pv else None)
+    published_pv = top_lines[0]["principal_variation"] if top_lines else annotated_pv
+    return {
+        "score": score,
+        "score_pawns": present(score),
+        "forced_result": ("white" if score >= 90000 else "black" if score <= -90000 else None),
+        "best_move": published_best,
+        "principal_variation": published_pv,
+        "top_lines": top_lines,
+        "depth": completed_depth,
+        "completed_depth": completed_depth,
+        "nodes": metrics.get("nodes", 0),
+        "elapsed_ms": elapsed_ms,
+        "transposition_hits": metrics.get("transposition_hits", 0),
+        "engine_clones": metrics.get("engine_clones", 0),
+        "legal_move_generations": metrics.get("legal_move_generations", 0),
+        "evaluations": metrics.get("evaluations", 0),
+        "all_root_moves_completed": all_root_moves_completed,
+        "fallback_used": fallback_used,
+        "preliminary": fallback_used or not all_root_moves_completed,
+        "side_to_move": engine.current_player.value,
+        "engine": "WorldChess Variant Engine",
+    }
+
+
+def position_at_ply(engine: GameEngine, ply: int) -> GameEngine:
+    """Rebuild a historical variant position by replaying authoritative moves."""
+    if ply < 0 or ply > len(engine.move_history):
+        raise ValueError("Move index is outside this game")
+    replay = GameEngine(engine.white_country, engine.black_country,
+                        getattr(engine, "initial_time_seconds", 900),
+                        getattr(engine, "increment_seconds", 0))
+    for recorded, _ in engine.move_history[:ply]:
+        legal = next((candidate
+                      for piece in replay.board.get_all_pieces(replay.current_player)
+                      for candidate in replay.get_effective_legal_moves(piece)
+                      if candidate.from_pos == recorded.from_pos and candidate.to_pos == recorded.to_pos), None)
+        if legal is None:
+            raise ValueError(f"Could not replay move {recorded.from_pos.to_notation()}-{recorded.to_pos.to_notation()}")
+        if recorded.promotion_to:
+            legal.promotion_to = recorded.promotion_to
+        _apply_move_sim(replay, legal)
+    return replay
+
+
+def review_game(engine: GameEngine) -> dict:
+    """Grade a complete game in one pass using variant-aware move regret.
+
+    The ledger uses a reply-aware two-ply comparison.  This is intentionally
+    bounded so a review remains interactive, but unlike the old one-ply pass it
+    sees the opponent's best immediate capture, explosion, poison response or
+    royal threat before assigning a label.  Selected positions still receive
+    the deeper interactive search.
+    """
+    import math
+
+    replay = GameEngine(engine.white_country, engine.black_country,
+                        getattr(engine, "initial_time_seconds", 900),
+                        getattr(engine, "increment_seconds", 0))
+    # A complete review must always return promptly on a small production
+    # worker. After this budget, remaining plies receive the fast static pass
+    # and are explicitly marked preliminary instead of hanging at 0/N.
+    review_deadline = _time.monotonic() + 7.0
+
+    def expected_white(score: int, terminal=None) -> float:
+        if terminal == Color.WHITE:
+            return 1.0
+        if terminal == Color.BLACK:
+            return 0.0
+        # Isolated calibration layer: replace with self-play calibration later.
+        return .5 + .5 * math.tanh(score / 600.0)
+
+    def public_score(score: int) -> float:
+        return round(max(-9900, min(9900, score)) / 100.0, 2)
+
+    initial_score = _evaluate(replay, Color.WHITE)
+    analyses = [{
+        "score_pawns": public_score(initial_score), "depth": 2,
+        "engine": "WorldChess Variant Review", "best_move": None,
+        "principal_variation": [], "top_lines": [],
+    }]
+
+    for recorded, _ in engine.move_history:
+        # Interactive board analysis owns CPU priority. A background review
+        # yields between plies whenever the user is inspecting or changing a
+        # position, then degrades to its preliminary pass at the review budget.
+        while _interactive_analysis_busy() and _time.monotonic() < review_deadline:
+            _time.sleep(.02)
+        mover = replay.current_player
+        legal = _sorted_moves(replay)
+        candidates = []
+
+        def reply_aware(move: Move):
+            """Return the value after the opponent's strongest immediate reply."""
+            sim = _copy_engine_for_search(replay)
+            _apply_move_sim(sim, move)
+            if sim.game_over:
+                raw = (100000 if sim.winner == Color.WHITE else
+                       -100000 if sim.winner == Color.BLACK else
+                       _evaluate(sim, Color.WHITE))
+                return raw, sim.winner, []
+            if _time.monotonic() >= review_deadline:
+                return _evaluate(sim, Color.WHITE), None, []
+            # Move ordering puts forcing captures first. A bounded reply set
+            # catches immediate tactical refutations without multiplying every
+            # ply by the full variant branching factor.
+            replies = _sorted_moves(sim)[:6]
+            scored_replies = []
+            for reply in replies:
+                child = _copy_engine_for_search(sim)
+                _apply_move_sim(child, reply)
+                raw = (100000 if child.winner == Color.WHITE else
+                       -100000 if child.winner == Color.BLACK else
+                       _evaluate(child, Color.WHITE))
+                scored_replies.append((raw, child.winner if child.game_over else None, reply))
+            if not scored_replies:
+                return _evaluate(sim, Color.WHITE), None, []
+            chosen = (max(scored_replies, key=lambda item: item[0])
+                      if sim.current_player == Color.WHITE
+                      else min(scored_replies, key=lambda item: item[0]))
+            return chosen[0], chosen[1], [chosen[2]]
+
+        for move in legal:
+            raw, terminal, replies = reply_aware(move)
+            candidates.append((raw, move, terminal, replies))
+
+        actual = next((m for m in legal if m.from_pos == recorded.from_pos
+                       and m.to_pos == recorded.to_pos), None)
+        if actual is None:
+            break
+        if recorded.promotion_to:
+            actual.promotion_to = recorded.promotion_to
+
+        best_raw, best_move, best_terminal, best_replies = ((max(candidates, key=lambda item: item[0])
+                                                              if mover == Color.WHITE
+                                                              else min(candidates, key=lambda item: item[0]))
+                                                             if candidates else (initial_score, actual, None, []))
+        best_notation = replay._compute_san(best_move, replay.board.get_piece(best_move.from_pos))
+        best_reply_payload = None
+        if best_replies:
+            branch = _copy_engine_for_search(replay)
+            _apply_move_sim(branch, best_move)
+            reply = best_replies[0]
+            reply_piece = branch.board.get_piece(reply.from_pos)
+            best_reply_payload = {
+                "from": reply.from_pos.to_notation(),
+                "to": reply.to_pos.to_notation(),
+                "promotion": reply.promotion_to.value if reply.promotion_to else None,
+                "notation": branch._compute_san(reply, reply_piece) if reply_piece else reply.to_pos.to_notation(),
+            }
+        actual_search_raw, actual_terminal, _ = reply_aware(actual)
+        _apply_move_sim(replay, actual)
+        actual_raw = (100000 if replay.winner == Color.WHITE else
+                      -100000 if replay.winner == Color.BLACK else
+                      _evaluate(replay, Color.WHITE))
+        best_value = expected_white(best_raw, best_terminal)
+        actual_value = expected_white(actual_search_raw, actual_terminal)
+        if mover == Color.BLACK:
+            best_value, actual_value = 1 - best_value, 1 - actual_value
+        regret = max(0.0, best_value - actual_value)
+        same_move = (actual.from_pos == best_move.from_pos and actual.to_pos == best_move.to_pos
+                     and actual.promotion_to == best_move.promotion_to)
+        if same_move or regret <= .005:
+            classification = "best"
+        elif regret <= .01:
+            classification = "excellent"
+        elif regret <= .03:
+            classification = "good"
+        elif regret <= .07:
+            classification = "inaccuracy"
+        elif regret <= .15:
+            classification = "mistake"
+        else:
+            classification = "blunder"
+        if best_terminal == mover and actual_terminal != mover:
+            classification = "blunder" if regret > .03 else "mistake"
+        if actual_terminal is not None and actual_terminal != mover and best_terminal != actual_terminal:
+            classification = "blunder"
+
+        move_payload = {
+            "from": best_move.from_pos.to_notation(),
+            "to": best_move.to_pos.to_notation(),
+            "promotion": best_move.promotion_to.value if best_move.promotion_to else None,
+            "notation": best_notation,
+        }
+        pv_payload = [move_payload]
+        if best_reply_payload:
+            pv_payload.append(best_reply_payload)
+        analyses.append({
+            "score_pawns": public_score(actual_raw), "depth": 2,
+            "engine": "WorldChess Variant Review", "best_move": move_payload,
+            "principal_variation": pv_payload, "top_lines": [],
+            "move_quality": {
+                "classification": classification,
+                "regret": round(regret, 4),
+                "expected_before": round(best_value, 4),
+                "expected_after": round(actual_value, 4),
+                # A two-ply pass is useful for triage, but it is not deep enough
+                # to claim Stockfish-like certainty in tactical variants.
+                "confidence": "medium" if (_time.monotonic() < review_deadline and (len(legal) <= 8 or same_move)) else "preliminary",
+                "completed_depth": 2,
+            },
+        })
+
+    return {
+        "analyses": analyses,
+        "calibration": "reply-aware-v2",
+        "search_version": "review-search-v2",
+        "evaluation_version": "variant-eval-v1",
+    }
+
+
+# ---------------------------------------------------------------------------
+# Random fallback
+# ---------------------------------------------------------------------------
+
+def _random_move(
+    engine: GameEngine, bot_color: Color
+) -> Optional[Tuple[str, str, Optional[PieceType]]]:
+    moves: List[Move] = []
+    for piece in engine.board.get_all_pieces(bot_color):
+        moves.extend(engine.get_effective_legal_moves(piece))
+    if not moves:
+        return None
+    m = random.choice(moves)
+    return m.from_pos.to_notation(), m.to_pos.to_notation(), m.promotion_to
+
+
+# ---------------------------------------------------------------------------
+# Public entry point
+# ---------------------------------------------------------------------------
+
+def _phase_depth(engine: GameEngine, max_depth: int) -> Tuple[str, int]:
+    """Return (phase_name, adjusted_depth) based on piece count."""
+    total = sum(1 for _ in engine.board.get_all_pieces(Color.WHITE)) + \
+            sum(1 for _ in engine.board.get_all_pieces(Color.BLACK))
+    if total >= _OPENING_MIN_PIECES:
+        return "opening", max(1, max_depth - 1)
+    if total <= _ENDGAME_MAX_PIECES:
+        return "endgame", max_depth          # cheap regardless
+    return "middlegame", max_depth
+
+
+async def pick_move(
+    engine: GameEngine, bot_color: Color, depth: int = DEFAULT_DEPTH
+) -> Optional[Tuple[str, str, Optional[PieceType]]]:
+    """Pick the best move for the bot. Returns (from_sq, to_sq, promotion) or None."""
+    # Layer 1 — instant win, never miss it
+    winning = _find_winning_move(engine, bot_color)
+    if winning:
+        return winning
+
+    _, adjusted_depth = _phase_depth(engine, depth)
+
+    # Layer 2 — iterative-deepening minimax (runs in thread, won't block event loop)
+    loop = asyncio.get_running_loop()
+    best_move: Optional[Move] = await loop.run_in_executor(
+        _executor, _run_search, engine, bot_color, adjusted_depth
+    )
+
+    if best_move:
+        return (
+            best_move.from_pos.to_notation(),
+            best_move.to_pos.to_notation(),
+            best_move.promotion_to,
+        )
+
+    # Layer 3 — random fallback (almost never reached)
+    return _random_move(engine, bot_color)

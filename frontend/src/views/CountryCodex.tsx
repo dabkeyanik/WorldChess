@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { COUNTRY_DESCRIPTIONS } from '../utils/countryDescriptions';
+import { COUNTRY_DESCRIPTIONS } from '../models/countryDescriptions';
 import UiIcon from './UiIcon';
 import './CountryCodex.css';
 

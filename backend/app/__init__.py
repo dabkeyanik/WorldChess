@@ -14,10 +14,10 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
-from .api import router, limiter, _auto_concede_loop
-from .api_auth import router as auth_router
-from .api_friends import router as friends_router
-from .api_queue import router as queue_router
+from .controllers.game import router, limiter, _auto_concede_loop
+from .controllers.account import router as auth_router
+from .controllers.friends import router as friends_router
+from .controllers.matchmaking import router as queue_router
 from .state import session_manager, user_db, coordination
 
 log = logging.getLogger(__name__)

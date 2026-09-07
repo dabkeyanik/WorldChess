@@ -1,7 +1,7 @@
 /**API utility functions */
 
 import axios, { AxiosInstance } from 'axios';
-import { GameState, GameSession } from '../types/game';
+import { GameState, GameSession } from '../models/game';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || '/api';
 const seatTokenKey = (sessionId: string) => `worldchess_seat_token_${sessionId}`;
@@ -90,7 +90,7 @@ class GameAPI {
     white_country: string; black_country: string; side_to_move: 'white'|'black';
     pieces: { type: string; color: string; position: string; has_moved?: boolean }[];
     engine_state?: Record<string,unknown>|null; from_square: string; to_square: string; promotion?: string|null;
-  }): Promise<{game_state: import('../types/game').GameState;engine_state:Record<string,unknown>}> {
+  }): Promise<{game_state: import('../models/game').GameState;engine_state:Record<string,unknown>}> {
     const response = await this.api.post('/analysis/move', {...position, depth: 1});
     return response.data;
   }
@@ -104,7 +104,7 @@ class GameAPI {
     return response.data.moves;
   }
 
-  async getAnalysisSetup(whiteCountry: string, blackCountry: string): Promise<{ pieces: import('../types/game').GamePiece[] }> {
+  async getAnalysisSetup(whiteCountry: string, blackCountry: string): Promise<{ pieces: import('../models/game').GamePiece[] }> {
     const response = await this.api.get('/analysis/setup', { params: { white_country: whiteCountry, black_country: blackCountry } });
     return response.data;
   }

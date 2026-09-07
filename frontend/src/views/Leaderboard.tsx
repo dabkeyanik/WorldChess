@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { gameAPI } from '../utils/api';
+import { gameAPI } from '../services/api';
 import './Leaderboard.css';
 import UiIcon from './UiIcon';
 

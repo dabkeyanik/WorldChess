@@ -8,17 +8,20 @@ A web-based chess variant where each player picks a country with unique rules th
 WorldChess/
 ├── backend/
 │   ├── app/
-│   │   ├── models/         # Game logic (board, rules, engine, session)
-│   │   ├── api.py          # REST API routes
-│   │   └── __init__.py     # FastAPI app factory
+│   │   ├── models/         # Domain entities and country rules
+│   │   ├── controllers/    # FastAPI request/response controllers
+│   │   ├── services/       # Analysis and bot orchestration
+│   │   ├── repositories/   # PostgreSQL coordination and caching
+│   │   └── __init__.py     # FastAPI composition root
 │   ├── run.py              # Server entry point
 │   ├── requirements.txt
 │   └── .env.example        # Environment variable reference
 └── frontend/
     ├── src/
-    │   ├── components/     # React components
-    │   ├── types/          # TypeScript types
-    │   └── utils/          # API client and chess utilities
+    │   ├── models/         # TypeScript domain contracts and pure helpers
+    │   ├── views/          # React presentation components and styles
+    │   ├── controllers/    # Navigation and application state flows
+    │   └── services/       # API, auth, persistence and asset gateways
     └── package.json
 ```
 
@@ -82,10 +85,10 @@ Required environment variables on Render:
 | Variable | Description |
 |---|---|
 | `PORT` | Port to listen on (Render sets this automatically) |
+| `DATABASE_URL` | PostgreSQL connection used for durable state and coordination |
 | `ALLOWED_ORIGINS` | Comma-separated allowed CORS origins |
 | `SUPABASE_URL` | Supabase project URL used to discover JWT signing keys |
 | `SUPABASE_JWT_SECRET` | Supabase secret for HS256 authentication tokens |
-| `SESSIONS_FILE` | Path for session persistence (e.g. `/data/sessions.pkl`) |
 | `DEV` | Set to `0` in production |
 
 ## Country Rules

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { authApi, GameHistoryEntry } from '../utils/authApi';
+import { authApi, GameHistoryEntry } from '../services/authApi';
 import './GameHistory.css';
 import UiIcon from './UiIcon';
 

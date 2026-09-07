@@ -1,8 +1,8 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import './App.css';
-import GameBoard from './components/GameBoard';
-import { GamePiece, GameSession, HistoryEntry } from './types/game';
+import './views/App.css';
+import GameBoard from './views/GameBoard';
+import { GamePiece, GameSession, HistoryEntry } from './models/game';
 
 const back = ['rook','knight','bishop','queen','king','bishop','knight','rook'] as const;
 const files = 'abcdefgh';

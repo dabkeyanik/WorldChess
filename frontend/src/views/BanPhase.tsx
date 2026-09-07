@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { GameSession } from '../types/game';
-import { COUNTRY_DESCRIPTIONS } from '../utils/countryDescriptions';
-import { gameAPI } from '../utils/api';
+import { GameSession } from '../models/game';
+import { COUNTRY_DESCRIPTIONS } from '../models/countryDescriptions';
+import { gameAPI } from '../services/api';
 import './BanPhase.css';
 import CountryFlag from './CountryFlag';
 import UiIcon from './UiIcon';
