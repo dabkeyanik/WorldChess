@@ -21,7 +21,11 @@ from ..models.types import Color, Move, Piece, PieceType, Position
 
 INF = 1_000_000
 MATE = 100_000
+MATE_BOUND = MATE - 1000
+# Depth of the capture-only search below each leaf, counted from that leaf.
 MAX_QPLY = 4
+SEARCH_VERSION = "reversible-id-v2"
+EVALUATION_VERSION = "variant-eval-v2"
 PIECE_VALUE = {
     PieceType.PAWN: 100, PieceType.KNIGHT: 320, PieceType.BISHOP: 335,
     PieceType.ROOK: 510, PieceType.QUEEN: 930, PieceType.KING: 20_000,
@@ -100,6 +104,31 @@ def _hash_position(engine: GameEngine) -> int:
     return int.from_bytes(h.digest(), "big")
 
 
+def _history_digest(engine: GameEngine) -> int:
+    """Identity of the game history that repetition draws depend on."""
+    keys = sorted(getattr(engine, "position_counts", {}) or ())
+    h = hashlib.blake2b(digest_size=8, person=b"WorldChessHist")
+    for key in keys:
+        h.update(key.encode())
+        h.update(b"\0")
+    return int.from_bytes(h.digest(), "big")
+
+
+def cache_identity(engine: GameEngine) -> dict:
+    """Everything an analysis result depends on besides the search limits."""
+    return {"position_hash": _hash_position(engine), "history": _history_digest(engine),
+            "search_version": SEARCH_VERSION, "evaluation_version": EVALUATION_VERSION}
+
+
+def _is_reversible(board, move: Move) -> bool:
+    """False when no later position can equal one from before ``move``."""
+    piece = board.get_piece(move.from_pos)
+    return bool(piece and piece.has_moved and piece.type != PieceType.PAWN
+                and board.get_piece(move.to_pos) is None
+                and not (move.is_capture or move.is_en_passant or move.promotion_to
+                         or move.is_explosion or move.is_castle))
+
+
 class SearchPosition:
     """Mutable search position with exact journal-based make/unmake."""
 
@@ -109,6 +138,11 @@ class SearchPosition:
         self.engine = GameEngine.from_persistence_dict(source.to_persistence_dict())
         self.hash = _hash_position(self.engine)
         self.stack: List[UndoState] = []
+        # Positions the real game has already reached. Steering back into one
+        # lets the opponent claim a threefold repetition, so search scores it
+        # as a draw.
+        self.history = frozenset(getattr(self.engine, "position_counts", {}) or ())
+        self.reversible: List[bool] = []
 
     def moves(self) -> List[Move]:
         moves: List[Move] = []
@@ -117,6 +151,7 @@ class SearchPosition:
         return moves
 
     def make(self, move: Move) -> None:
+        self.reversible.append(_is_reversible(self.engine.board, move))
         pieces = self.engine.board.get_all_pieces(Color.WHITE) + self.engine.board.get_all_pieces(Color.BLACK)
         self.stack.append(UndoState(
             grid=[row[:] for row in self.engine.board.board],
@@ -138,6 +173,7 @@ class SearchPosition:
 
     def unmake(self) -> None:
         undo = self.stack.pop()
+        self.reversible.pop()
         for piece, kind, color, position, moved, piece_id in undo.piece_fields:
             piece.type, piece.color, piece.position = kind, color, position
             piece.has_moved, piece.id = moved, piece_id
@@ -151,6 +187,22 @@ class SearchPosition:
         self.engine.game_over, self.engine.winner = undo.game_over, undo.winner
         self.engine.termination_reason = undo.termination_reason
         self.hash = undo.position_hash
+
+    def is_repetition(self) -> bool:
+        """True when this node repeats an earlier position of the game or line.
+
+        Only positions reached through reversible moves can recur, so the
+        walk stops at the last capture, pawn move, first piece move or other
+        irreversible move.
+        """
+        index = len(self.stack) - 1
+        while index >= 0 and self.reversible[index]:
+            if self.stack[index].position_hash == self.hash:
+                return True
+            index -= 1
+        if index < 0 and self.stack:
+            return self.engine._repetition_key() in self.history
+        return False
 
 
 @dataclass(slots=True)
@@ -213,6 +265,27 @@ def _move_key(move: Move) -> Tuple[int, int, Optional[str]]:
             move.promotion_to.value if move.promotion_to else None)
 
 
+def _to_tt(score: int, ply: int) -> int:
+    """Store forced-result scores relative to the node, not the root."""
+    if score >= MATE_BOUND: return score + ply
+    if score <= -MATE_BOUND: return score - ply
+    return score
+
+
+def _from_tt(score: int, ply: int) -> int:
+    if score >= MATE_BOUND: return score - ply
+    if score <= -MATE_BOUND: return score + ply
+    return score
+
+
+def _terminal_score(position: SearchPosition, ply: int) -> int:
+    """Score a finished game, preferring faster wins and slower losses."""
+    score = _evaluate(position)
+    if abs(score) >= MATE:
+        score += (-ply if score > 0 else ply)
+    return score
+
+
 def _evaluate(position: SearchPosition) -> int:
     engine = position.engine
     if engine.game_over:
@@ -248,8 +321,6 @@ def _ordered(position: SearchPosition, moves: List[Move], tt_move=None) -> List[
         attacker = board.get_piece(move.from_pos)
         victim = board.get_piece(move.to_pos)
         score = 0
-        if position.engine.game_over:
-            score += 900_000
         if victim and attacker:
             score += 20_000 + PIECE_VALUE[victim.type] * 12 - PIECE_VALUE[attacker.type]
         if move.promotion_to:
@@ -262,9 +333,12 @@ def _ordered(position: SearchPosition, moves: List[Move], tt_move=None) -> List[
     return sorted(moves, key=priority, reverse=True)
 
 
-def _quiescence(position: SearchPosition, alpha: int, beta: int, ctx: Context, ply: int) -> Tuple[int, List[Move]]:
+def _quiescence(position: SearchPosition, alpha: int, beta: int, ctx: Context, ply: int,
+                qply: int = 0) -> Tuple[int, List[Move]]:
     ctx.tick(ply)
     ctx.qnodes += 1
+    if position.engine.game_over:
+        return _terminal_score(position, ply), []
     stand = _evaluate(position)
     maximizing = position.engine.current_player == Color.WHITE
     if maximizing:
@@ -273,7 +347,9 @@ def _quiescence(position: SearchPosition, alpha: int, beta: int, ctx: Context, p
     else:
         if stand <= alpha: return stand, []
         beta = min(beta, stand)
-    if ply >= MAX_QPLY:
+    # ``qply`` counts capture plies below the leaf. Comparing the root ply
+    # here instead silently disabled quiescence from depth 4 onwards.
+    if qply >= MAX_QPLY:
         return stand, []
     # Variant quiescence must not recursively chase every nominal capture.
     # Keep forcing effects and captures that pass a cheap SEE-like material
@@ -296,7 +372,7 @@ def _quiescence(position: SearchPosition, alpha: int, beta: int, ctx: Context, p
     for move in noisy:
         position.make(move)
         try:
-            score, line = _quiescence(position, alpha, beta, ctx, ply + 1)
+            score, line = _quiescence(position, alpha, beta, ctx, ply + 1, qply + 1)
         finally:
             position.unmake()
         if (maximizing and score > best_score) or (not maximizing and score < best_score):
@@ -313,23 +389,24 @@ def _search(position: SearchPosition, depth: int, alpha: int, beta: int,
             ctx: Context, ply: int = 0) -> Tuple[int, List[Move]]:
     ctx.tick(ply)
     if position.engine.game_over:
-        score = _evaluate(position)
-        if abs(score) >= MATE:
-            score += (-ply if score > 0 else ply)
-        return score, []
+        return _terminal_score(position, ply), []
+    if ply > 0 and position.is_repetition():
+        return 0, []
     if depth <= 0:
         return _quiescence(position, alpha, beta, ctx, ply)
     original_alpha, original_beta = alpha, beta
     entry = _TT.get(position.hash)
     if entry and entry.depth >= depth:
         ctx.tt_hits += 1
-        if entry.bound == "exact": return entry.score, []
-        if entry.bound == "lower": alpha = max(alpha, entry.score)
-        elif entry.bound == "upper": beta = min(beta, entry.score)
-        if alpha >= beta: return entry.score, []
+        stored = _from_tt(entry.score, ply)
+        if entry.bound == "exact": return stored, []
+        if entry.bound == "lower": alpha = max(alpha, stored)
+        elif entry.bound == "upper": beta = min(beta, stored)
+        if alpha >= beta: return stored, []
     moves = _ordered(position, position.moves(), entry.best if entry else None)
     if not moves:
-        return _evaluate(position), []
+        # The game rules end a position without legal moves as a draw.
+        return 0, []
     maximizing = position.engine.current_player == Color.WHITE
     best = -INF if maximizing else INF
     best_move, best_line = None, []
@@ -347,7 +424,7 @@ def _search(position: SearchPosition, depth: int, alpha: int, beta: int,
             ctx.cutoffs += 1
             break
     bound = "upper" if best <= original_alpha else "lower" if best >= original_beta else "exact"
-    _TT.put(TTEntry(position.hash, depth, best, bound,
+    _TT.put(TTEntry(position.hash, depth, _to_tt(best, ply), bound,
                     _move_key(best_move) if best_move else None, ctx.generation))
     return best, best_line
 
@@ -381,36 +458,62 @@ def _present(score: int) -> float:
     return round(score / 100, 2)
 
 
+def _root_window(scored: List[Tuple[int, Move, List[Move], bool]], line_count: int,
+                 maximizing: bool) -> Tuple[int, int]:
+    """Window that only proves whether a root move beats the current top lines."""
+    exact = sorted((item[0] for item in scored if item[3]), reverse=maximizing)
+    if len(exact) < line_count:
+        return -INF, INF
+    kth = exact[line_count - 1]
+    return (kth, INF) if maximizing else (-INF, kth)
+
+
 def analyze_position(engine: GameEngine, max_depth: int = 4, time_limit: float = 3.0,
-                     cancel_event: Optional[threading.Event] = None, multipv: int = 5) -> dict:
-    """Iterative-deepening MultiPV analysis; publishes completed iterations only."""
+                     cancel_event: Optional[threading.Event] = None, multipv: int = 5,
+                     exact_roots: bool = False) -> dict:
+    """Iterative-deepening MultiPV analysis; publishes completed iterations only.
+
+    Root moves that cannot reach the top ``multipv`` lines are refuted with a
+    narrow window and left out of ``root_scores``. ``exact_roots`` scores every
+    root move exactly, for callers that grade moves outside the top lines.
+    """
     started = time.monotonic()
     position = SearchPosition(engine)
     requested = max(1, min(max_depth, 10))
     line_count = max(1, min(multipv, 5))
-    cache_key = (position.hash, requested, line_count)
+    cache_key = (position.hash, _history_digest(position.engine), requested, line_count,
+                 exact_roots)
     with _CACHE_LOCK:
         cached = _CACHE.get(cache_key)
     if cached:
         return {**cached, "cache_hit": True, "elapsed_ms": 0}
     ctx = Context(started + max(.15, min(time_limit, 15.0)), cancel_event, _TT.new_search())
     roots = position.moves()
+    maximizing = engine.current_player == Color.WHITE
+    tt = _TT.get(position.hash)
+    order = _ordered(position, roots, tt.best if tt else None)
     completed_depth = 0
     completed: List[Tuple[int, Move, List[Move]]] = []
-    completed_all: List[Tuple[int, Move, List[Move]]] = []
+    completed_all: List[Tuple[int, Move, List[Move], bool]] = []
     for depth in range(1, requested + 1):
-        iteration: List[Tuple[int, Move, List[Move]]] = []
+        iteration: List[Tuple[int, Move, List[Move], bool]] = []
         try:
-            tt = _TT.get(position.hash)
-            for move in _ordered(position, roots, tt.best if tt else None):
+            for move in order:
+                alpha, beta = ((-INF, INF) if exact_roots else
+                               _root_window(iteration, line_count, maximizing))
                 position.make(move)
                 try:
-                    score, child = _search(position, depth - 1, -INF, INF, ctx, 1)
+                    score, child = _search(position, depth - 1, alpha, beta, ctx, 1)
                 finally:
                     position.unmake()
-                iteration.append((score, move, [move] + child))
-            iteration.sort(key=lambda item: item[0], reverse=engine.current_player == Color.WHITE)
-            completed_all, completed, completed_depth = iteration, iteration[:line_count], depth
+                iteration.append((score, move, [move] + child, alpha < score < beta))
+            # Exact scores first among equals; refuted moves sit below them.
+            iteration.sort(key=lambda item: (item[0] if maximizing else -item[0], item[3]),
+                           reverse=True)
+            completed_all, completed_depth = iteration, depth
+            completed = [item[:3] for item in iteration[:line_count]]
+            # The next iteration starts from this one's best moves.
+            order = [item[1] for item in iteration]
         except SearchExpired:
             break
     if not completed:
@@ -426,13 +529,17 @@ def analyze_position(engine: GameEngine, max_depth: int = 4, time_limit: float =
     score = completed[0][0] if completed else _evaluate(position)
     result = {
         "score": score, "score_pawns": _present(score),
-        "forced_result": "white" if score >= MATE - 1000 else "black" if score <= -MATE + 1000 else None,
+        "forced_result": "white" if score >= MATE_BOUND else "black" if score <= -MATE_BOUND else None,
         "best_move": lines[0]["move"] if lines else None,
         "principal_variation": lines[0]["principal_variation"] if lines else [],
         "top_lines": lines, "depth": completed_depth, "requested_depth": requested,
         "root_scores": {f"{move.from_pos.to_notation()}{move.to_pos.to_notation()}"
                         f"{move.promotion_to.value if move.promotion_to else ''}": score
-                        for score, move, _ in (completed_all or completed)},
+                        for score, move, _, exact in completed_all if exact}
+                       if completed_all else
+                       {f"{move.from_pos.to_notation()}{move.to_pos.to_notation()}"
+                        f"{move.promotion_to.value if move.promotion_to else ''}": score
+                        for score, move, _ in completed},
         "completed_depth": completed_depth, "selective_depth": ctx.selective_depth,
         "nodes": ctx.nodes, "qnodes": ctx.qnodes,
         "nodes_per_second": round(ctx.nodes / (elapsed / 1000)),
@@ -444,7 +551,7 @@ def analyze_position(engine: GameEngine, max_depth: int = 4, time_limit: float =
         "preliminary": completed_depth < requested,
         "side_to_move": engine.current_player.value,
         "engine": "WorldChess Reversible Analysis",
-        "search_version": "reversible-id-v1", "evaluation_version": "variant-eval-v2",
+        "search_version": SEARCH_VERSION, "evaluation_version": EVALUATION_VERSION,
     }
     if completed_depth == requested:
         with _CACHE_LOCK:
@@ -473,7 +580,7 @@ def review_game(engine: GameEngine) -> dict:
     for recorded, _ in engine.move_history:
         # A shallow result remains useful for navigation, but it is not
         # authoritative enough to call a tactical queen move "Best".
-        before = analyze_position(replay, 2, .45, multipv=5)
+        before = analyze_position(replay, 2, .45, multipv=5, exact_roots=True)
         if not analyses:
             analyses.append(before)
         mover = replay.current_player
@@ -511,4 +618,4 @@ def review_game(engine: GameEngine) -> dict:
                                  "completed_depth": before["completed_depth"]}
         analyses.append(after)
     return {"analyses": analyses, "calibration": "reversible-search-v1",
-            "search_version": "reversible-id-v1", "evaluation_version": "variant-eval-v2"}
+            "search_version": SEARCH_VERSION, "evaluation_version": EVALUATION_VERSION}
