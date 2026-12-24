@@ -8,6 +8,7 @@ to grow without bound.
 from __future__ import annotations
 
 import json
+import threading
 import time
 from contextlib import contextmanager
 from typing import Optional
@@ -16,16 +17,41 @@ import psycopg2.extras
 import psycopg2.pool
 
 _MAX_ANALYSIS_CACHE_ROWS = 5000
+_POOL_SIZE = 8
+_POOL_WAIT_SECONDS = 10.0
+
+
+class PoolExhausted(RuntimeError):
+    """No database connection became free within the wait limit."""
 
 
 class PostgresCoordination:
     def __init__(self, dsn: str):
-        self._pool = psycopg2.pool.ThreadedConnectionPool(1, 8, dsn)
+        self._pool = psycopg2.pool.ThreadedConnectionPool(1, _POOL_SIZE, dsn)
+        # psycopg2's pool raises immediately when every connection is checked
+        # out.  Bursts of stream polls and lock holders should queue briefly
+        # instead of turning into 500s.
+        self._slots = threading.BoundedSemaphore(_POOL_SIZE)
         self._init_db()
+
+    def _getconn(self):
+        if not self._slots.acquire(timeout=_POOL_WAIT_SECONDS):
+            raise PoolExhausted("Database is busy; please retry")
+        try:
+            return self._pool.getconn()
+        except Exception:
+            self._slots.release()
+            raise
+
+    def _putconn(self, conn):
+        try:
+            self._pool.putconn(conn)
+        finally:
+            self._slots.release()
 
     @contextmanager
     def transaction(self):
-        conn = self._pool.getconn()
+        conn = self._getconn()
         try:
             with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
                 yield cur
@@ -34,7 +60,7 @@ class PostgresCoordination:
             conn.rollback()
             raise
         finally:
-            self._pool.putconn(conn)
+            self._putconn(conn)
 
     def _init_db(self):
         with self.transaction() as cur:
@@ -113,26 +139,49 @@ class PostgresCoordination:
             row = cur.fetchone()
             return int(row["id"]) if row else None
 
-    @contextmanager
-    def advisory_lock(self, name: str, *, wait: bool = False):
-        """Hold a transaction-independent advisory lock on one pooled connection."""
-        conn = self._pool.getconn()
-        acquired = False
+    def _try_lock(self, name: str):
+        """Return a connection holding the lock, or None if it is taken."""
+        conn = self._getconn()
         try:
             with conn.cursor() as cur:
-                fn = "pg_advisory_lock" if wait else "pg_try_advisory_lock"
-                cur.execute(f"SELECT {fn}(hashtext(%s))", (name,))
-                acquired = True if wait else bool(cur.fetchone()[0])
-            yield acquired
+                cur.execute("SELECT pg_try_advisory_lock(hashtext(%s))", (name,))
+                got = bool(cur.fetchone()[0])
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            self._putconn(conn)
+            raise
+        if got:
+            return conn
+        self._putconn(conn)
+        return None
+
+    @contextmanager
+    def advisory_lock(self, name: str, *, timeout: float = 0.0):
+        """Hold a session-level advisory lock on one pooled connection.
+
+        With ``timeout`` > 0 the lock is retried until the deadline.  The
+        connection is returned to the pool between attempts so waiters never
+        starve the pool.  Yields whether the lock was acquired.
+        """
+        deadline = time.monotonic() + timeout
+        conn = self._try_lock(name)
+        while conn is None and time.monotonic() < deadline:
+            time.sleep(min(0.05, max(deadline - time.monotonic(), 0)))
+            conn = self._try_lock(name)
+        if conn is None:
+            yield False
+            return
+        try:
+            yield True
         finally:
-            if acquired:
-                try:
-                    with conn.cursor() as cur:
-                        cur.execute("SELECT pg_advisory_unlock(hashtext(%s))", (name,))
-                    conn.commit()
-                except Exception:
-                    conn.rollback()
-            self._pool.putconn(conn)
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT pg_advisory_unlock(hashtext(%s))", (name,))
+                conn.commit()
+            except Exception:
+                conn.rollback()
+            self._putconn(conn)
 
     def cache_get(self, key: str) -> Optional[dict]:
         now = time.time()

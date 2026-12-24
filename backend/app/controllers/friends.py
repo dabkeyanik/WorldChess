@@ -7,15 +7,13 @@ import uuid
 from fastapi import APIRouter, HTTPException, Depends, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from slowapi import Limiter
-from slowapi.util import get_remote_address
 
 from ..auth import require_user
 from ..models.users import User
+from ..rate_limit import limiter
 from ..state import user_db, coordination
 
 router = APIRouter(prefix='/friends', tags=['friends'])
-limiter = Limiter(key_func=get_remote_address)
 
 _TICKET_TTL = 30   # seconds
 _FRIENDS_CHANNEL = "notify:friends:{uid}"
@@ -83,8 +81,8 @@ async def friends_stream(request: Request, ticket: str = ''):
     )
 
 
-@limiter.limit("20/minute")
 @router.get('/search')
+@limiter.limit("60/minute")
 async def search(request: Request, q: str, user: User = Depends(require_user)):
     if len(q) < 2:
         return {'users': []}
@@ -101,8 +99,8 @@ class FriendRequestBody(BaseModel):
     target_id: str
 
 
-@limiter.limit("10/minute")
 @router.post('/request')
+@limiter.limit("10/minute")
 async def send_request(request: Request, body: FriendRequestBody, user: User = Depends(require_user)):
     try:
         req = user_db.send_friend_request(user.id, body.target_id)
@@ -127,18 +125,22 @@ async def accept_request(req_id: int, user: User = Depends(require_user)):
 @router.delete('/request/{req_id}')
 async def cancel_request(req_id: int, user: User = Depends(require_user)):
     try:
-        user_db.cancel_friend_request(req_id, user.id)
+        req = user_db.cancel_friend_request(req_id, user.id)
     except ValueError as exc:
         raise HTTPException(404, str(exc))
+    _notify(req['to_id'])
+    _notify(user.id)
     return {'ok': True}
 
 
 @router.post('/request/{req_id}/decline')
 async def decline_request(req_id: int, user: User = Depends(require_user)):
     try:
-        user_db.decline_friend_request(req_id, user.id)
+        req = user_db.decline_friend_request(req_id, user.id)
     except ValueError as exc:
         raise HTTPException(404, str(exc))
+    _notify(req['from_id'])
+    _notify(user.id)
     return {'ok': True}
 
 
@@ -146,6 +148,7 @@ async def decline_request(req_id: int, user: User = Depends(require_user)):
 async def remove_friend(other_id: str, user: User = Depends(require_user)):
     user_db.remove_friend(user.id, other_id)
     _notify(other_id)
+    _notify(user.id)
     return {'ok': True}
 
 
@@ -154,8 +157,8 @@ class InviteBody(BaseModel):
     session_id: str
 
 
-@limiter.limit("10/minute")
 @router.post('/invite')
+@limiter.limit("10/minute")
 async def send_invite(request: Request, body: InviteBody, user: User = Depends(require_user)):
     friends = user_db.get_friends(user.id)
     if not any(f['id'] == body.to_id for f in friends):
@@ -178,4 +181,5 @@ async def respond_invite(invite_id: int, body: InviteRespondBody, user: User = D
     except ValueError as exc:
         raise HTTPException(404, str(exc))
     _notify(invite['from_id'])
+    _notify(user.id)
     return invite

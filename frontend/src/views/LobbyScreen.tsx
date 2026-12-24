@@ -36,7 +36,7 @@ interface LobbyScreenProps {
   onCreateBotGame: (difficulty: 'easy' | 'medium' | 'hard', timeSeconds?: number, incrementSeconds?: number) => void;
   onJoinSession: (sessionId: string) => void;
   onCancelSession: () => void;
-  onReady: (country: string) => void;
+  onReady: (country: string) => Promise<boolean>;
   onUnready: () => void;
 }
 
@@ -280,7 +280,9 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const handleReady = () => {
     const country = isRandom ? 'RANDOM' : (myChoice || countries[0]);
     setIsReady(true);
-    onReady(country);
+    // A rejected ready-up (e.g. both players picked the same country) must not
+    // leave this screen claiming we are ready.
+    onReady(country).then(ok => { if (!ok) setIsReady(false); });
   };
 
   const handleUnready = () => {
