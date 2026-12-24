@@ -1,3 +1,4 @@
+import { BLACK_PAWN } from './chess';
 /** Per-country rule summaries shown in the lobby picker and the in-game rules panel. */
 
 export interface CountryDescription {
@@ -122,7 +123,7 @@ export const COUNTRY_DESCRIPTIONS: Record<string, CountryDescription> = {
   },
   NORMAL: {
     name: 'Normal',
-    emoji: '♟',
+    emoji: BLACK_PAWN,
     rules: [
       'Standard chess pieces and movement — no special rules',
     ],
