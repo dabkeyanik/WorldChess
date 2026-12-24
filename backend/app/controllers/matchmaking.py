@@ -3,14 +3,12 @@ import json, time
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
-from slowapi import Limiter
-from slowapi.util import get_remote_address
 from ..auth import decode_token
 from ..state import coordination, session_manager
 from ..telemetry import event
+from ..rate_limit import limiter
 
 router = APIRouter(prefix='/queue', tags=['queue'])
-limiter = Limiter(key_func=get_remote_address)
 _QUEUE_TTL = _MATCH_TTL = 120
 QUEUE_TYPES = {'ranked', 'casual_random', 'casual_choice'}
 
@@ -21,10 +19,15 @@ def _queue_username(pid, supplied):
 def _claim_or_enqueue(queue_type, pid, username, time_seconds=900, increment_seconds=0):
     now = time.time()
     with coordination.transaction() as cur:
+        # One matcher per queue at a time.  With row locks alone, two players
+        # joining at the same instant each missed the other's uncommitted row
+        # (or deadlocked deleting each other's locked rows) and then both
+        # waited until their entries expired.
+        cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", ('matchmaking:' + queue_type,))
         cur.execute("DELETE FROM wc_matchmaking_queue WHERE expires_at<=%s", (now,))
         cur.execute("""SELECT player_id,username,joined_at FROM wc_matchmaking_queue
           WHERE queue_type=%s AND player_id<>%s AND time_seconds=%s AND increment_seconds=%s
-          ORDER BY joined_at FOR UPDATE SKIP LOCKED LIMIT 1""",
+          ORDER BY joined_at LIMIT 1""",
           (queue_type,pid,time_seconds,increment_seconds))
         opponent = cur.fetchone()
         cur.execute("SELECT joined_at FROM wc_matchmaking_queue WHERE queue_type=%s AND player_id=%s", (queue_type,pid))
@@ -64,7 +67,7 @@ def _try_match(queue_type,pid,username,time_seconds=900,increment_seconds=0):
     session.initial_time_seconds=result['time_seconds']; session.increment_seconds=result['increment_seconds']
     wa,wc,wt=session.add_player(wp); ba,bc,bt=session.add_player(bp)
     if not (wa and ba and wc=='white' and bc=='black'): raise RuntimeError('Could not reserve matchmaking session seats')
-    session.white_username,session.black_username=wu,bu; session.touch(); session_manager.save(session.session_id)
+    session.white_username,session.black_username=wu,bu; session.touch(); session_manager.save(session)
     payload={'session_id':session.session_id,'player_color':theirc,'player_token':wt if theirc=='white' else bt}
     with coordination.transaction() as cur:
         cur.execute("""INSERT INTO wc_match_results(queue_type,player_id,payload,expires_at)
@@ -92,9 +95,15 @@ def queue_status(request:Request,queue_type:str,player_id:str):
     _require_ranked_identity(request,queue_type,player_id); pending=_consume_match(queue_type,player_id)
     if pending: return {'in_queue':True,'matched':True,**pending}
     with coordination.transaction() as cur:
-        cur.execute("SELECT 1 FROM wc_matchmaking_queue WHERE queue_type=%s AND player_id=%s AND expires_at>%s",(queue_type,player_id,time.time()))
-        waiting=cur.fetchone() is not None
-    return {'in_queue':waiting,'matched':False}
+        cur.execute("""SELECT username,time_seconds,increment_seconds FROM wc_matchmaking_queue
+          WHERE queue_type=%s AND player_id=%s AND expires_at>%s""",(queue_type,player_id,time.time()))
+        mine=cur.fetchone()
+    if not mine: return {'in_queue':False,'matched':False}
+    # Each poll is also a match attempt (and keeps the entry alive), so a
+    # waiting player is paired as soon as anyone compatible is queued.
+    result=_try_match(queue_type,player_id,mine['username'],int(mine['time_seconds']),int(mine['increment_seconds']))
+    if result: return {'in_queue':True,**result}
+    return {'in_queue':True,'matched':False}
 
 @router.delete('/{queue_type}')
 def leave_queue(request:Request,queue_type:str,player_id:str):

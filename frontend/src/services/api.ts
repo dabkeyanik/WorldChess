@@ -143,16 +143,19 @@ class GameAPI {
     return response.data.ticket;
   }
 
-  async joinSession(sessionId: string, playerId: string, username?: string, issuedToken?: string): Promise<{ player_color: string; player_token?: string }> {
+  async joinSession(sessionId: string, playerId: string, username?: string, issuedToken?: string, previousSessionId?: string): Promise<{ player_color: string; player_token?: string }> {
     // Matchmaking reserves seats server-side and returns the private seat
     // credential with its result. Persist it before /join so the reservation
     // can be claimed by this browser.
     setSeatToken(sessionId, issuedToken);
     const existingToken = getSeatToken(sessionId);
+    // A rematch seat is claimed by proving we held a seat in the finished game.
+    const previousToken = previousSessionId ? getSeatToken(previousSessionId) : null;
     const response = await this.api.post(`/session/${sessionId}/join`, {
       player_id: playerId,
       ...(username ? { username } : {}),
       ...(existingToken ? { player_token: existingToken } : {}),
+      ...(previousToken ? { previous_player_token: previousToken } : {}),
     });
     if (response.data.player_token) {
       localStorage.setItem(seatTokenKey(sessionId), response.data.player_token);
@@ -170,8 +173,18 @@ class GameAPI {
     const body: Record<string, string> = { from, to };
     if (promotionTo) body.promotion_to = promotionTo;
     if (playerId) body.player_id = playerId;
-    const response = await this.api.post(`/session/${sessionId}/move`, body);
-    return response.data;
+    try {
+      const response = await this.api.post(`/session/${sessionId}/move`, body);
+      return response.data;
+    } catch (err: any) {
+      // 409 "already processing" means the server never applied the move (it
+      // could not take the game lock), so a single retry is safe.
+      const detail = err?.response?.data?.detail;
+      if (err?.response?.status !== 409 || typeof detail !== 'string' || !detail.startsWith('Another game action')) throw err;
+      await new Promise(resolve => setTimeout(resolve, 400));
+      const response = await this.api.post(`/session/${sessionId}/move`, body);
+      return response.data;
+    }
   }
 
   async setCartelBoss(sessionId: string, playerColor: string, position: string, playerId: string): Promise<GameState> {
@@ -201,7 +214,7 @@ class GameAPI {
     await this.api.post(`/session/${sessionId}/unready`, { player_color: playerColor, player_id: playerId });
   }
 
-  async requestRematch(sessionId: string, playerColor: string, playerId: string): Promise<{ rematch_session_id: string | null; rematch_requested_by: string | null; player_token?: string }> {
+  async requestRematch(sessionId: string, playerColor: string, playerId: string): Promise<{ rematch_session_id: string | null; rematch_requested_by: string | null }> {
     const response = await this.api.post(`/session/${sessionId}/rematch`, { player_color: playerColor, player_id: playerId });
     return response.data;
   }

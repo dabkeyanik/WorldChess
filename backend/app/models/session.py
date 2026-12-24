@@ -46,6 +46,9 @@ class GameSession:
         self.last_activity: float = time.time()
         self.spectators: set = set()
         self.rematch_session_id: Optional[str] = None
+        # Set on a PvP rematch: the finished game whose seat credentials prove
+        # who may claim the reserved seats here.
+        self.rematch_of: Optional[str] = None
         self.rematch_requested_by: Optional[str] = None
         self.rematch_declined: bool = False
         self.white_country_choice: Optional[str] = None
@@ -86,10 +89,10 @@ class GameSession:
     def verify_player_token(self, color: str, token: Optional[str]) -> bool:
         expected = (self.white_player_token_hash if color == "white"
                     else self.black_player_token_hash)
-        # Persisted sessions created before seat credentials remain playable.
-        if expected is None:
-            return True
-        if not token:
+        # A seat with no credential (a reserved rematch seat, or the bot's seat)
+        # authorizes nobody.  Reserved seats are claimed explicitly through
+        # add_player(..., claim_reserved=True) after the caller proves identity.
+        if expected is None or not token:
             return False
         return hmac.compare_digest(expected, self._hash_player_token(token))
 
@@ -102,18 +105,31 @@ class GameSession:
             self.black_player_token_hash = digest
         return token
 
-    def add_player(self, player_id: str, existing_token: Optional[str] = None):
-        """Return (added, color, newly_issued_token)."""
-        if self.white_player_id == player_id:
-            if not self.verify_player_token("white", existing_token):
+    def seat_reserved_without_credential(self, color: str) -> bool:
+        player = self.white_player_id if color == "white" else self.black_player_id
+        digest = (self.white_player_token_hash if color == "white"
+                  else self.black_player_token_hash)
+        return bool(player) and digest is None
+
+    def add_player(self, player_id: str, existing_token: Optional[str] = None,
+                   claim_reserved: bool = False):
+        """Return (added, color, newly_issued_token).
+
+        ``claim_reserved`` lets the caller claim a seat reserved for this
+        player id that has no credential yet; the caller must already have
+        verified the claimant's identity.
+        """
+        for color in ("white", "black"):
+            seat_id = self.white_player_id if color == "white" else self.black_player_id
+            if seat_id != player_id:
+                continue
+            if self.seat_reserved_without_credential(color):
+                if not claim_reserved:
+                    return False, None, None
+                return True, color, self._issue_player_token(color)
+            if not self.verify_player_token(color, existing_token):
                 return False, None, None
-            token = self._issue_player_token("white") if self.white_player_token_hash is None else None
-            return True, "white", token
-        if self.black_player_id == player_id:
-            if not self.verify_player_token("black", existing_token):
-                return False, None, None
-            token = self._issue_player_token("black") if self.black_player_token_hash is None else None
-            return True, "black", token
+            return True, color, None
         if self.white_player_id is None:
             self.white_player_id = player_id
             return True, "white", self._issue_player_token("white")
@@ -201,6 +217,7 @@ def _meta_dict(s: GameSession) -> dict:
         "last_activity": s.last_activity,
         "spectators": list(s.spectators),
         "rematch_session_id": s.rematch_session_id,
+        "rematch_of": getattr(s, "rematch_of", None),
         "rematch_requested_by": s.rematch_requested_by,
         "rematch_declined": s.rematch_declined,
         "white_country_choice": s.white_country_choice,
@@ -236,6 +253,7 @@ def _session_from_row(meta: dict, engine_bytes: Optional[bytes]) -> GameSession:
     for k, v in meta.items():
         setattr(s, k, v)
     s.spectators = set(meta.get("spectators", []))
+    s.rematch_of = meta.get("rematch_of")
     s.white_player_token_hash = meta.get("white_player_token_hash")
     s.black_player_token_hash = meta.get("black_player_token_hash")
     s.initial_time_seconds = int(meta.get("initial_time_seconds", 900))
@@ -375,13 +393,21 @@ class SessionManager:
         except Exception as e:
             log.error("Failed to persist session %s: %s", s.session_id, e)
 
-    def save(self, session_id: Optional[str] = None) -> None:
+    def save(self, session=None) -> None:
         """Persist session(s) to Postgres.
 
-        Pass a session_id to save only that session (fast path used by most
-        endpoint handlers).  Omit to save every active session (used by
-        cleanup and legacy call sites).
+        Pass the GameSession that was changed.  Its exact object is written and
+        becomes the cache entry.  Looking it up by id instead would write
+        whatever object a concurrent reload put in the cache, silently
+        dropping the change.  A bare session id is still accepted for
+        read-only refreshes; omit the argument to save every cached session.
         """
+        if isinstance(session, GameSession):
+            self.sessions[session.session_id] = session
+            if self._dsn:
+                self._upsert(session)
+            return
+        session_id = session
         if not self._dsn:
             return
         if session_id:
@@ -475,6 +501,8 @@ class SessionManager:
 
     def reload_from_db(self, session_id: str) -> Optional["GameSession"]:
         """Force-reload a session from Postgres, replacing the in-memory cache entry."""
+        if not self._dsn:
+            return self.sessions.get(session_id)
         return self._load_one(session_id)
 
     def create_session(self) -> GameSession:

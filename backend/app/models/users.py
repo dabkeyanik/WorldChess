@@ -240,14 +240,17 @@ class UserDatabase:
             rows = cur.fetchall()
         return [dict(r) for r in rows]
 
-    def cancel_friend_request(self, req_id: int, from_id: str):
+    def cancel_friend_request(self, req_id: int, from_id: str) -> dict:
         with self._db() as cur:
             cur.execute(
-                'DELETE FROM wc_friend_requests WHERE id=%s AND from_id=%s AND status=%s',
+                'DELETE FROM wc_friend_requests WHERE id=%s AND from_id=%s AND status=%s'
+                ' RETURNING from_id, to_id',
                 (req_id, from_id, 'pending'),
             )
-            if cur.rowcount == 0:
+            row = cur.fetchone()
+            if not row:
                 raise ValueError('Request not found')
+            return dict(row)
 
     def send_friend_request(self, from_id: str, to_id: str) -> dict:
         if from_id == to_id:
@@ -297,14 +300,17 @@ class UserDatabase:
             cur.execute(_FR_JOIN + 'WHERE fr.id=%s', (req_id,))
             return dict(cur.fetchone())
 
-    def decline_friend_request(self, req_id: int, to_id: str):
+    def decline_friend_request(self, req_id: int, to_id: str) -> dict:
         with self._db() as cur:
             cur.execute(
-                'DELETE FROM wc_friend_requests WHERE id=%s AND to_id=%s AND status=%s',
+                'DELETE FROM wc_friend_requests WHERE id=%s AND to_id=%s AND status=%s'
+                ' RETURNING from_id, to_id',
                 (req_id, to_id, 'pending'),
             )
-            if cur.rowcount == 0:
+            row = cur.fetchone()
+            if not row:
                 raise ValueError('Request not found')
+            return dict(row)
 
     def remove_friend(self, uid: str, other_id: str):
         with self._db() as cur:
