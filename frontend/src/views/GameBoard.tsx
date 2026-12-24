@@ -16,7 +16,7 @@ function _g2project(r: number, rd: number, rOpp: number, rdOpp: number, score: n
 }
 import { GameSession, GameState, GamePiece, HistoryEntry } from '../models/game';
 import { gameAPI } from '../services/api';
-import { notationToCoordinates, coordinatesToNotation } from '../models/chess';
+import { notationToCoordinates, coordinatesToNotation, BLACK_PAWN } from '../models/chess';
 import { COUNTRY_DESCRIPTIONS } from '../models/countryDescriptions';
 import UiIcon from './UiIcon';
 import './GameBoard.css';
@@ -1172,7 +1172,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       <div className="board-col" data-piece-theme="pixel">
         <div className={`captured-bar${topActive ? ' captured-bar--active' : ''}`}>
           <div className="player-bar-identity">
-            <span className={`player-avatar player-avatar--${topColor}`}>{topColor === 'white' ? '♙' : '♟'}</span>
+            <span className={`player-avatar player-avatar--${topColor}`}>{topColor === 'white' ? '♙' : BLACK_PAWN}</span>
             <span><strong>{playerMeta(topColor).username}</strong><small><b className="country-code-mark">{countryCode(topColor === 'white' ? gameState.white_country : gameState.black_country)}</b> {playerMeta(topColor).country?.name}</small></span>
           </div>
           <div className="cap-pieces">
@@ -1187,7 +1187,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
         <div className={`board ${isFlipped ? 'flipped' : ''}`}>{squares}</div>
         <div className={`captured-bar${bottomActive ? ' captured-bar--active' : ''}`}>
           <div className="player-bar-identity">
-            <span className={`player-avatar player-avatar--${bottomColor}`}>{bottomColor === 'white' ? '♙' : '♟'}</span>
+            <span className={`player-avatar player-avatar--${bottomColor}`}>{bottomColor === 'white' ? '♙' : BLACK_PAWN}</span>
             <span><strong>{playerMeta(bottomColor).username}</strong><small><b className="country-code-mark">{countryCode(bottomColor === 'white' ? gameState.white_country : gameState.black_country)}</b> {playerMeta(bottomColor).country?.name}</small></span>
           </div>
           <div className="cap-pieces">

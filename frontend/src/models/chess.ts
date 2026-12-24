@@ -26,28 +26,32 @@ export function coordinatesToNotation(file: number, rank: number): string {
   return `${indexToFile(file)}${indexToRank(rank)}`;
 }
 
+/** Black pawn forced to text presentation. A bare U+265F renders as a black emoji on
+ * macOS/iOS/Android, ignoring CSS colour (invisible on dark backgrounds). */
+export const BLACK_PAWN = '\u265F\uFE0E';
+
 export type PieceTheme = 'pixel' | 'retro' | 'classic' | '3d' | 'images';
 
 const SYMBOLS: Record<PieceTheme, Record<string, Record<string, string>>> = {
   pixel: {
     white: { pawn: '♙', rook: '♖', knight: '♘', bishop: '♗', queen: '♕', king: '♔' },
-    black: { pawn: '♟', rook: '♜', knight: '♞', bishop: '♝', queen: '♛', king: '♚' },
+    black: { pawn: BLACK_PAWN, rook: '♜', knight: '♞', bishop: '♝', queen: '♛', king: '♚' },
   },
   retro: {
     white: { pawn: '♙', rook: '♖', knight: '♘', bishop: '♗', queen: '♕', king: '♔' },
-    black: { pawn: '♟', rook: '♜', knight: '♞', bishop: '♝', queen: '♛', king: '♚' },
+    black: { pawn: BLACK_PAWN, rook: '♜', knight: '♞', bishop: '♝', queen: '♛', king: '♚' },
   },
   classic: {
     white: { pawn: '♙', rook: '♖', knight: '♘', bishop: '♗', queen: '♕', king: '♔' },
-    black: { pawn: '♟', rook: '♜', knight: '♞', bishop: '♝', queen: '♛', king: '♚' },
+    black: { pawn: BLACK_PAWN, rook: '♜', knight: '♞', bishop: '♝', queen: '♛', king: '♚' },
   },
   '3d': {
     white: { pawn: '♙', rook: '♖', knight: '♘', bishop: '♗', queen: '♕', king: '♔' },
-    black: { pawn: '♟', rook: '♜', knight: '♞', bishop: '♝', queen: '♛', king: '♚' },
+    black: { pawn: BLACK_PAWN, rook: '♜', knight: '♞', bishop: '♝', queen: '♛', king: '♚' },
   },
   images: {
     white: { pawn: '♙', rook: '♖', knight: '♘', bishop: '♗', queen: '♕', king: '♔' },
-    black: { pawn: '♟', rook: '♜', knight: '♞', bishop: '♝', queen: '♛', king: '♚' },
+    black: { pawn: BLACK_PAWN, rook: '♜', knight: '♞', bishop: '♝', queen: '♛', king: '♚' },
   },
 };
 
