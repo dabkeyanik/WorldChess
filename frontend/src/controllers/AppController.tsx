@@ -233,15 +233,17 @@ const App: React.FC = () => {
 
   // Subscribe to server-sent updates. Temporary network failures must never
   // discard an active game; poll while reconnecting and keep retrying SSE.
+  const sessionStatusRef = useRef(session?.status);
+  sessionStatusRef.current = session?.status;
+
   useEffect(() => {
     if (!session?.session_id) return;
     let es: EventSource | null = null;
     let cancelled = false;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
-    let pollTimer: ReturnType<typeof setInterval> | null = null;
+    let pollTimer: ReturnType<typeof setTimeout> | null = null;
     let retries = 0;
     const sessionId = session.session_id;
-    const isPregame = session.status === 'waiting';
 
     const handleRemoteCancellation = () => {
       const cancelledByMe = selfCancellingSessionRef.current === sessionId;
@@ -301,24 +303,31 @@ const App: React.FC = () => {
       };
     };
 
-    pollTimer = setInterval(() => {
+    const poll = () => {
+      if (cancelled) return;
+      // Read the status now, not when this effect started: a bot game or a
+      // lobby begins as 'waiting' and becomes 'playing' without a new session.
+      const isPregame = sessionStatusRef.current === 'waiting';
       // Waiting-room cancellation is an edge-triggered event and a reconnect
-      // can begin after it was emitted.
-      // Verify pre-game existence even while SSE is open; active games retain
-      // the cheaper reconnect-only polling behavior.
-      if (cancelled || (!isPregame && es?.readyState === EventSource.OPEN)) return;
-      gameAPI.getSession(sessionId, effectivePlayerId)
-        .then(updated => { if (!cancelled) setSession(updated); })
-        .catch((err: any) => {
-          if (!cancelled && err?.response?.status === 404) handleRemoteCancellation();
-        });
-    }, isPregame ? 2000 : 5000);
+      // can begin after it was emitted, so verify pre-game existence even
+      // while SSE is open.  During a game the stream is enough; poll only
+      // while it is down.
+      if (isPregame || es?.readyState !== EventSource.OPEN) {
+        gameAPI.getSession(sessionId, effectivePlayerId)
+          .then(updated => { if (!cancelled) setSession(updated); })
+          .catch((err: any) => {
+            if (!cancelled && err?.response?.status === 404) handleRemoteCancellation();
+          });
+      }
+      pollTimer = setTimeout(poll, isPregame ? 2000 : 5000);
+    };
+    pollTimer = setTimeout(poll, sessionStatusRef.current === 'waiting' ? 2000 : 5000);
     connect();
     return () => {
       cancelled = true;
       es?.close();
       if (retryTimer) clearTimeout(retryTimer);
-      if (pollTimer) clearInterval(pollTimer);
+      if (pollTimer) clearTimeout(pollTimer);
     };
   }, [session?.session_id]); // eslint-disable-line react-hooks/exhaustive-deps
 

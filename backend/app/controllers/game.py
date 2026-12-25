@@ -18,6 +18,7 @@ from ..models.engine import GameEngine
 from ..models.session import GameSession
 
 from ..state import session_manager, coordination, user_db as _user_db
+from ..repositories.coordination import wait_for_event
 from ..services import bot as _bot
 from ..services import analysis_engine as _analysis
 from ..services import analysis_gateway as _analysis_gateway
@@ -336,13 +337,7 @@ async def _session_mutation_lock(session_id: str, wait: float = _LOCK_WAIT_SECON
 
 
 async def _event_wait(channel: str, after_id: int, timeout: float):
-    deadline = asyncio.get_event_loop().time() + timeout
-    while asyncio.get_event_loop().time() < deadline:
-        event_id = await asyncio.to_thread(coordination.event_after, channel, after_id)
-        if event_id is not None: return event_id
-        remaining = deadline - asyncio.get_event_loop().time()
-        await asyncio.sleep(min(0.25, max(remaining, 0)))
-    return None
+    return await wait_for_event(coordination, channel, after_id, timeout)
 
 
 class SessionStreamTicketRequest(BaseModel):

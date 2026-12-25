@@ -6,6 +6,7 @@ from app.models.users import UserDatabase
 from app.repositories import coordination
 
 SESSION_STORE_CONNECTIONS = 1
+EVENT_LISTENER_CONNECTIONS = 1
 
 
 def _pool_size(cls):
@@ -19,7 +20,7 @@ def _pool_size(cls):
 
 def test_one_server_fits_half_the_database_connection_limit():
     total = (_pool_size(coordination.PostgresCoordination) + _pool_size(UserDatabase)
-             + SESSION_STORE_CONNECTIONS)
+             + SESSION_STORE_CONNECTIONS + EVENT_LISTENER_CONNECTIONS)
     assert total <= 7
 
 
