@@ -47,9 +47,12 @@ _ENGINES: dict = {}
 
 
 def load_baseline(ref: str):
-    """Import the analysis engine as it was at git ``ref``."""
-    source = subprocess.run(["git", "show", f"{ref}:{ENGINE_PATH}"], cwd=BACKEND,
-                            check=True, capture_output=True, text=True).stdout
+    """Import the analysis engine as it was at git ``ref``, or from a file path."""
+    if ref.endswith(".py") and Path(ref).is_file():
+        source = Path(ref).read_text()
+    else:
+        source = subprocess.run(["git", "show", f"{ref}:{ENGINE_PATH}"], cwd=BACKEND,
+                                check=True, capture_output=True, text=True).stdout
     name = "app.services._analysis_engine_baseline"
     spec = importlib.util.spec_from_loader(name, loader=None)
     module = importlib.util.module_from_spec(spec)
@@ -144,7 +147,12 @@ def make_jobs(args) -> list:
     countries = [Country(c) for c in args.countries.split(",")] if args.countries else list(Country)
     jobs = []
     for pair in range(args.pairs):
-        white, black = rng.sample(countries, 2)
+        if args.always:
+            fixed = Country(args.always)
+            other = rng.choice([c for c in countries if c != fixed])
+            white, black = (fixed, other) if pair % 2 == 0 else (other, fixed)
+        else:
+            white, black = rng.sample(countries, 2)
         bosses, opening = _new_game(white, black, rng, args.opening_plies)
         for color in ("white", "black"):
             jobs.append({"pair": pair, "white": white.value, "black": black.value,
@@ -177,7 +185,7 @@ def summarize(results: list) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--baseline", default="HEAD",
-                        help="git ref of the engine to play against (default: HEAD)")
+                        help="git ref, or path to an analysis_engine.py, to play against (default: HEAD)")
     parser.add_argument("--pairs", type=int, default=20,
                         help="game pairs; each pair is two games with colours swapped")
     parser.add_argument("--time", type=float, default=1.0, help="seconds per move")
@@ -187,6 +195,7 @@ def main() -> int:
     parser.add_argument("--opening-plies", type=int, default=2,
                         help="random moves played before the engines take over")
     parser.add_argument("--countries", help="comma-separated countries to draw from (default: all)")
+    parser.add_argument("--always", help="country that plays in every game, e.g. NDONGO")
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     parser.add_argument("--json", help="write every game and the summary to this file")
