@@ -114,3 +114,8 @@
 .analysis-search-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;margin:8px 0 10px;background:rgba(215,190,117,.13);border-block:1px solid rgba(215,190,117,.13)}
 .analysis-search-metrics span{padding:7px 6px;background:rgba(4,17,35,.82);color:#76879e;font:8px Inter,sans-serif;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
 .analysis-search-metrics b{display:block;margin-bottom:2px;color:#dce6eb;font:500 10px monospace;letter-spacing:.02em;text-transform:none}
+
+/* The start position takes a full row so each white move and black's reply
+   share a row ("1. e4 | 1… e5"), as in standard notation. */
+.analysis-ledger-panel .analysis-move-ledger>div:last-child>button.ledger-start{grid-column:1/-1}
+.analysis-ledger-panel .analysis-move-ledger>div:last-child{align-content:start}

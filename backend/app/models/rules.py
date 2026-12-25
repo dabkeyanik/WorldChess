@@ -497,7 +497,7 @@ class JapanRules(CountryRules):
 
 
 class NdongoRules(CountryRules):
-    """NDONGO: King → second queen; knights → pawns.
+    """NDONGO: King → second queen; knights → back-rank pawns (b2/g2 pawns removed).
     When one queen dies the other becomes a king."""
 
     def setup_pieces(self, board: ChessBoard) -> None:
