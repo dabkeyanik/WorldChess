@@ -83,9 +83,8 @@ async def analyze(engine: GameEngine, depth: int, budget: float, multipv: int = 
                   cancel=None) -> dict:
     payload = {"engine_state": engine.to_persistence_dict(), "depth": depth,
                "budget": budget, "multipv": multipv}
-    identity = {"position_hash": analysis_engine._hash_position(engine), "depth": depth,
-                "budget": budget, "multipv": multipv,
-                "search_version": "reversible-id-v1", "evaluation_version": "variant-eval-v2"}
+    identity = {**analysis_engine.cache_identity(engine), "depth": depth,
+                "budget": budget, "multipv": multipv}
     key = _cache_key("position", identity)
     cached = await _cache_get(key)
     if cached:
@@ -117,7 +116,8 @@ async def analyze(engine: GameEngine, depth: int, budget: float, multipv: int = 
 
 async def review(engine: GameEngine) -> dict:
     payload = {"engine_state": engine.to_persistence_dict()}
-    key = _cache_key("review", payload)
+    key = _cache_key("review", {**payload, "search_version": analysis_engine.SEARCH_VERSION,
+                                "evaluation_version": analysis_engine.EVALUATION_VERSION})
     cached = await _cache_get(key)
     if cached:
         return cached
