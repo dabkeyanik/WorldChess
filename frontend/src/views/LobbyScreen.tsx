@@ -643,7 +643,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
           <div className="match-lobby-art" aria-hidden="true" />
           <div className="lobby-radar" aria-hidden="true"><span /><span /><span /></div>
           <div className="ingame-header">
-            <span className="ingame-badge">GAME LOBBY · {Math.round((session.initial_time_seconds ?? 900) / 60)}{session.increment_seconds ? ` + ${session.increment_seconds}` : ' MIN'}</span>
+            <span className="ingame-badge">GAME LOBBY · {session.bot_color ? 'UNTIMED' : <>{Math.round((session.initial_time_seconds ?? 900) / 60)}{session.increment_seconds ? ` + ${session.increment_seconds}` : ' MIN'}</>}</span>
             <div className="lobby-command-actions">
               <div className="session-link-row">
                 <code className="session-code">{session.session_id.slice(0, 8)}</code>
