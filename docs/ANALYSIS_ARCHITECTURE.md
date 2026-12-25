@@ -13,11 +13,13 @@ The cache is also capped at 5,000 entries, evicting the oldest first, to protect
 hosted PostgreSQL free-tier storage allowance.
 
 CPU-heavy work — bot moves, Position Studio and Game Review — runs in the
-stateless analysis service (`ANALYSIS_SERVICE_URL`, the private
-`worldchess-analysis` service in `render.yaml`), or in the web process when
-that is unset. Python runs one thread of a process at a time, so a search in
-the web process slows every request it handles; in the service it slows
-nothing but other searches. The web application caches identical
+optional stateless analysis service (`ANALYSIS_SERVICE_URL`,
+`Dockerfile.analysis`), or on the web server when that is unset, as on the
+free Render plan. Python runs one thread of a process at a time, so on the web
+server bot searches run in a separate low-priority process
+(`backend/bot_worker.py`, enabled by `BOT_WORKER=process` in the Dockerfile):
+the operating system serves the web server first, so other players' moves and
+live updates stay responsive while a bot thinks. The web application caches identical
 variant-aware positions in PostgreSQL, so review navigation reuses completed
 work and a separate analysis container does not need database credentials.
 
@@ -27,9 +29,12 @@ Bot moves:
   under the lock only if the game has not moved on (otherwise 409, and the
   client resynchronises).
 - Every bot move has a deadline (10 s, or the level's thinking time plus 8 s).
-  The service runs one bot search per worker process and shortens queued
-  searches (`bot.plan_seconds`): with one move waiting, Master's 6 s becomes
-  3 s. Scale with the service's `WORKERS`, one per CPU.
+  One bot search runs at a time (per web process, or per analysis-service
+  process), and queued searches are shortened (`bot.plan_seconds`): with one
+  move waiting, Master's 6 s becomes 3 s.
+- Hard and Master are limited by time, so on a small instance (the free plan
+  has about 0.1 CPU) they search less deeply and play weaker than on a
+  desktop. Lower levels are limited by depth and a node budget.
 - If the service fails or times out, the web server chooses the move itself
   with the time left.
 
@@ -48,7 +53,7 @@ Required production configuration:
 DATABASE_URL=postgresql://...
 ```
 
-Analysis service configuration (wired automatically by `render.yaml`):
+Optional analysis service configuration:
 
 ```text
 ANALYSIS_SERVICE_URL=host:port or https://...

@@ -16,6 +16,9 @@ matches the analysis engine at 1 s per move beat it at its 7 s cap by
 """
 
 import asyncio
+import logging
+import os
+import sys
 import threading
 import random
 import copy
@@ -1201,16 +1204,114 @@ def _queued_choice(engine, bot_color, level, rng, deadline: Optional[float]):
     return choose_move(engine, bot_color, level, rng, plan_seconds(level, waiting, remaining))
 
 
+_log = logging.getLogger(__name__)
+_WORKER_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__)))), "bot_worker.py")
+
+
+class _ProcessWorker:
+    """One low-priority ``bot_worker.py`` process, one search at a time.
+
+    Enabled with ``BOT_WORKER=process`` (set in the Dockerfile). The process is
+    started on first use and restarted if it dies or a search is abandoned.
+    """
+
+    def __init__(self):
+        self.lock = asyncio.Lock()
+        self.proc: Optional[asyncio.subprocess.Process] = None
+
+    async def _ensure(self) -> asyncio.subprocess.Process:
+        if self.proc is None or self.proc.returncode is not None:
+            self.proc = await asyncio.create_subprocess_exec(
+                sys.executable, _WORKER_PATH,
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                limit=1 << 22,
+            )
+            ready = await asyncio.wait_for(self.proc.stdout.readline(), timeout=30)
+            if not ready:
+                raise RuntimeError("bot worker exited during start-up")
+        return self.proc
+
+    def kill(self) -> None:
+        if self.proc is not None and self.proc.returncode is None:
+            try:
+                self.proc.kill()
+            except ProcessLookupError:
+                pass
+        self.proc = None
+
+    async def choose(self, engine: GameEngine, bot_color: Color, level: str,
+                     max_seconds: float):
+        proc = await self._ensure()
+        request = {"engine_state": engine.to_persistence_dict(), "color": bot_color.value,
+                   "level": level, "max_seconds": max_seconds}
+        try:
+            proc.stdin.write((json.dumps(request, default=str) + "\n").encode())
+            await proc.stdin.drain()
+            line = await asyncio.wait_for(proc.stdout.readline(), timeout=max_seconds + 10)
+        except BaseException:
+            # A half-finished request would desynchronise the pipe.
+            self.kill()
+            raise
+        if not line:
+            self.kill()
+            raise RuntimeError("bot worker exited")
+        reply = json.loads(line)
+        if "error" in reply:
+            raise RuntimeError(reply["error"])
+        if reply["move"] is None:
+            return None
+        frm, to, promotion = reply["move"]
+        return frm, to, PieceType(promotion) if promotion else None
+
+
+_workers: dict = {}
+
+
+def _process_worker() -> Optional[_ProcessWorker]:
+    if os.environ.get("BOT_WORKER", "thread") != "process":
+        return None
+    loop = asyncio.get_running_loop()
+    worker = _workers.get(loop)
+    if worker is None:
+        worker = _workers[loop] = _ProcessWorker()
+    return worker
+
+
+async def _pick_in_process(worker: _ProcessWorker, engine, bot_color, level, deadline):
+    _queue.enter()
+    started = False
+    try:
+        async with worker.lock:
+            started = True
+            waiting = _queue.start()
+            remaining = None if deadline is None else deadline - _time.monotonic()
+            return await worker.choose(engine, bot_color, level,
+                                       plan_seconds(level, waiting, remaining))
+    finally:
+        if not started:
+            _queue.leave()
+
+
 async def pick_move(
     engine: GameEngine, bot_color: Color, depth: int = DEFAULT_DEPTH, level: Optional[str] = None,
     rng: Optional[random.Random] = None, deadline: Optional[float] = None,
 ) -> Optional[Tuple[str, str, Optional[PieceType]]]:
-    """Pick the bot's move in this process, on a worker thread.
+    """Pick the bot's move on this server.
 
-    ``deadline`` (a ``time.monotonic()`` value) bounds the thinking time, which
-    is also shortened while other bot moves are queued.
+    In a low-priority worker process when ``BOT_WORKER=process``, otherwise on
+    a worker thread. ``deadline`` (a ``time.monotonic()`` value) bounds the
+    thinking time, which is also shortened while other bot moves are queued.
     """
     level = level_name(level if level is not None else depth)
+    worker = _process_worker()
+    if worker is not None and rng is None:
+        try:
+            return await _pick_in_process(worker, engine, bot_color, level, deadline)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            _log.warning("bot_worker_failed; searching in a thread", exc_info=True)
     _queue.enter()
     future = _executor.submit(_queued_choice, engine, bot_color, level, rng, deadline)
     try:

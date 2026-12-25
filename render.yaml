@@ -17,41 +17,17 @@ services:
       # (port 6543), before raising WORKERS above 1.
       - key: DATABASE_SESSION_URL
         sync: false
-      # Bot moves, Position Studio and Game Review are computed by the private
-      # analysis service below, so searches never slow down the web server.
+      # Optional: a separate analysis service (backend/analysis_service.py,
+      # Dockerfile.analysis) for bot moves, Position Studio and Game Review.
+      # Left empty, the web server searches itself, bot moves in a
+      # low-priority worker process (BOT_WORKER=process in the Dockerfile).
       - key: ANALYSIS_SERVICE_URL
-        fromService:
-          name: worldchess-analysis
-          type: pserv
-          property: hostport
+        sync: false
       - key: ANALYSIS_SERVICE_SECRET
-        fromService:
-          name: worldchess-analysis
-          type: pserv
-          envVarKey: ANALYSIS_SERVICE_SECRET
+        sync: false
       - key: SUPABASE_URL
         sync: false
       - key: SUPABASE_JWT_SECRET
         sync: false
       - key: ALLOWED_ORIGINS
         value: https://worldchess.onrender.com
-
-  # Stateless engine service, reachable only over Render's private network.
-  # It needs no database credentials. Each worker process runs one bot search
-  # at a time on its own CPU (Python threads in one process share a CPU), so
-  # raise WORKERS to match the instance's CPUs. Queued moves think for less
-  # so the queue keeps moving (see bot.plan_seconds).
-  - type: pserv
-    name: worldchess-analysis
-    runtime: docker
-    dockerfilePath: ./Dockerfile.analysis
-    autoDeployTrigger: checksPass
-    envVars:
-      - key: ANALYSIS_SERVICE_SECRET
-        generateValue: true
-      - key: WORKERS
-        value: '1'
-      - key: BOT_CONCURRENCY
-        value: '1'
-      - key: ANALYSIS_CONCURRENCY
-        value: '2'
