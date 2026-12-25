@@ -16,7 +16,7 @@ function _g2project(r: number, rd: number, rOpp: number, rdOpp: number, score: n
 }
 import { GameSession, GameState, GamePiece, HistoryEntry } from '../models/game';
 import { gameAPI } from '../services/api';
-import { notationToCoordinates, coordinatesToNotation } from '../models/chess';
+import { notationToCoordinates, coordinatesToNotation, BLACK_PAWN } from '../models/chess';
 import { COUNTRY_DESCRIPTIONS } from '../models/countryDescriptions';
 import UiIcon from './UiIcon';
 import './GameBoard.css';
@@ -683,7 +683,10 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       const updated = await gameAPI.drawAction(session.session_id, playerColor, action, playerId);
       onSessionUpdate(updated);
       if (updated.game_state) setGameState(updated.game_state);
-      setError('');
+      // The bot answers an offer immediately. Without a message a declined
+      // offer looked like the button did nothing.
+      setError(action === 'offer' && botColor && !updated.game_state?.game_over
+        ? 'The bot declined your draw offer.' : '');
       if (updated.game_state?.game_over) {
         setGameState(updated.game_state);
         setGameEnded(true);
@@ -829,8 +832,8 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   const abandonmentRemaining = Math.max(0, 300 - opponentAwayFor);
   const abandonmentClock = `${Math.floor(abandonmentRemaining / 60)}:${Math.floor(abandonmentRemaining % 60).toString().padStart(2, '0')}`;
   const endingLabel: Record<string, string> = {
-    royal_capture: 'The opposing royal piece was captured.',
-    royal_destroyed: 'The opposing royal piece was destroyed by a country ability.',
+    royal_capture: 'The losing side’s royal piece was captured.',
+    royal_destroyed: 'The losing side’s royal piece was destroyed by a country ability.',
     self_destruction: 'A country ability destroyed the moving side’s royal piece.',
     timeout: 'The clock ran out.',
     resignation: 'The game ended by resignation.',
@@ -1169,7 +1172,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       <div className="board-col" data-piece-theme="pixel">
         <div className={`captured-bar${topActive ? ' captured-bar--active' : ''}`}>
           <div className="player-bar-identity">
-            <span className={`player-avatar player-avatar--${topColor}`}>{topColor === 'white' ? '♙' : '♟'}</span>
+            <span className={`player-avatar player-avatar--${topColor}`}>{topColor === 'white' ? '♙' : BLACK_PAWN}</span>
             <span><strong>{playerMeta(topColor).username}</strong><small><b className="country-code-mark">{countryCode(topColor === 'white' ? gameState.white_country : gameState.black_country)}</b> {playerMeta(topColor).country?.name}</small></span>
           </div>
           <div className="cap-pieces">
@@ -1184,7 +1187,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
         <div className={`board ${isFlipped ? 'flipped' : ''}`}>{squares}</div>
         <div className={`captured-bar${bottomActive ? ' captured-bar--active' : ''}`}>
           <div className="player-bar-identity">
-            <span className={`player-avatar player-avatar--${bottomColor}`}>{bottomColor === 'white' ? '♙' : '♟'}</span>
+            <span className={`player-avatar player-avatar--${bottomColor}`}>{bottomColor === 'white' ? '♙' : BLACK_PAWN}</span>
             <span><strong>{playerMeta(bottomColor).username}</strong><small><b className="country-code-mark">{countryCode(bottomColor === 'white' ? gameState.white_country : gameState.black_country)}</b> {playerMeta(bottomColor).country?.name}</small></span>
           </div>
           <div className="cap-pieces">

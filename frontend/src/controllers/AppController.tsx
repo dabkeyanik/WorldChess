@@ -283,7 +283,7 @@ const App: React.FC = () => {
         setSession(updated);
         if (updated.rematch_session_id && !isSpectator) {
           es?.close();
-          await handleJoinSession(updated.rematch_session_id);
+          await handleJoinSession(updated.rematch_session_id, undefined, false, sessionId);
         }
       };
       es.addEventListener('cancelled', () => {
@@ -487,9 +487,22 @@ const App: React.FC = () => {
     }
   };
 
-  const handleJoinSession = async (sessionId: string, issuedToken?: string, revealMatch = false) => {
+  // A rematch is joined from both the stream event and the button handler.
+  // Share one in-flight join per session so the second caller cannot race the
+  // first one's seat claim and show a false "Failed to join session".
+  const joinsInFlight = useRef(new Map<string, Promise<void>>());
+  const handleJoinSession = (sessionId: string, issuedToken?: string, revealMatch = false, previousSessionId?: string): Promise<void> => {
+    const pending = joinsInFlight.current.get(sessionId);
+    if (pending) return pending;
+    const join = joinSessionOnce(sessionId, issuedToken, revealMatch, previousSessionId)
+      .finally(() => joinsInFlight.current.delete(sessionId));
+    joinsInFlight.current.set(sessionId, join);
+    return join;
+  };
+
+  const joinSessionOnce = async (sessionId: string, issuedToken?: string, revealMatch = false, previousSessionId?: string) => {
     try {
-      const joinResult = await gameAPI.joinSession(sessionId, effectivePlayerId, authUser?.username ?? undefined, issuedToken);
+      const joinResult = await gameAPI.joinSession(sessionId, effectivePlayerId, authUser?.username ?? undefined, issuedToken, previousSessionId);
       const updatedSession = await gameAPI.getSession(sessionId, effectivePlayerId);
       setSession(updatedSession);
       const reservedColor = (updatedSession.white_player_id === effectivePlayerId ? 'white' :
@@ -523,7 +536,7 @@ const App: React.FC = () => {
     try {
       const result = await gameAPI.requestRematch(session.session_id, playerColor, effectivePlayerId);
       if (result.rematch_session_id) {
-        await handleJoinSession(result.rematch_session_id, result.player_token);
+        await handleJoinSession(result.rematch_session_id, undefined, false, session.session_id);
       }
     } catch (err) {
       setError('Failed to request rematch');
@@ -537,14 +550,16 @@ const App: React.FC = () => {
     catch (err) { console.error(err); }
   };
 
-  const handleReady = async (country: string) => {
-    if (!session || !playerColor) return;
+  const handleReady = async (country: string): Promise<boolean> => {
+    if (!session || !playerColor) return false;
     try {
       const updated = await gameAPI.setReady(session.session_id, playerColor, country, effectivePlayerId);
       setSession(updated);
+      return true;
     } catch (err: any) {
       const detail = err?.response?.data?.detail;
       setError(detail ?? 'Could not ready up');
+      return false;
     }
   };
 
@@ -656,11 +671,16 @@ const App: React.FC = () => {
       return;
     }
     if (inviteType === 'rematch') {
-      const finished = await gameAPI.getSession(sessionId, effectivePlayerId);
-      const color = finished.white_player_id === effectivePlayerId ? 'white' : 'black';
-      const result = await gameAPI.requestRematch(sessionId, color, effectivePlayerId);
-      if (!result.rematch_session_id) throw new Error('Rematch was not created');
-      await handleJoinSession(result.rematch_session_id, result.player_token);
+      try {
+        const finished = await gameAPI.getSession(sessionId, effectivePlayerId);
+        const color = finished.white_player_id === effectivePlayerId ? 'white' : 'black';
+        const result = await gameAPI.requestRematch(sessionId, color, effectivePlayerId);
+        if (!result.rematch_session_id) throw new Error('Rematch was not created');
+        await handleJoinSession(result.rematch_session_id, undefined, false, sessionId);
+      } catch {
+        setError('Could not start the rematch. It may have expired.');
+        return;
+      }
     } else {
       await handleJoinSession(sessionId);
     }
