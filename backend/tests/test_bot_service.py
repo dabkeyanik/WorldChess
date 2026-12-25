@@ -119,3 +119,42 @@ def test_a_bot_move_chosen_for_an_old_position_is_not_played():
         _apply_bot_move(session.session_id, session, stale)
     assert refused.value.status_code == 409
     assert len(session.engine.move_history) == 1
+
+
+def test_bot_searches_in_a_low_priority_worker_process(monkeypatch):
+    import subprocess
+    monkeypatch.setenv("BOT_WORKER", "process")
+    engine = GameEngine(Country.NORMAL, Country.GERMANY)
+
+    async def run():
+        first = await bot.pick_move(engine, Color.WHITE, level="medium",
+                                    deadline=time.monotonic() + 10)
+        worker = bot._workers[asyncio.get_running_loop()]
+        nice = subprocess.run(["ps", "-o", "nice=", "-p", str(worker.proc.pid)],
+                              capture_output=True, text=True).stdout.strip()
+        # An abandoned search kills the worker; the next move restarts it.
+        task = asyncio.create_task(bot.pick_move(engine, Color.WHITE, level="master",
+                                                 deadline=time.monotonic() + 10))
+        await asyncio.sleep(0.5)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        killed = worker.proc is None
+        second = await bot.pick_move(engine, Color.WHITE, level="easy",
+                                     deadline=time.monotonic() + 10)
+        worker.kill()
+        return first, nice, killed, second
+
+    first, nice, killed, second = asyncio.run(run())
+    assert first is not None and second is not None
+    assert int(nice) > 0
+    assert killed and bot._queue.waiting == 0
+
+
+def test_a_broken_worker_falls_back_to_a_thread(monkeypatch):
+    monkeypatch.setenv("BOT_WORKER", "process")
+    monkeypatch.setattr(bot, "_WORKER_PATH", "/nonexistent/bot_worker.py")
+    engine = GameEngine(Country.NORMAL, Country.GERMANY)
+    move = asyncio.run(bot.pick_move(engine, Color.WHITE, level="easy",
+                                     deadline=time.monotonic() + 10))
+    assert move is not None and bot._queue.waiting == 0
