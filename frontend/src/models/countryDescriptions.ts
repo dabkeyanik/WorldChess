@@ -89,7 +89,7 @@ export const COUNTRY_DESCRIPTIONS: Record<string, CountryDescription> = {
     name: 'Ndongo',
     emoji: '👑',
     rules: [
-      'King replaced with a second queen; knights replaced with extra pawns',
+      'King replaced with a second queen; knights replaced with pawns that start on the back rank (the pawns in front of them are removed, so you still have 8 pawns)',
       'The game does not end when one queen is captured — both must be taken to win',
       'When your first queen is captured, your second queen converts into a king (moves 1 square in any direction); protect both',
     ],
