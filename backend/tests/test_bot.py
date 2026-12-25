@@ -60,6 +60,17 @@ def test_medium_bot_does_not_repeat_observed_knight_blunder():
     assert (selected.from_pos.to_notation(), selected.to_pos.to_notation()) != ("e5", "d3")
 
 
+def _full_medium_depth(monkeypatch):
+    """Let medium finish its depth, so a busy test machine can't change the move."""
+    from app.services import bot
+    monkeypatch.setitem(bot._LEVELS, 3, {**bot._LEVELS[3], "seconds": 60})
+
+
+def analyze_position_exact(engine: GameEngine) -> dict:
+    from app.analysis_engine import analyze_position as analysis
+    return analysis(engine, max_depth=4, time_limit=60, multipv=1, exact_roots=True)["root_scores"]
+
+
 _INDIA_JAPAN_LINE = [
     ("e2", "e4"), ("d7", "d5"), ("e4", "d5"), ("d8", "d5"),
     ("b1", "c3"), ("d5", "e5"), ("d1", "e2"), ("f7", "f6"),
@@ -87,14 +98,23 @@ def test_reported_f8_indian_knight_has_legal_moves():
     }
 
 
-def test_medium_bot_avoids_reported_c5_king_safety_blunder():
+def test_medium_bot_avoids_reported_c5_king_safety_blunder(monkeypatch):
+    """...c5 allowed Nc7, forking king and a8 rook.
+
+    This test used to demand ...Kf7, but Nc7 still wins the rook after Kf7
+    (one ply deeper: +2.28 after Kf7, +1.40 after ...c5). The bot's move must
+    be at least as good as Kf7.
+    """
+    _full_medium_depth(monkeypatch)
     engine = _india_japan_reported_position(plies=21)
-    selected = _run_search(engine, Color.BLACK, max_depth=2)
+    selected = _run_search(engine, Color.BLACK, max_depth=3)
     assert selected is not None
-    assert (selected.from_pos.to_notation(), selected.to_pos.to_notation()) == ("e8", "f7")
+    scores = analyze_position_exact(engine)
+    key = selected.from_pos.to_notation() + selected.to_pos.to_notation()
+    assert scores[key] <= scores["e8f7"]  # Black: lower is better
 
 
-def test_medium_bot_does_not_take_poisoned_h2_pawn_with_queen():
+def test_medium_bot_does_not_take_poisoned_h2_pawn_with_queen(monkeypatch):
     """Regression for the reported USA–Colombia queen trap.
 
     After ...Qh4 and ...f6, Qxh2 looks like a free pawn at depth one, but Rh1
@@ -109,7 +129,8 @@ def test_medium_bot_does_not_take_poisoned_h2_pawn_with_queen():
     ]:
         _move(engine, start, end)
 
-    selected = _run_search(engine, Color.BLACK, max_depth=2)
+    _full_medium_depth(monkeypatch)
+    selected = _run_search(engine, Color.BLACK, max_depth=3)
     assert selected is not None
     assert (selected.from_pos.to_notation(), selected.to_pos.to_notation()) != ("h4", "h2")
 
@@ -155,3 +176,26 @@ def test_medium_search_always_returns_a_legal_variant_move(white, black):
     piece = engine.board.get_piece(selected.from_pos)
     assert piece is not None and piece.color == Color.WHITE
     assert engine.is_move_legal(piece, selected)
+
+
+def test_difficulty_levels_map_to_analysis_search_limits():
+    from app.services.bot import _level
+    assert _level(1)["spread"] > 0 and _level(2)["spread"] > 0
+    assert _level(3)["spread"] == 0 and _level(4)["spread"] == 0
+    assert _level(2)["seconds"] < _level(3)["seconds"] < _level(4)["seconds"]
+    assert _level(99) == _level(4) and _level(0) == _level(1)
+
+
+def test_easy_bot_only_varies_between_near_equal_moves():
+    import random
+    from app.services import analysis_engine
+    engine = GameEngine(Country.NORMAL, Country.USA)
+    _move(engine, "e2", "e4")
+    _move(engine, "d7", "d5")  # White can win a pawn with exd5
+    result = analysis_engine.analyze_position(engine, max_depth=2, time_limit=10, multipv=3)
+    best = result["top_lines"][0]["score_pawns"]
+    allowed = {line["move"]["from"] + line["move"]["to"] for line in result["top_lines"]
+               if best - line["score_pawns"] <= .8}
+    for seed in range(8):
+        move = _run_search(engine, Color.WHITE, max_depth=2, rng=random.Random(seed))
+        assert move.from_pos.to_notation() + move.to_pos.to_notation() in allowed

@@ -3,8 +3,14 @@ Bot for World Chess variant.
 
 Decision layers (in order):
   1. Deterministic: take the winning move if one exists (no search needed)
-  2. Iterative-deepening alpha-beta (depth 1 → requested depth, time-capped at 7 s)
+  2. Search with the analysis engine (:mod:`analysis_engine`), with thinking
+     time and depth set by difficulty; easy picks among near-equal moves
   3. Fallback: random legal move
+
+The older search in this module (``_alpha_beta``) is kept only for
+``analyze_position``/``review_game`` callers that still import it. In engine
+matches the analysis engine at 1 s per move beat it at its 7 s cap by
++21 =7 -2, so gameplay uses the analysis engine.
 """
 
 import asyncio
@@ -18,6 +24,7 @@ from typing import List, Optional, Tuple
 
 from ..models.types import Color, PieceType, Position, Move
 from ..models.engine import GameEngine
+from . import analysis_engine
 
 DEFAULT_DEPTH = 3
 _TIME_LIMIT = 7.0          # seconds — hard cap for all difficulties
@@ -479,9 +486,61 @@ def _alpha_beta(
 # Iterative-deepening root search (runs in a worker thread)
 # ---------------------------------------------------------------------------
 
-def _run_search(engine: GameEngine, bot_color: Color, max_depth: int) -> Optional[Move]:
+# Difficulty (the session's bot depth) -> analysis search limits.
+#   depth: maximum search depth, seconds: thinking time per move,
+#   spread: easy plays any of its top moves within this many centipawns.
+_LEVELS = {
+    1: {"depth": 1, "seconds": 0.3, "spread": 120},
+    2: {"depth": 2, "seconds": 0.5, "spread": 80},
+    3: {"depth": 4, "seconds": 1.0, "spread": 0},
+    4: {"depth": 10, "seconds": 2.5, "spread": 0},
+}
+
+
+def _level(max_depth: int) -> dict:
+    return _LEVELS[max(1, min(max_depth, max(_LEVELS)))]
+
+
+def _legal_move(engine: GameEngine, payload: Optional[dict]) -> Optional[Move]:
+    """The engine's own Move object for an analysis ``best_move`` payload."""
+    if not payload:
+        return None
+    piece = engine.board.get_piece(Position.from_notation(payload["from"]))
+    if piece is None:
+        return None
+    target = Position.from_notation(payload["to"])
+    promotion = PieceType(payload["promotion"]) if payload.get("promotion") else None
+    return next((m for m in engine.get_effective_legal_moves(piece)
+                 if m.to_pos == target and m.promotion_to == promotion), None)
+
+
+def _run_search(engine: GameEngine, bot_color: Color, max_depth: int,
+                rng: Optional[random.Random] = None) -> Optional[Move]:
+    """Pick a move for ``bot_color`` with the analysis engine.
+
+    ``max_depth`` is the session's difficulty (see ``_LEVELS``). Levels with a
+    spread choose randomly among the top lines that score within it of the
+    best, so easy bots vary their play without hanging pieces.
     """
-    Iterative deepening: search depth 1, 2, ..., max_depth.
+    if engine.current_player != bot_color or engine.game_over:
+        return None
+    level = _level(max_depth)
+    lines = 3 if level["spread"] else 1
+    result = analysis_engine.analyze_position(engine, max_depth=level["depth"],
+                                              time_limit=level["seconds"], multipv=lines)
+    best = result.get("best_move")
+    if level["spread"] and result.get("top_lines"):
+        sign = 1 if bot_color == Color.WHITE else -1
+        top = result["top_lines"][0]["score_pawns"] * sign
+        close = [line["move"] for line in result["top_lines"]
+                 if top - line["score_pawns"] * sign <= level["spread"] / 100]
+        best = (rng or random).choice(close)
+    return _legal_move(engine, best)
+
+
+def _run_alpha_beta(engine: GameEngine, bot_color: Color, max_depth: int) -> Optional[Move]:
+    """
+    Legacy search: iterative deepening with this module's evaluator.
     Stops early if the 7-second timer fires.
     Always returns the best move found at the deepest *completed* depth.
     """
@@ -966,12 +1025,10 @@ async def pick_move(
     if winning:
         return winning
 
-    _, adjusted_depth = _phase_depth(engine, depth)
-
-    # Layer 2 — iterative-deepening minimax (runs in thread, won't block event loop)
+    # Layer 2 — analysis-engine search (runs in a thread, won't block the event loop)
     loop = asyncio.get_running_loop()
     best_move: Optional[Move] = await loop.run_in_executor(
-        _executor, _run_search, engine, bot_color, adjusted_depth
+        _executor, _run_search, engine, bot_color, depth
     )
 
     if best_move:
