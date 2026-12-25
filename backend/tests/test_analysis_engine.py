@@ -147,3 +147,60 @@ def test_irreversible_moves_end_the_repetition_window():
     for text in ("f3-g1", "f6-g8", "e2-e4", "e7-e5"):
         position.make(_move(position, text))
     assert not position.is_repetition()
+
+
+# --- Evaluation and make/unmake checks --------------------------------------
+
+import itertools
+import random
+
+from app.analysis_engine import _evaluate, _search_key
+from app.models.types import PieceType
+
+
+@pytest.mark.parametrize("white,black", list(itertools.permutations(Country, 2)))
+def test_starting_positions_score_within_a_few_pawns(white, black):
+    # A king-type piece used to count 200 pawns, so Ndongo (two queens, no
+    # king) started at -197 and gained +180 when a captured queen turned the
+    # other into a king. Starting armies differ (UK has no queen, Ndongo has
+    # two), but by far less than that.
+    assert abs(_evaluate(SearchPosition(GameEngine(white, black)))) < 2500
+
+
+def test_ndongo_losing_a_queen_is_bad_for_ndongo():
+    position = SearchPosition(GameEngine(Country.NDONGO, Country.NORMAL))
+    before = _evaluate(position)
+    board = position.engine.board
+    queens = [p for p in board.get_all_pieces(Color.WHITE) if p.type == PieceType.QUEEN]
+    board.remove_piece(queens[0].position)
+    queens[1].type = PieceType.KING  # what the rules do when the first queen falls
+    assert _evaluate(position) < before - 1500
+
+
+@pytest.mark.parametrize("white,black", [
+    (Country.AUSTRALIA, Country.COLOMBIA), (Country.FRANCE, Country.RUSSIA),
+    (Country.NDONGO, Country.GERMANY), (Country.JEFF, Country.JAPAN),
+    (Country.SAUDI_ARABIA, Country.AUSTRALIA), (Country.COLOMBIA, Country.MEXICO),
+    (Country.USA, Country.INDIA), (Country.UK, Country.VATICAN_CITY),
+])
+def test_long_random_lines_unmake_exactly(white, black):
+    rng = random.Random(f"{white.value}-{black.value}")
+    source = GameEngine(white, black)
+    for rules, color in ((source.white_rules, Color.WHITE), (source.black_rules, Color.BLACK)):
+        if hasattr(rules, "set_cartel_boss"):
+            rules.set_cartel_boss(next(p for p in source.board.get_all_pieces(color)
+                                       if p.type not in (PieceType.KING, PieceType.QUEEN)))
+    position = SearchPosition(source)
+    snapshots = []
+    for _ in range(60):
+        moves = position.moves()
+        if position.engine.game_over or not moves:
+            break
+        snapshots.append((position.engine.to_persistence_dict(), position.hash))
+        position.make(rng.choice(moves))
+        assert position.hash == _search_key(position.engine)
+    while snapshots:
+        position.unmake()
+        state, key = snapshots.pop()
+        assert position.engine.to_persistence_dict() == state
+        assert position.hash == key == _search_key(position.engine)
