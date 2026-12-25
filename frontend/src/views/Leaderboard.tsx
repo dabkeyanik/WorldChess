@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { gameAPI } from '../services/api';
 import './Leaderboard.css';
 import UiIcon from './UiIcon';
+import useEscapeToClose from './useEscapeToClose';
 
 interface LeaderboardEntry {
   rank: number;
@@ -17,6 +18,7 @@ interface LeaderboardProps {
 }
 
 const Leaderboard: React.FC<LeaderboardProps> = ({ currentUserId, onClose }) => {
+  useEscapeToClose(onClose);
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [loading, setLoading] = useState(true);
 

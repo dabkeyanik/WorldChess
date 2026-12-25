@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { COUNTRY_DESCRIPTIONS } from '../models/countryDescriptions';
 import UiIcon from './UiIcon';
 import './CountryCodex.css';
+import useEscapeToClose from './useEscapeToClose';
 
 const FEATURE_LABELS: Record<string, string> = {
   USA: 'Fortified', UK: 'Royal power', FRANCE: 'Unorthodox', GERMANY: 'Blast',
@@ -16,6 +17,7 @@ const COUNTRY_CODES: Record<string, string> = {
 };
 
 export default function CountryCodex({ onClose }: { onClose: () => void }) {
+  useEscapeToClose(onClose);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState('USA');
   const countries = useMemo(() => Object.entries(COUNTRY_DESCRIPTIONS)
