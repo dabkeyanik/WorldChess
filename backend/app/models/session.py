@@ -151,6 +151,7 @@ class GameSession:
                 initial_time_seconds=self.initial_time_seconds,
                 increment_seconds=self.increment_seconds,
             )
+            self.engine.untimed = bool(self.bot_color)
             self.status = "playing"
             # Lobby time is not absence. Both players were present when the game
             # started, so the abandonment window must begin now.
@@ -269,6 +270,9 @@ def _session_from_row(meta: dict, engine_bytes: Optional[bytes]) -> GameSession:
             # One-way compatibility for sessions saved before the JSON format.
             # The next save automatically migrates them.
             s.engine = pickle.loads(raw)
+    if s.engine is not None and getattr(s, "bot_color", None):
+        # Bot games started before clocks were removed become untimed too.
+        s.engine.untimed = True
     return s
 
 
