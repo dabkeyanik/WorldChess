@@ -7,23 +7,35 @@ to grow without bound.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import os
+import select
 import threading
 import time
 from contextlib import contextmanager
 from typing import Optional
 
+import psycopg2
+import psycopg2.extensions
 import psycopg2.extras
 import psycopg2.pool
+
+log = logging.getLogger(__name__)
 
 _MAX_ANALYSIS_CACHE_ROWS = 5000
 # Supabase's session-mode pooler allows 15 client connections in total, and
 # during a deploy the old and new servers run side by side.  One server must
-# therefore stay at or under 7: this pool, UserDatabase's pool and the session
-# store's single connection.  Session mode is required: _try_lock relies on
-# session-level advisory locks.
-_POOL_SIZE = int(os.environ.get("DB_POOL_COORDINATION", "4"))
+# therefore stay at or under 7: this pool, UserDatabase's pool, the session
+# store's single connection and the event listener's single connection.
+# Session mode is required: _try_lock relies on session-level advisory locks
+# and EventListener on LISTEN.
+_POOL_SIZE = int(os.environ.get("DB_POOL_COORDINATION", "3"))
+_NOTIFY_CHANNEL = "wc_events"
+# Without a working listener, streams fall back to checking the events table
+# this often.
+_FALLBACK_POLL_SECONDS = 0.25
 _POOL_WAIT_SECONDS = 10.0
 
 
@@ -38,6 +50,9 @@ class PostgresCoordination:
         # out.  Bursts of stream polls and lock holders should queue briefly
         # instead of turning into 500s.
         self._slots = threading.BoundedSemaphore(_POOL_SIZE)
+        self._dsn = dsn
+        self._listener: Optional[EventListener] = None
+        self._listener_lock = threading.Lock()
         self._init_db()
 
     def _getconn(self):
@@ -131,7 +146,10 @@ class PostgresCoordination:
         with self.transaction() as cur:
             cur.execute("INSERT INTO wc_events(channel,created_at) VALUES(%s,%s) RETURNING id",
                         (channel, time.time()))
-            return int(cur.fetchone()["id"])
+            event_id = int(cur.fetchone()["id"])
+            # Delivered to every listening server when this transaction commits.
+            cur.execute("SELECT pg_notify(%s, %s)", (_NOTIFY_CHANNEL, channel))
+            return event_id
 
     def latest_event_id(self, channel: str) -> int:
         with self.transaction() as cur:
@@ -221,3 +239,114 @@ class PostgresCoordination:
                 OFFSET %s
             )""", (_MAX_ANALYSIS_CACHE_ROWS,))
             cur.execute("DELETE FROM wc_events WHERE created_at<=%s", (now - 300,))
+
+
+class EventListener:
+    """One LISTEN connection per server process that wakes waiting streams.
+
+    Streams used to ask the events table for news four times a second each.
+    Now each server holds a single connection that Postgres pushes a
+    notification to whenever publish() commits, and only then do the waiting
+    streams query the table.
+    """
+
+    def __init__(self, dsn: str):
+        self._dsn = dsn
+        self._waiters: dict[str, set] = {}
+        self._lock = threading.Lock()
+        self.healthy = False
+        threading.Thread(target=self._run, name="wc-event-listener", daemon=True).start()
+
+    def subscribe(self, channel: str, loop: asyncio.AbstractEventLoop, event: asyncio.Event):
+        with self._lock:
+            self._waiters.setdefault(channel, set()).add((loop, event))
+
+    def unsubscribe(self, channel: str, loop: asyncio.AbstractEventLoop, event: asyncio.Event):
+        with self._lock:
+            waiters = self._waiters.get(channel)
+            if waiters:
+                waiters.discard((loop, event))
+                if not waiters:
+                    del self._waiters[channel]
+
+    def _wake(self, channel: Optional[str]):
+        with self._lock:
+            if channel is None:
+                targets = [w for ws in self._waiters.values() for w in ws]
+            else:
+                targets = list(self._waiters.get(channel, ()))
+        for loop, event in targets:
+            try:
+                loop.call_soon_threadsafe(event.set)
+            except RuntimeError:
+                pass  # the stream's event loop has closed
+
+    def _run(self):
+        backoff = 1.0
+        while True:
+            conn = None
+            try:
+                conn = psycopg2.connect(self._dsn)
+                conn.set_isolation_level(psycopg2.extensions.ISOLATION_LEVEL_AUTOCOMMIT)
+                with conn.cursor() as cur:
+                    cur.execute(f"LISTEN {_NOTIFY_CHANNEL}")
+                self.healthy = True
+                backoff = 1.0
+                # Anything published while we were not listening is caught by
+                # the waiters' own check of the events table.
+                self._wake(None)
+                while True:
+                    if select.select([conn], [], [], 30) == ([], [], []):
+                        with conn.cursor() as cur:
+                            cur.execute("SELECT 1")  # detect a dead connection
+                    conn.poll()
+                    while conn.notifies:
+                        self._wake(conn.notifies.pop(0).payload)
+            except Exception:
+                log.exception("Event listener lost its connection; streams fall back to polling")
+            finally:
+                self.healthy = False
+                self._wake(None)
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+            time.sleep(backoff)
+            backoff = min(backoff * 2, 30.0)
+
+
+def _listener_for(coordination: "PostgresCoordination") -> EventListener:
+    with coordination._listener_lock:
+        if coordination._listener is None:
+            coordination._listener = EventListener(coordination._dsn)
+        return coordination._listener
+
+
+async def wait_for_event(coordination: "PostgresCoordination", channel: str,
+                         after_id: int, timeout: float) -> Optional[int]:
+    """Return the first event id on channel after after_id, or None on timeout."""
+    loop = asyncio.get_running_loop()
+    listener = _listener_for(coordination)
+    woken = asyncio.Event()
+    # Subscribe before checking the table so a publish in between still wakes us.
+    listener.subscribe(channel, loop, woken)
+    try:
+        deadline = loop.time() + timeout
+        while True:
+            woken.clear()
+            event_id = await asyncio.to_thread(coordination.event_after, channel, after_id)
+            if event_id is not None:
+                return event_id
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                return None
+            wait = remaining if listener.healthy else min(_FALLBACK_POLL_SECONDS, remaining)
+            try:
+                await asyncio.wait_for(woken.wait(), wait)
+            except asyncio.TimeoutError:
+                if loop.time() >= deadline:
+                    # The caller pings and waits again, starting with a check.
+                    return None
+    finally:
+        listener.unsubscribe(channel, loop, woken)
