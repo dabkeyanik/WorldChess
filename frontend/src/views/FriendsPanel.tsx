@@ -3,6 +3,7 @@ import { FriendsData, FriendRequest, GameInvite, User } from '../models/user';
 import { friendsApi } from '../services/friendsApi';
 import './FriendsPanel.css';
 import UiIcon from './UiIcon';
+import useEscapeToClose from './useEscapeToClose';
 
 interface FriendsPanelProps {
   authUser: User;
@@ -57,13 +58,7 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
     return () => clearTimeout(t);
   }, [searchQ, authToken]);
 
-  useEffect(() => {
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !removeTarget) onClose();
-    };
-    window.addEventListener('keydown', closeOnEscape);
-    return () => window.removeEventListener('keydown', closeOnEscape);
-  }, [onClose, removeTarget]);
+  useEscapeToClose(() => { if (!removeTarget) onClose(); });
 
   const handleSendRequest = async (targetId: string) => {
     setActionError('');

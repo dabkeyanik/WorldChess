@@ -118,6 +118,14 @@ const CountrySelector: React.FC<{
   );
 };
 
+// The time controls offered on the home screen, and where the last choice is kept
+// so it survives a reload.
+const TIME_CONTROLS: ReadonlyArray<readonly [string, string, string]> = [
+  ['180+0', '3 min', 'Blitz'], ['300+0', '5 min', 'Blitz'], ['600+0', '10 min', 'Rapid'],
+  ['900+0', '15 min', 'Rapid'], ['900+10', '15 + 10', 'Classical'], ['1800+0', '30 min', 'Classical'],
+];
+const TIME_CONTROL_KEY = 'worldchess_time_control';
+
 const LobbyScreen: React.FC<LobbyScreenProps> = ({
   session,
   playerColor,
@@ -142,7 +150,16 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
   onUnready,
 }) => {
   const [difficulty, setDifficulty] = useState<'easy' | 'medium' | 'hard'>('medium');
-  const [timeControl, setTimeControl] = useState('900+0');
+  const [timeControl, setTimeControlState] = useState(() => {
+    try {
+      const saved = localStorage.getItem(TIME_CONTROL_KEY);
+      return saved && TIME_CONTROLS.some(([value]) => value === saved) ? saved : '900+0';
+    } catch { return '900+0'; }
+  });
+  const setTimeControl = (value: string) => {
+    setTimeControlState(value);
+    try { localStorage.setItem(TIME_CONTROL_KEY, value); } catch { /* private mode */ }
+  };
   const [timeOpen, setTimeOpen] = useState(false);
   const [searchSeconds, setSearchSeconds] = useState(0);
   const [timeSeconds, incrementSeconds] = timeControl.split('+').map(Number);
@@ -386,7 +403,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
               <b aria-hidden="true">◷</b><span><strong>{Math.round(timeSeconds / 60)}{incrementSeconds ? ` + ${incrementSeconds}` : ' min'}</strong><small>{incrementSeconds ? 'Increment per move' : 'No increment'}</small></span><i>{timeOpen ? '▲' : '→'}</i>
             </button>
             {timeOpen && <div className="time-control-menu">
-              {[['180+0','3 min','Blitz'],['300+0','5 min','Blitz'],['600+0','10 min','Rapid'],['900+0','15 min','Rapid'],['900+10','15 + 10','Classical'],['1800+0','30 min','Classical']].map(([value,label,kind])=><button key={value} className={timeControl===value?'is-active':''} onClick={()=>{setTimeControl(value);setTimeOpen(false)}}><span>{label}</span><small>{kind}</small></button>)}
+              {TIME_CONTROLS.map(([value,label,kind])=><button key={value} className={timeControl===value?'is-active':''} onClick={()=>{setTimeControl(value);setTimeOpen(false)}}><span>{label}</span><small>{kind}</small></button>)}
             </div>}
           </div>
 
