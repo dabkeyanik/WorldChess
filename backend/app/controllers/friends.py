@@ -12,6 +12,7 @@ from ..auth import require_user
 from ..models.users import User
 from ..rate_limit import limiter
 from ..state import user_db, coordination
+from ..repositories.coordination import wait_for_event
 
 router = APIRouter(prefix='/friends', tags=['friends'])
 
@@ -34,14 +35,7 @@ def _snapshot(user: User) -> dict:
 
 
 async def _event_wait(channel: str, after_id: int, timeout: float):
-    deadline = asyncio.get_event_loop().time() + timeout
-    while asyncio.get_event_loop().time() < deadline:
-        event_id = await asyncio.to_thread(coordination.event_after, channel, after_id)
-        if event_id is not None:
-            return event_id
-        remaining = deadline - asyncio.get_event_loop().time()
-        await asyncio.sleep(min(0.25, max(remaining, 0)))
-    return None
+    return await wait_for_event(coordination, channel, after_id, timeout)
 
 
 @router.post('/sse-ticket')
