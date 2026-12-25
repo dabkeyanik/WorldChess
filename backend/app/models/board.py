@@ -49,9 +49,10 @@ class ChessBoard:
     
     def get_piece(self, pos: Position) -> Optional[Piece]:
         """Get piece at position"""
-        if not self.is_valid_position(pos):
-            return None
-        return self.board[pos.rank][pos.file]
+        file, rank = pos.file, pos.rank
+        if 0 <= file < 8 and 0 <= rank < 8:
+            return self.board[rank][file]
+        return None
     
     def remove_piece(self, pos: Position) -> Optional[Piece]:
         """Remove and return piece at position"""
@@ -75,20 +76,17 @@ class ChessBoard:
     
     def find_king(self, color: Color) -> Optional[Piece]:
         """Find the king of given color"""
+        king = PieceType.KING
         for rank in self.board:
             for piece in rank:
-                if piece and piece.type == PieceType.KING and piece.color == color:
+                if piece is not None and piece.type is king and piece.color is color:
                     return piece
         return None
     
     def get_all_pieces(self, color: Color) -> List[Piece]:
         """Get all pieces of a given color"""
-        pieces = []
-        for rank in self.board:
-            for piece in rank:
-                if piece and piece.color == color:
-                    pieces.append(piece)
-        return pieces
+        return [piece for rank in self.board for piece in rank
+                if piece is not None and piece.color is color]
     
     def is_attacked(self, pos: Position, by_color: Color) -> bool:
         """Check if position is attacked by given color"""
@@ -99,15 +97,68 @@ class ChessBoard:
         return False
     
     def _can_attack(self, piece: Piece, target_pos: Position) -> bool:
-        """Check if piece can attack target position"""
-        # Use non-recursive king moves to avoid infinite recursion when
-        # checking castling safety (castling check → is_attacked → king moves → castling check…).
-        if piece.type == PieceType.KING:
-            moves = self._get_king_moves(piece, check_castling=False)
+        """True when ``piece``'s standard moves include ``target_pos``.
+
+        Answers geometrically instead of generating the piece's move list; it
+        must agree exactly with ``get_legal_moves`` (kings without castling,
+        to avoid the castling check → is_attacked → castling recursion),
+        including that a pawn's forward pushes count.
+        """
+        tf, tr = target_pos.file, target_pos.rank
+        if not (0 <= tf < 8 and 0 <= tr < 8):
+            return False
+        pf, pr = piece.position.file, piece.position.rank
+        df, dr = tf - pf, tr - pr
+        if df == 0 and dr == 0:
+            return False
+        grid = self.board
+        target = grid[tr][tf]
+        enemy_or_empty = target is None or target.color != piece.color
+        kind = piece.type
+        if kind is PieceType.PAWN:
+            direction = -1 if piece.color == Color.BLACK else 1
+            if df == 0:
+                if target is not None:
+                    return False
+                if dr == direction:
+                    return True
+                start_rank = 6 if piece.color == Color.BLACK else 1
+                return (dr == 2 * direction and pr == start_rank
+                        and grid[pr + direction][pf] is None)
+            if abs(df) == 1 and dr == direction:
+                if target is not None and target.color != piece.color:
+                    return True
+                ep = self.en_passant_target
+                return ep is not None and ep.file == tf and ep.rank == tr
+            return False
+        if kind is PieceType.KNIGHT:
+            return enemy_or_empty and {abs(df), abs(dr)} == {1, 2}
+        if kind is PieceType.KING:
+            return enemy_or_empty and abs(df) <= 1 and abs(dr) <= 1
+        straight = df == 0 or dr == 0
+        diagonal = abs(df) == abs(dr)
+        if kind is PieceType.ROOK:
+            if not straight:
+                return False
+        elif kind is PieceType.BISHOP:
+            if not diagonal:
+                return False
+        elif kind is PieceType.QUEEN:
+            if not (straight or diagonal):
+                return False
         else:
-            moves = self.get_legal_moves(piece)
-        return any(move.to_pos.file == target_pos.file and
-                   move.to_pos.rank == target_pos.rank for move in moves)
+            return False
+        if not enemy_or_empty:
+            return False
+        step_f = (df > 0) - (df < 0)
+        step_r = (dr > 0) - (dr < 0)
+        f, r = pf + step_f, pr + step_r
+        while f != tf or r != tr:
+            if grid[r][f] is not None:
+                return False
+            f += step_f
+            r += step_r
+        return True
     
     def get_legal_moves(self, piece: Piece) -> List[Move]:
         """Get all legal moves for a piece"""
@@ -128,53 +179,84 @@ class ChessBoard:
     def _get_pawn_moves(self, piece: Piece) -> List[Move]:
         """Get legal pawn moves"""
         moves = []
-        direction = -1 if piece.color == Color.BLACK else 1
-        start_rank = 6 if piece.color == Color.BLACK else 1
+        grid = self.board
+        color = piece.color
+        origin = piece.position
+        pf, pr = origin.file, origin.rank
+        direction = -1 if color == Color.BLACK else 1
+        start_rank = 6 if color == Color.BLACK else 1
+        ahead = pr + direction
 
         # Forward move
-        forward_pos = Position(piece.position.file, piece.position.rank + direction)
-        if self.is_valid_position(forward_pos) and not self.get_piece(forward_pos):
-            moves.append(Move(piece.position, forward_pos))
+        if 0 <= ahead < 8 and 0 <= pf < 8 and grid[ahead][pf] is None:
+            moves.append(Move(origin, Position(pf, ahead)))
 
             # Double move from start
-            if piece.position.rank == start_rank:
-                double_pos = Position(piece.position.file, piece.position.rank + 2 * direction)
-                if not self.get_piece(double_pos):
-                    moves.append(Move(piece.position, double_pos))
+            if pr == start_rank:
+                double = pr + 2 * direction
+                if not 0 <= double < 8 or grid[double][pf] is None:
+                    moves.append(Move(origin, Position(pf, double)))
 
         # Diagonal captures
-        for file_offset in [-1, 1]:
-            capture_pos = Position(piece.position.file + file_offset, piece.position.rank + direction)
-            if self.is_valid_position(capture_pos):
-                target = self.get_piece(capture_pos)
-                if target and target.color != piece.color:
-                    moves.append(Move(piece.position, capture_pos, is_capture=True))
+        if 0 <= ahead < 8:
+            for file in (pf - 1, pf + 1):
+                if 0 <= file < 8:
+                    target = grid[ahead][file]
+                    if target is not None and target.color != color:
+                        moves.append(Move(origin, Position(file, ahead), is_capture=True))
 
         # Standard en passant (opponent pawn made a double-move last turn)
-        if self.en_passant_target:
-            ep = self.en_passant_target
-            if (ep.rank == piece.position.rank + direction and
-                    abs(ep.file - piece.position.file) == 1):
-                moves.append(Move(piece.position, ep, is_capture=True, is_en_passant=True))
+        ep = self.en_passant_target
+        if ep is not None and ep.rank == ahead and abs(ep.file - pf) == 1:
+            moves.append(Move(origin, ep, is_capture=True, is_en_passant=True))
 
         return moves
     
+    _KNIGHT_OFFSETS = ((-2, -1), (-2, 1), (-1, -2), (-1, 2), (1, -2), (1, 2), (2, -1), (2, 1))
+    _KING_OFFSETS = ((-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1))
+    _STRAIGHT = ((0, 1), (0, -1), (1, 0), (-1, 0))
+    _DIAGONAL = ((1, 1), (1, -1), (-1, 1), (-1, -1))
+
+    def _step_moves(self, piece: Piece, offsets) -> List[Move]:
+        """One-step moves to empty or enemy squares, in ``offsets`` order."""
+        moves = []
+        grid = self.board
+        color = piece.color
+        origin = piece.position
+        pf, pr = origin.file, origin.rank
+        for df, dr in offsets:
+            f, r = pf + df, pr + dr
+            if 0 <= f < 8 and 0 <= r < 8:
+                target = grid[r][f]
+                if target is None:
+                    moves.append(Move(origin, Position(f, r), is_capture=False))
+                elif target.color != color:
+                    moves.append(Move(origin, Position(f, r), is_capture=True))
+        return moves
+
+    def _slide_moves(self, piece: Piece, directions) -> List[Move]:
+        """Sliding moves until blocked, capturing an enemy blocker."""
+        moves = []
+        grid = self.board
+        color = piece.color
+        origin = piece.position
+        pf, pr = origin.file, origin.rank
+        for df, dr in directions:
+            f, r = pf + df, pr + dr
+            while 0 <= f < 8 and 0 <= r < 8:
+                target = grid[r][f]
+                if target is not None:
+                    if target.color != color:
+                        moves.append(Move(origin, Position(f, r), is_capture=True))
+                    break
+                moves.append(Move(origin, Position(f, r)))
+                f += df
+                r += dr
+        return moves
+
     def _get_knight_moves(self, piece: Piece) -> List[Move]:
         """Get legal knight moves"""
-        moves = []
-        knight_moves = [
-            (-2, -1), (-2, 1), (-1, -2), (-1, 2),
-            (1, -2), (1, 2), (2, -1), (2, 1)
-        ]
-        
-        for df, dr in knight_moves:
-            new_pos = Position(piece.position.file + df, piece.position.rank + dr)
-            if self.is_valid_position(new_pos):
-                target = self.get_piece(new_pos)
-                if not target or target.color != piece.color:
-                    moves.append(Move(piece.position, new_pos, is_capture=target is not None))
-        
-        return moves
+        return self._step_moves(piece, self._KNIGHT_OFFSETS)
     
     def _get_bishop_moves(self, piece: Piece) -> List[Move]:
         """Get legal bishop moves"""
@@ -191,16 +273,7 @@ class ChessBoard:
     
     def _get_king_moves(self, piece: Piece, check_castling: bool = True) -> List[Move]:
         """Get legal king moves, optionally including castling."""
-        moves = []
-        for df in [-1, 0, 1]:
-            for dr in [-1, 0, 1]:
-                if df == 0 and dr == 0:
-                    continue
-                new_pos = Position(piece.position.file + df, piece.position.rank + dr)
-                if self.is_valid_position(new_pos):
-                    target = self.get_piece(new_pos)
-                    if not target or target.color != piece.color:
-                        moves.append(Move(piece.position, new_pos, is_capture=target is not None))
+        moves = self._step_moves(piece, self._KING_OFFSETS)
 
         if not check_castling or piece.has_moved:
             return moves
@@ -235,38 +308,8 @@ class ChessBoard:
     
     def _get_straight_moves(self, piece: Piece) -> List[Move]:
         """Get moves in straight lines (rook/queen)"""
-        moves = []
-        directions = [(0, 1), (0, -1), (1, 0), (-1, 0)]
-        
-        for df, dr in directions:
-            for i in range(1, 8):
-                new_pos = Position(piece.position.file + df * i, piece.position.rank + dr * i)
-                if not self.is_valid_position(new_pos):
-                    break
-                target = self.get_piece(new_pos)
-                if target:
-                    if target.color != piece.color:
-                        moves.append(Move(piece.position, new_pos, is_capture=True))
-                    break
-                moves.append(Move(piece.position, new_pos))
-        
-        return moves
+        return self._slide_moves(piece, self._STRAIGHT)
     
     def _get_diagonal_moves(self, piece: Piece) -> List[Move]:
         """Get moves on diagonals (bishop/queen)"""
-        moves = []
-        directions = [(1, 1), (1, -1), (-1, 1), (-1, -1)]
-        
-        for df, dr in directions:
-            for i in range(1, 8):
-                new_pos = Position(piece.position.file + df * i, piece.position.rank + dr * i)
-                if not self.is_valid_position(new_pos):
-                    break
-                target = self.get_piece(new_pos)
-                if target:
-                    if target.color != piece.color:
-                        moves.append(Move(piece.position, new_pos, is_capture=True))
-                    break
-                moves.append(Move(piece.position, new_pos))
-        
-        return moves
+        return self._slide_moves(piece, self._DIAGONAL)
