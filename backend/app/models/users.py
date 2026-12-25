@@ -4,6 +4,8 @@ User IDs are the Supabase auth UUID strings (TEXT) so they match auth.users.id.
 No password hashes are stored here — Supabase Auth owns authentication.
 """
 
+import os
+import threading
 import time
 import json
 import secrets
@@ -53,12 +55,24 @@ class UserDatabase:
     """Thread-safe PostgreSQL database using a connection pool."""
 
     def __init__(self, dsn: str):
-        self._pool = psycopg2.pool.ThreadedConnectionPool(1, 5, dsn)
+        # Kept small so two servers fit the database's connection limit during
+        # a deploy; see _POOL_SIZE in repositories/coordination.py.
+        size = int(os.environ.get("DB_POOL_USERS", "2"))
+        self._pool = psycopg2.pool.ThreadedConnectionPool(1, size, dsn)
+        # psycopg2 raises at once when every connection is checked out; queue
+        # briefly instead.
+        self._slots = threading.BoundedSemaphore(size)
         self._init_db()
 
     @contextmanager
     def _db(self):
-        conn = self._pool.getconn()
+        if not self._slots.acquire(timeout=10.0):
+            raise RuntimeError("Database is busy; please retry")
+        try:
+            conn = self._pool.getconn()
+        except Exception:
+            self._slots.release()
+            raise
         try:
             with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
                 yield cur
@@ -68,6 +82,7 @@ class UserDatabase:
             raise
         finally:
             self._pool.putconn(conn)
+            self._slots.release()
 
     def _init_db(self):
         with self._db() as cur:
