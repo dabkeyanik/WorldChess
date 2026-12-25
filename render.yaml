@@ -12,13 +12,46 @@ services:
         value: '1'
       - key: DATABASE_URL
         sync: false
+      # Optional: a session-mode connection string for the event listener.
+      # Set it, and point DATABASE_URL at Supabase's transaction-mode pooler
+      # (port 6543), before raising WORKERS above 1.
+      - key: DATABASE_SESSION_URL
+        sync: false
+      # Bot moves, Position Studio and Game Review are computed by the private
+      # analysis service below, so searches never slow down the web server.
       - key: ANALYSIS_SERVICE_URL
-        sync: false
+        fromService:
+          name: worldchess-analysis
+          type: pserv
+          property: hostport
       - key: ANALYSIS_SERVICE_SECRET
-        sync: false
+        fromService:
+          name: worldchess-analysis
+          type: pserv
+          envVarKey: ANALYSIS_SERVICE_SECRET
       - key: SUPABASE_URL
         sync: false
       - key: SUPABASE_JWT_SECRET
         sync: false
       - key: ALLOWED_ORIGINS
         value: https://worldchess.onrender.com
+
+  # Stateless engine service, reachable only over Render's private network.
+  # It needs no database credentials. Each worker process runs one bot search
+  # at a time on its own CPU (Python threads in one process share a CPU), so
+  # raise WORKERS to match the instance's CPUs. Queued moves think for less
+  # so the queue keeps moving (see bot.plan_seconds).
+  - type: pserv
+    name: worldchess-analysis
+    runtime: docker
+    dockerfilePath: ./Dockerfile.analysis
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: ANALYSIS_SERVICE_SECRET
+        generateValue: true
+      - key: WORKERS
+        value: '1'
+      - key: BOT_CONCURRENCY
+        value: '1'
+      - key: ANALYSIS_CONCURRENCY
+        value: '2'

@@ -3,8 +3,10 @@ Bot for World Chess variant.
 
 Decision layers (in order):
   1. Deterministic: take the winning move if one exists (no search needed)
-  2. Search with the analysis engine (:mod:`analysis_engine`), with thinking
-     time and depth set by difficulty; easy picks among near-equal moves
+  2. Search with the analysis engine (:mod:`analysis_engine`), with depth,
+     time and work set by the level (``BOT_LEVELS``); weaker levels pick
+     among near-equal moves, and Beginner sometimes plays a random safe move
+     or overlooks an instant win
   3. Fallback: random legal move
 
 The older search in this module (``_alpha_beta``) is kept only for
@@ -61,13 +63,17 @@ def _blast_hits_royal(target_pos: Position, royal_pos: Position, radius: int) ->
 
 
 def _find_winning_move(
-    engine: GameEngine, bot_color: Color
-) -> Optional[Tuple[str, str, Optional[PieceType]]]:
-    """Return a move that captures (or destroys via explosion) the opponent's royal piece."""
+    engine: GameEngine, bot_color: Color, all_moves: bool = False
+):
+    """Return a move that captures (or destroys via explosion) the opponent's royal piece.
+
+    With ``all_moves``, return every such move's (from, to) squares instead.
+    """
+    found: List[Tuple[str, str]] = []
     opponent_rules = engine.black_rules if bot_color == Color.WHITE else engine.white_rules
     royal = opponent_rules.find_royal_piece(engine.board)
     if not royal:
-        return None
+        return found if all_moves else None
 
     bot_country = (engine.white_country if bot_color == Color.WHITE
                    else engine.black_country).value
@@ -109,9 +115,16 @@ def _find_winning_move(
                                   Position.from_notation(to),
                                   promotion_to=promo))
         if sim.game_over and sim.winner == bot_color:
-            return (frm, to, promo)
+            if not all_moves:
+                return (frm, to, promo)
+            found.append((frm, to))
 
-    return None
+    return found if all_moves else None
+
+
+def _winning_moves(engine: GameEngine, bot_color: Color) -> List[Tuple[str, str]]:
+    """Every (from, to) that wins on the spot."""
+    return _find_winning_move(engine, bot_color, all_moves=True)
 
 
 # ---------------------------------------------------------------------------
@@ -486,19 +499,59 @@ def _alpha_beta(
 # Iterative-deepening root search (runs in a worker thread)
 # ---------------------------------------------------------------------------
 
-# Difficulty (the session's bot depth) -> analysis search limits.
-#   depth: maximum search depth, seconds: thinking time per move,
-#   spread: easy plays any of its top moves within this many centipawns.
-_LEVELS = {
-    1: {"depth": 1, "seconds": 0.3, "spread": 120},
-    2: {"depth": 2, "seconds": 0.5, "spread": 80},
-    3: {"depth": 3, "seconds": 0.7, "spread": 0},
-    4: {"depth": 10, "seconds": 2.5, "spread": 0},
+# Bot levels, weakest first. Every level searches with the analysis engine.
+#   depth:    maximum search depth in half-moves
+#   seconds:  thinking time per move
+#   nodes:    search work per move (None: time only), so a level plays the
+#             same on a fast or a busy server
+#   lines:    how many of its top moves the bot considers
+#   spread:   plays any considered move within this many centipawns of the best
+#   any_move: chance of playing a random move that doesn't lose at once
+#   miss_win: chance of overlooking a move that wins on the spot
+#   shallow:  chance of searching one half-move less on a given move
+#   legacy:   the old numeric ``bot_depth`` for this level, kept in sessions
+#             so older code reading them still gets a sensible bot
+BOT_LEVELS = {
+    "beginner": {"label": "Beginner", "depth": 2, "seconds": 0.5, "nodes": 6_000,
+                 "lines": 5, "spread": 150, "any_move": 0.08, "miss_win": 0.4, "legacy": 1},
+    "easy":     {"label": "Easy", "depth": 2, "seconds": 1.0, "nodes": 15_000,
+                 "lines": 3, "spread": 80, "legacy": 2},
+    "casual":   {"label": "Casual", "depth": 3, "seconds": 1.5, "nodes": 40_000,
+                 "lines": 3, "spread": 25, "shallow": 0.5, "legacy": 3},
+    "medium":   {"label": "Medium", "depth": 3, "seconds": 1.5, "nodes": 40_000, "legacy": 3},
+    "tough":    {"label": "Tough", "depth": 4, "seconds": 2.5, "nodes": 120_000, "legacy": 4},
+    "hard":     {"label": "Hard", "depth": 10, "seconds": 2.5, "nodes": None, "legacy": 4},
+    "master":   {"label": "Master", "depth": 10, "seconds": 6.0, "nodes": None, "legacy": 4},
 }
+_LEVEL_DEFAULTS = {"lines": 1, "spread": 0, "any_move": 0.0, "miss_win": 0.0, "shallow": 0.0}
+# Sessions created before named levels stored only a number.
+_LEGACY_LEVELS = {1: "beginner", 2: "easy", 3: "medium", 4: "hard"}
+DEFAULT_LEVEL = "medium"
 
 
-def _level(max_depth: int) -> dict:
-    return _LEVELS[max(1, min(max_depth, max(_LEVELS)))]
+def level_name(level) -> str:
+    """A level name from a name or an old numeric ``bot_depth``."""
+    if isinstance(level, str) and level in BOT_LEVELS:
+        return level
+    if isinstance(level, int):
+        return _LEGACY_LEVELS[max(1, min(level, 4))]
+    return DEFAULT_LEVEL
+
+
+def _level(level) -> dict:
+    return {**_LEVEL_DEFAULTS, **BOT_LEVELS[level_name(level)]}
+
+
+def session_level(session) -> str:
+    """The bot level of a session, including sessions saved before names."""
+    name = getattr(session, "bot_level", None)
+    if name in BOT_LEVELS:
+        return name
+    return level_name(getattr(session, "bot_depth", 3))
+
+
+def search_seconds(level) -> float:
+    return _level(level)["seconds"]
 
 
 def _legal_move(engine: GameEngine, payload: Optional[dict]) -> Optional[Move]:
@@ -514,27 +567,65 @@ def _legal_move(engine: GameEngine, payload: Optional[dict]) -> Optional[Move]:
                  if m.to_pos == target and m.promotion_to == promotion), None)
 
 
-def _run_search(engine: GameEngine, bot_color: Color, max_depth: int,
-                rng: Optional[random.Random] = None) -> Optional[Move]:
+def _move_text(move: Move) -> Tuple[str, str]:
+    return move.from_pos.to_notation(), move.to_pos.to_notation()
+
+
+def _safe_random_move(engine: GameEngine, bot_color: Color, rng, avoid=frozenset()) -> Optional[Move]:
+    """A random legal move after which the opponent cannot win on the spot."""
+    moves = [m for piece in engine.board.get_all_pieces(bot_color)
+             for m in engine.get_effective_legal_moves(piece) if _move_text(m) not in avoid]
+    rng.shuffle(moves)
+    opponent = Color.BLACK if bot_color == Color.WHITE else Color.WHITE
+    for move in moves:
+        sim = _copy_engine_for_search(engine)
+        _apply_move_sim(sim, move)
+        if sim.game_over or _find_winning_move(sim, opponent) is None:
+            return move
+    return moves[0] if moves else None
+
+
+def _run_search(engine: GameEngine, bot_color: Color, max_depth: int = 3,
+                rng: Optional[random.Random] = None, level=None,
+                avoid=frozenset(), max_seconds: Optional[float] = None) -> Optional[Move]:
     """Pick a move for ``bot_color`` with the analysis engine.
 
-    ``max_depth`` is the session's difficulty (see ``_LEVELS``). Levels with a
-    spread choose randomly among the top lines that score within it of the
-    best, so easy bots vary their play without hanging pieces.
+    ``level`` is a name from ``BOT_LEVELS`` (``max_depth`` is the old numeric
+    form). Levels with a spread choose randomly among the top lines that score
+    within it of the best, so weaker bots vary their play. ``avoid`` holds
+    (from, to) squares the bot must not play: winning moves it overlooks.
+    ``max_seconds`` shortens the level's thinking time when the server is busy.
     """
     if engine.current_player != bot_color or engine.game_over:
         return None
-    level = _level(max_depth)
-    lines = 3 if level["spread"] else 1
-    result = analysis_engine.analyze_position(engine, max_depth=level["depth"],
-                                              time_limit=level["seconds"], multipv=lines)
-    best = result.get("best_move")
-    if level["spread"] and result.get("top_lines"):
+    level = _level(level if level is not None else max_depth)
+    rng = rng or random
+    if level["any_move"] and rng.random() < level["any_move"]:
+        move = _safe_random_move(engine, bot_color, rng, avoid)
+        if move is not None:
+            return move
+    lines = min(5, level["lines"] + len(avoid))
+    depth = level["depth"]
+    if level["shallow"] and depth > 1 and rng.random() < level["shallow"]:
+        depth -= 1
+    seconds = level["seconds"] if max_seconds is None else min(level["seconds"], max_seconds)
+    result = analysis_engine.analyze_position(engine, max_depth=depth,
+                                              time_limit=seconds, multipv=lines,
+                                              max_nodes=level["nodes"])
+    top = [line for line in result.get("top_lines") or []
+           if (line["move"]["from"], line["move"]["to"]) not in avoid][:level["lines"]]
+    if not top:
+        best = result.get("best_move")
+        if avoid and (not best or (best["from"], best["to"]) in avoid):
+            return _safe_random_move(engine, bot_color, rng, avoid)
+        return _legal_move(engine, best)
+    best = top[0]["move"]
+    if level["spread"]:
         sign = 1 if bot_color == Color.WHITE else -1
-        top = result["top_lines"][0]["score_pawns"] * sign
-        close = [line["move"] for line in result["top_lines"]
-                 if top - line["score_pawns"] * sign <= level["spread"] / 100]
-        best = (rng or random).choice(close)
+        score = top[0]["score_pawns"] * sign
+        close = [line["move"] for line in top
+                 if score - line["score_pawns"] * sign <= level["spread"] / 100]
+        best = rng.choice(close)
     return _legal_move(engine, best)
 
 
@@ -1016,27 +1107,115 @@ def _phase_depth(engine: GameEngine, max_depth: int) -> Tuple[str, int]:
     return "middlegame", max_depth
 
 
-async def pick_move(
-    engine: GameEngine, bot_color: Color, depth: int = DEFAULT_DEPTH
-) -> Optional[Tuple[str, str, Optional[PieceType]]]:
-    """Pick the best move for the bot. Returns (from_sq, to_sq, promotion) or None."""
-    # Layer 1 — instant win, never miss it
+# ---------------------------------------------------------------------------
+# Thinking-time budget under load
+# ---------------------------------------------------------------------------
+
+# Seconds kept back from a move's deadline for the work around the search:
+# the instant-win check, sending the answer and applying the move.
+_DEADLINE_MARGIN = 1.0
+# Never think for less than this; at worst the bot plays a quick move rather
+# than a random one.
+_MIN_SECONDS = 0.2
+
+
+def plan_seconds(level, waiting: int, remaining: Optional[float]) -> float:
+    """How long a search may think, given the queue and the time left.
+
+    A level normally thinks for its own ``seconds``. When other bot moves are
+    queued behind this one, the think is shared out so the queue keeps moving
+    (Master's 6 s becomes 3 s with one move waiting, 2 s with two). It never
+    runs past the move's deadline.
+    """
+    seconds = _level(level)["seconds"]
+    if waiting > 0:
+        seconds = max(0.5, seconds / (1 + waiting))
+    if remaining is not None:
+        seconds = min(seconds, remaining - _DEADLINE_MARGIN)
+    return max(_MIN_SECONDS, seconds)
+
+
+class SearchQueue:
+    """Counts bot searches that are waiting for a worker thread."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self.waiting = 0
+
+    def enter(self) -> None:
+        with self._lock:
+            self.waiting += 1
+
+    def start(self) -> int:
+        """A search got a thread; returns how many are still waiting behind it."""
+        with self._lock:
+            self.waiting -= 1
+            return self.waiting
+
+    def leave(self) -> None:
+        """A queued search was cancelled before it started."""
+        with self._lock:
+            self.waiting -= 1
+
+
+_queue = SearchQueue()
+
+
+def choose_move(engine: GameEngine, bot_color: Color, level=None,
+                rng: Optional[random.Random] = None, max_seconds: Optional[float] = None,
+                ) -> Optional[Tuple[str, str, Optional[PieceType]]]:
+    """The bot's whole decision, synchronously: (from_sq, to_sq, promotion) or None.
+
+    Runs where the CPU work belongs: a worker thread here, or the analysis
+    service (see ``analysis_gateway.bot_move``).
+    """
+    level = level_name(level)
+    rng = rng or random
+    # Layer 1 — instant win. Only the weakest level ever overlooks one.
     winning = _find_winning_move(engine, bot_color)
+    avoid = frozenset()
     if winning:
-        return winning
+        if rng.random() >= _level(level)["miss_win"]:
+            return winning
+        avoid = frozenset(_winning_moves(engine, bot_color))
 
-    # Layer 2 — analysis-engine search (runs in a thread, won't block the event loop)
-    loop = asyncio.get_running_loop()
-    best_move: Optional[Move] = await loop.run_in_executor(
-        _executor, _run_search, engine, bot_color, depth
-    )
-
+    # Layer 2 — analysis-engine search.
+    best_move = _run_search(engine, bot_color, rng=rng, level=level, avoid=avoid,
+                            max_seconds=max_seconds)
     if best_move:
         return (
             best_move.from_pos.to_notation(),
             best_move.to_pos.to_notation(),
             best_move.promotion_to,
         )
+    if winning:
+        return winning
 
     # Layer 3 — random fallback (almost never reached)
     return _random_move(engine, bot_color)
+
+
+def _queued_choice(engine, bot_color, level, rng, deadline: Optional[float]):
+    waiting = _queue.start()
+    remaining = None if deadline is None else deadline - _time.monotonic()
+    return choose_move(engine, bot_color, level, rng, plan_seconds(level, waiting, remaining))
+
+
+async def pick_move(
+    engine: GameEngine, bot_color: Color, depth: int = DEFAULT_DEPTH, level: Optional[str] = None,
+    rng: Optional[random.Random] = None, deadline: Optional[float] = None,
+) -> Optional[Tuple[str, str, Optional[PieceType]]]:
+    """Pick the bot's move in this process, on a worker thread.
+
+    ``deadline`` (a ``time.monotonic()`` value) bounds the thinking time, which
+    is also shortened while other bot moves are queued.
+    """
+    level = level_name(level if level is not None else depth)
+    _queue.enter()
+    future = _executor.submit(_queued_choice, engine, bot_color, level, rng, deadline)
+    try:
+        return await asyncio.wrap_future(future)
+    except asyncio.CancelledError:
+        if future.cancel():  # true only if it never started
+            _queue.leave()
+        raise

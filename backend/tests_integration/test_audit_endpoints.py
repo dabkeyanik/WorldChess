@@ -4,6 +4,8 @@ import threading
 import time
 import uuid
 
+import pytest
+
 from tests_integration.conftest import Game
 
 
@@ -371,3 +373,60 @@ def test_bot_rematch_keeps_the_difficulty_label(client):
     new_sid = client.post(f"/api/session/{sid}/rematch", json={"player_color": "white", "player_id": host},
                           headers={"X-Player-Token": token}).json()["rematch_session_id"]
     assert client.get(f"/api/session/{new_sid}").json()["black_username"] == "Bot (Hard)"
+
+
+@pytest.mark.parametrize("difficulty,label", [
+    ("beginner", "Beginner"), ("casual", "Casual"), ("tough", "Tough"), ("master", "Master"),
+])
+def test_new_bot_levels_join_with_their_label(client, difficulty, label):
+    sid, host, token = _bot_game(client, difficulty=difficulty)
+    assert client.get(f"/api/session/{sid}").json()["black_username"] == f"Bot ({label})"
+
+
+def test_unknown_bot_difficulty_is_rejected(client):
+    host = f"player_h{uuid.uuid4().hex[:8]}"
+    sid = client.post("/api/session", json={}).json()["session_id"]
+    token = client.post(f"/api/session/{sid}/join", json={"player_id": host}).json()["player_token"]
+    r = client.post(f"/api/session/{sid}/join-bot", json={"difficulty": "impossible"},
+                    headers={"X-Player-Token": token})
+    assert r.status_code == 400
+
+
+# ── Locks are transaction-scoped (they must work behind a transaction pooler) ──
+
+def test_advisory_lock_excludes_others_and_releases_its_transaction():
+    from app.state import coordination
+
+    with coordination.advisory_lock("test:xact-lock") as first:
+        assert first
+        with coordination.advisory_lock("test:xact-lock") as second:
+            assert not second
+    with coordination.advisory_lock("test:xact-lock") as again:
+        assert again
+    # A connection handed back to the pool is not left inside a transaction.
+    conn = coordination._getconn()
+    try:
+        import psycopg2.extensions as ext
+        assert conn.get_transaction_status() == ext.TRANSACTION_STATUS_IDLE
+    finally:
+        coordination._putconn(conn)
+
+
+def test_many_lock_holders_publishing_at_once_do_not_exhaust_the_pool():
+    # Every lock holder keeps its connection and then publishes, which needs
+    # one more. With more holders than connections they used to wait on each
+    # other until PoolExhausted (seen with six bot games starting together).
+    from concurrent.futures import ThreadPoolExecutor
+    from app.state import coordination
+
+    def act(i):
+        with coordination.advisory_lock(f"test:burst:{i}", timeout=8) as acquired:
+            assert acquired
+            time.sleep(0.05)
+            coordination.publish(f"test:burst:{i}")
+        return True
+
+    started = time.monotonic()
+    with ThreadPoolExecutor(8) as pool:
+        assert all(pool.map(act, range(8)))
+    assert time.monotonic() - started < 5
