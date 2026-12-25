@@ -24,6 +24,11 @@ class Country(Enum):
     COLOMBIA = "COLOMBIA"
     NORMAL = "NORMAL"
 
+    # Members are singletons, so identity hashing is exact and far faster than
+    # Enum's default (a Python-level hash of the name). Engine search looks up
+    # dicts keyed by these enums millions of times per move.
+    __hash__ = object.__hash__
+
 class PieceType(Enum):
     """Chess piece types"""
     PAWN = "pawn"
@@ -33,10 +38,20 @@ class PieceType(Enum):
     QUEEN = "queen"
     KING = "king"
 
+    # Members are singletons, so identity hashing is exact and far faster than
+    # Enum's default (a Python-level hash of the name). Engine search looks up
+    # dicts keyed by these enums millions of times per move.
+    __hash__ = object.__hash__
+
 class Color(Enum):
     """Piece/player colors"""
     WHITE = "white"
     BLACK = "black"
+
+    # Members are singletons, so identity hashing is exact and far faster than
+    # Enum's default (a Python-level hash of the name). Engine search looks up
+    # dicts keyed by these enums millions of times per move.
+    __hash__ = object.__hash__
 
 @dataclass
 class Position:
