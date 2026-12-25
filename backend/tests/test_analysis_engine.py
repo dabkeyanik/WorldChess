@@ -204,3 +204,47 @@ def test_long_random_lines_unmake_exactly(white, black):
         state, key = snapshots.pop()
         assert position.engine.to_persistence_dict() == state
         assert position.hash == key == _search_key(position.engine)
+
+
+# White's h-pawn marches to h7, one capture (the g8 knight) from promoting.
+_PROMOTION_LINE = ["h2h4", "g7g5", "h4g5", "h7h6", "g5h6", "a7a6", "h6h7", "a6a5"]
+
+
+def _played_promotion_game(promotion, square="g8"):
+    from app.models.types import Move, PieceType, Position
+    engine = GameEngine(Country.NORMAL, Country.UK)
+    for uci in _PROMOTION_LINE:
+        assert engine.make_move(Move(Position.from_notation(uci[:2]), Position.from_notation(uci[2:])))
+    # The client sends the player's choice, as the promotion dialog does.
+    assert engine.make_move(Move(Position.from_notation("h7"), Position.from_notation(square), promotion))
+    return engine
+
+
+@pytest.mark.parametrize("promotion,square", [
+    ("queen", "g8"), ("knight", "g8"), ("rook", "g8"), (None, "g8"),
+])
+def test_games_with_a_promotion_replay_for_analysis(promotion, square):
+    from app.models.types import PieceType, Position
+    from app.services.analysis_engine import position_at_ply
+    chosen = PieceType(promotion) if promotion else None
+    engine = _played_promotion_game(chosen, square)
+
+    replayed = position_at_ply(engine, len(engine.move_history))
+
+    piece = replayed.board.get_piece(Position.from_notation(square))
+    assert piece.color == Color.WHITE
+    assert piece.type == (chosen or PieceType.QUEEN)
+    layout = lambda e: sorted((p.position.to_notation(), p.type.value, p.color.value)
+                              for c in Color for p in e.board.get_all_pieces(c))
+    assert layout(replayed) == layout(engine)
+
+
+def test_game_review_covers_moves_after_a_promotion():
+    from app.models.types import PieceType
+    from app.services.analysis_engine import review_game
+    engine = _played_promotion_game(PieceType.QUEEN)
+
+    review = review_game(engine)
+
+    # One analysis for the start position plus one per move, promotion included.
+    assert len(review["analyses"]) == len(engine.move_history) + 1

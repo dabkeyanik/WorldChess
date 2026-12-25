@@ -330,6 +330,22 @@ def _move_key(move: Move) -> Tuple[int, int, Optional[str]]:
             move.promotion_to.value if move.promotion_to else None)
 
 
+def _match_recorded(candidates, recorded: Move) -> Optional[Move]:
+    """Find the generated move a stored game move was made with.
+
+    Move generation never sets ``promotion_to`` (applying a promotion without
+    one makes a queen), while a stored move keeps the player's choice.  Match on
+    the squares and carry that choice over, as ``GameEngine.make_move`` does.
+    """
+    for move in candidates:
+        if move.from_pos == recorded.from_pos and move.to_pos == recorded.to_pos:
+            if recorded.promotion_to and recorded.promotion_to != move.promotion_to:
+                return Move(move.from_pos, move.to_pos, recorded.promotion_to, move.is_capture,
+                            move.is_en_passant, move.is_castle, move.is_explosion)
+            return move
+    return None
+
+
 def _to_tt(score: int, ply: int) -> int:
     """Store forced-result scores relative to the node, not the root."""
     if score >= MATE_BOUND: return score + ply
@@ -582,7 +598,7 @@ def _annotate(source: GameEngine, line: List[Move]) -> List[dict]:
     position = SearchPosition(source)
     out = []
     for move in line:
-        matched = next((m for m in position.moves() if _move_key(m) == _move_key(move)), None)
+        matched = _match_recorded(position.moves(), move)
         if not matched: break
         out.append(_payload(matched, position.engine))
         position.make(matched)
@@ -703,7 +719,7 @@ def position_at_ply(engine: GameEngine, ply: int) -> GameEngine:
     position = SearchPosition(GameEngine(engine.white_country, engine.black_country,
                                          engine.initial_time_seconds, engine.increment_seconds))
     for recorded, _ in engine.move_history[:ply]:
-        move = next((m for m in position.moves() if _move_key(m) == _move_key(recorded)), None)
+        move = _match_recorded(position.moves(), recorded)
         if move is None: raise ValueError("Stored game cannot be replayed under its variant rules")
         position.make(move)
     return GameEngine.from_persistence_dict(position.engine.to_persistence_dict())
@@ -721,15 +737,17 @@ def review_game(engine: GameEngine) -> dict:
         if not analyses:
             analyses.append(before)
         mover = replay.current_player
-        actual = next((m for p in replay.board.get_all_pieces(mover)
-                       for m in replay.get_effective_legal_moves(p)
-                       if _move_key(m) == _move_key(recorded)), None)
+        actual = _match_recorded((m for p in replay.board.get_all_pieces(mover)
+                                  for m in replay.get_effective_legal_moves(p)), recorded)
         if actual is None: break
         expected_before = .5 + .5 * math.tanh(before["score"] / 600)
         best = before.get("best_move")
         same = bool(best and best["from"] == actual.from_pos.to_notation() and best["to"] == actual.to_pos.to_notation())
+        # Searched moves promote to a queen by default, so a queen promotion is
+        # scored under the bare squares; an under-promotion has no root score.
+        promotion = actual.promotion_to if actual.promotion_to != PieceType.QUEEN else None
         actual_key = (actual.from_pos.to_notation() + actual.to_pos.to_notation() +
-                      (actual.promotion_to.value if actual.promotion_to else ""))
+                      (promotion.value if promotion else ""))
         actual_score = before.get("root_scores", {}).get(actual_key)
         if actual_score is None:
             # A timed iteration may not have completed. Do not invent a
