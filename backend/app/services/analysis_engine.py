@@ -10,9 +10,10 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import random
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Dict, Iterable, List, Optional, Tuple
 
 from ..models.engine import GameEngine
@@ -24,7 +25,11 @@ MATE = 100_000
 MATE_BOUND = MATE - 1000
 # Depth of the capture-only search below each leaf, counted from that leaf.
 MAX_QPLY = 4
-SEARCH_VERSION = "reversible-id-v2"
+# Search pruning (see _search). Module flags so tests and matches can compare.
+NULL_MOVE = True
+LATE_MOVE_REDUCTION = True
+MAX_PLY = 64
+SEARCH_VERSION = "pvs-lmr-null-v3"
 EVALUATION_VERSION = "variant-eval-v2"
 PIECE_VALUE = {
     PieceType.PAWN: 100, PieceType.KNIGHT: 320, PieceType.BISHOP: 335,
@@ -53,6 +58,12 @@ class UndoState:
     winner: Optional[Color]
     termination_reason: Optional[str]
     position_hash: int
+    # (square, previous code, previous placement code) for every square whose
+    # codes changed.
+    square_codes: List[Tuple[int, int, int]]
+    board_hash: int
+    place_hash: int
+    null: bool = False
 
 
 def _rule_snapshot(rules, pieces: Iterable[Piece]) -> dict:
@@ -86,27 +97,75 @@ def _freeze(value):
     return value
 
 
+# Zobrist codes, drawn lazily per (square, piece fields). In-process only, like
+# Python's own hash: use :func:`_hash_position` for anything stored elsewhere.
+_ZOBRIST: Dict[tuple, int] = {}
+_ZOBRIST_RNG = random.Random(0x5EA7C4)
+# Rule attributes fixed for the whole game; the countries are keyed separately.
+_STATIC_RULE_FIELDS = frozenset(("color", "country"))
+
+
+def _piece_code(square: int, piece: Optional[Piece]) -> int:
+    if piece is None:
+        return 0
+    fields = (square, piece.type, piece.color, piece.has_moved, piece.id)
+    code = _ZOBRIST.get(fields)
+    if code is None:
+        code = _ZOBRIST[fields] = _ZOBRIST_RNG.getrandbits(64)
+    return code
+
+
+def _place_code(square: int, color: str, kind: str, moved: bool) -> int:
+    """Code for one entry of a repetition key's ``pieces`` (no piece ids)."""
+    fields = ("placement", square, color, kind, moved)
+    code = _ZOBRIST.get(fields)
+    if code is None:
+        code = _ZOBRIST[fields] = _ZOBRIST_RNG.getrandbits(64)
+    return code
+
+
+def _piece_place_code(square: int, piece: Optional[Piece]) -> int:
+    if piece is None:
+        return 0
+    return _place_code(square, piece.color.value, piece.type.value, bool(piece.has_moved))
+
+
+def _turn_code(turn: str) -> int:
+    return _place_code(-1, turn, "", False)
+
+
+def _square_codes(engine: GameEngine) -> List[int]:
+    grid = engine.board.board
+    return [_piece_code(rank * 8 + file, grid[rank][file]) for rank in range(8) for file in range(8)]
+
+
+def _rule_key(rules) -> tuple:
+    state = rules.__dict__
+    if len(state) <= len(_STATIC_RULE_FIELDS):
+        return ()
+    return tuple(sorted((name, _freeze(value)) for name, value in state.items()
+                        if name not in _STATIC_RULE_FIELDS))
+
+
+def _state_hash(engine: GameEngine) -> int:
+    """Everything besides piece placement: side to move, en passant, rule state."""
+    ep = engine.board.en_passant_target
+    return hash((engine.white_country, engine.black_country, engine.current_player,
+                 (ep.file, ep.rank) if ep else None,
+                 _rule_key(engine.white_rules), _rule_key(engine.black_rules)))
+
+
 def _search_key(engine: GameEngine) -> int:
     """Fast in-process identity for the transposition table and repetition.
 
-    Not stable across processes (Python salts string hashes): use
+    Computed from scratch here; :class:`SearchPosition` keeps the same value up
+    to date incrementally. Not stable across processes: use
     :func:`_hash_position` for anything stored outside this process.
     """
-    squares = tuple(
-        None if piece is None else (piece.type, piece.color, piece.has_moved, piece.id)
-        for row in engine.board.board for piece in row
-    )
-    ep = engine.board.en_passant_target
-    return hash((engine.white_country, engine.black_country, engine.current_player, squares,
-                 (ep.file, ep.rank) if ep else None,
-                 _freeze(engine.white_rules.__dict__), _freeze(engine.black_rules.__dict__)))
-
-
-def _placement(engine: GameEngine) -> tuple:
-    """Piece placement and side to move, in the form ``_repetition_key`` uses."""
-    return (engine.current_player.value, tuple(sorted(
-        (p.color.value, p.type.value, p.position.to_notation(), bool(p.has_moved))
-        for color in (Color.WHITE, Color.BLACK) for p in engine.board.get_all_pieces(color))))
+    board_hash = 0
+    for code in _square_codes(engine):
+        board_hash ^= code
+    return board_hash ^ _state_hash(engine)
 
 
 def _apply_search_move(engine: GameEngine, move: Move) -> None:
@@ -188,20 +247,34 @@ class SearchPosition:
         # One boundary copy isolates analysis from gameplay. No recursive node
         # performs an engine deepcopy.
         self.engine = GameEngine.from_persistence_dict(source.to_persistence_dict())
-        self.hash = _search_key(self.engine)
+        self.codes = _square_codes(self.engine)
+        self.board_hash = 0
+        for code in self.codes:
+            self.board_hash ^= code
+        grid = self.engine.board.board
+        self.place_codes = [_piece_place_code(square, grid[square >> 3][square & 7])
+                            for square in range(64)]
+        self.place_hash = 0
+        for code in self.place_codes:
+            self.place_hash ^= code
+        self.hash = self.board_hash ^ _state_hash(self.engine)
         self.stack: List[UndoState] = []
         # Positions the real game has already reached. Steering back into one
         # lets the opponent claim a threefold repetition, so search scores it
         # as a draw.
         self.history = frozenset(getattr(self.engine, "position_counts", {}) or ())
-        # Cheap pre-check so most nodes never build the full repetition key.
+        # Cheap pre-check so most nodes never build the full repetition key:
+        # the placement part of each key, hashed like ``place_hash``.
         self.history_placements = set()
         for key in self.history:
             try:
                 data = json.loads(key)
-                self.history_placements.add(
-                    (data["turn"], tuple(sorted(tuple(piece) for piece in data["pieces"]))))
-            except (ValueError, KeyError, TypeError):
+                code = _turn_code(data["turn"])
+                for color, kind, square, moved in data["pieces"]:
+                    where = Position.from_notation(square)
+                    code ^= _place_code(where.rank * 8 + where.file, color, kind, bool(moved))
+                self.history_placements.add(code)
+            except (ValueError, KeyError, TypeError, IndexError):
                 self.history_placements = None  # unknown key format: always check fully
                 break
         self.reversible: List[bool] = []
@@ -213,33 +286,96 @@ class SearchPosition:
         return moves
 
     def make(self, move: Move) -> None:
-        self.reversible.append(_is_reversible(self.engine.board, move))
-        pieces = self.engine.board.get_all_pieces(Color.WHITE) + self.engine.board.get_all_pieces(Color.BLACK)
-        self.stack.append(UndoState(
-            grid=[row[:] for row in self.engine.board.board],
-            piece_fields=[(p, p.type, p.color, Position(p.position.file, p.position.rank),
-                           p.has_moved, p.id) for p in pieces],
+        board = self.engine.board
+        self.reversible.append(_is_reversible(board, move))
+        grid = [row[:] for row in board.board]
+        # Positions are never mutated in place (moves assign a new one), so
+        # keeping the reference is an exact snapshot.
+        fields = [(p, p.type, p.color, p.position, p.has_moved, p.id)
+                  for row in grid for p in row if p is not None]
+        pieces = [f[0] for f in fields]
+        undo = UndoState(
+            grid=grid,
+            piece_fields=fields,
             white_rules=_rule_snapshot(self.engine.white_rules, pieces),
             black_rules=_rule_snapshot(self.engine.black_rules, pieces),
-            en_passant=(Position(self.engine.board.en_passant_target.file,
-                                 self.engine.board.en_passant_target.rank)
-                        if self.engine.board.en_passant_target else None),
+            en_passant=board.en_passant_target,
             current_player=self.engine.current_player,
             game_over=self.engine.game_over,
             winner=self.engine.winner,
             termination_reason=self.engine.termination_reason,
             position_hash=self.hash,
-        ))
+            square_codes=[],
+            board_hash=self.board_hash,
+            place_hash=self.place_hash,
+        )
+        self.stack.append(undo)
         _apply_search_move(self.engine, move)
-        self.hash = _search_key(self.engine)
+        self._rehash(undo)
+
+    def _rehash(self, undo: UndoState) -> None:
+        """Update the Zobrist board hash for the squares the move touched.
+
+        A square is touched when its occupant changed, or when the piece on it
+        changed in place (a promotion, Ndongo's queen becoming its king).
+        """
+        now = self.engine.board.board
+        before = undo.grid
+        dirty = set()
+        for rank in range(8):
+            old_row, new_row = before[rank], now[rank]
+            for file in range(8):
+                if old_row[file] is not new_row[file]:
+                    dirty.add(rank * 8 + file)
+        for piece, kind, color, position, moved, piece_id in undo.piece_fields:
+            if (piece.type is not kind or piece.color is not color or piece.has_moved != moved
+                    or piece.id != piece_id or piece.position is not position):
+                dirty.add(position.rank * 8 + position.file)
+                dirty.add(piece.position.rank * 8 + piece.position.file)
+        codes, place_codes = self.codes, self.place_codes
+        board_hash, place_hash, changed = self.board_hash, self.place_hash, undo.square_codes
+        for square in dirty:
+            if 0 <= square < 64:
+                piece = now[square >> 3][square & 7]
+                code = _piece_code(square, piece)
+                place = _piece_place_code(square, piece)
+                if code != codes[square] or place != place_codes[square]:
+                    changed.append((square, codes[square], place_codes[square]))
+                    board_hash ^= codes[square] ^ code
+                    place_hash ^= place_codes[square] ^ place
+                    codes[square] = code
+                    place_codes[square] = place
+        self.board_hash = board_hash
+        self.place_hash = place_hash
+        self.hash = board_hash ^ _state_hash(self.engine)
+
+    def make_null(self) -> None:
+        """Pass the turn (null-move pruning). Nothing else changes."""
+        engine = self.engine
+        self.reversible.append(False)  # a repetition walk must not cross a pass
+        self.stack.append(UndoState(
+            grid=None, piece_fields=[], white_rules={}, black_rules={},
+            en_passant=engine.board.en_passant_target, current_player=engine.current_player,
+            game_over=engine.game_over, winner=engine.winner,
+            termination_reason=engine.termination_reason, position_hash=self.hash,
+            square_codes=[], board_hash=self.board_hash, place_hash=self.place_hash, null=True,
+        ))
+        engine.board.en_passant_target = None
+        engine.current_player = Color.BLACK if engine.current_player == Color.WHITE else Color.WHITE
+        self.hash = self.board_hash ^ _state_hash(engine)
 
     def unmake(self) -> None:
         undo = self.stack.pop()
         self.reversible.pop()
+        if undo.null:
+            self.engine.board.en_passant_target = undo.en_passant
+            self.engine.current_player = undo.current_player
+            self.hash = undo.position_hash
+            return
         for piece, kind, color, position, moved, piece_id in undo.piece_fields:
             piece.type, piece.color, piece.position = kind, color, position
             piece.has_moved, piece.id = moved, piece_id
-        self.engine.board.board = [row[:] for row in undo.grid]
+        self.engine.board.board = undo.grid  # the snapshot is used only here
         self.engine.board.en_passant_target = undo.en_passant
         self.engine.white_rules.__dict__.clear()
         self.engine.white_rules.__dict__.update(undo.white_rules)
@@ -249,6 +385,11 @@ class SearchPosition:
         self.engine.game_over, self.engine.winner = undo.game_over, undo.winner
         self.engine.termination_reason = undo.termination_reason
         self.hash = undo.position_hash
+        self.board_hash = undo.board_hash
+        self.place_hash = undo.place_hash
+        for square, code, place in undo.square_codes:
+            self.codes[square] = code
+            self.place_codes[square] = place
 
     def is_repetition(self) -> bool:
         """True when this node repeats an earlier position of the game or line.
@@ -264,7 +405,8 @@ class SearchPosition:
             index -= 1
         if index < 0 and self.stack:
             if (self.history_placements is not None
-                    and _placement(self.engine) not in self.history_placements):
+                    and self.place_hash ^ _turn_code(self.engine.current_player.value)
+                    not in self.history_placements):
                 return False
             return self.engine._repetition_key() in self.history
         return False
@@ -316,6 +458,11 @@ class Context:
     tt_hits: int = 0
     cutoffs: int = 0
     selective_depth: int = 0
+    # Quiet moves that caused a cutoff: two per ply, and a score per
+    # (side, from, to) across the whole search.
+    killers: List[List[Optional[tuple]]] = field(
+        default_factory=lambda: [[None, None] for _ in range(MAX_PLY + 1)])
+    history: Dict[tuple, int] = field(default_factory=dict)
 
     def tick(self, ply: int) -> None:
         self.nodes += 1
@@ -437,6 +584,16 @@ def _endgame_terms(engine: GameEngine, phase: float) -> int:
     return total
 
 
+def _square_values(kind: PieceType) -> List[int]:
+    """Material plus centralisation for ``kind`` on each square (rank * 8 + file)."""
+    weight = 5 if kind in (PieceType.KNIGHT, PieceType.BISHOP) else 2
+    return [MATERIAL[kind] + int((7 - (abs(file - 3.5) + abs(rank - 3.5))) * weight)
+            for rank in range(8) for file in range(8)]
+
+
+_PIECE_SQUARE = {kind: _square_values(kind) for kind in PieceType}
+
+
 def _evaluate(position: SearchPosition) -> int:
     engine = position.engine
     if engine.game_over:
@@ -447,13 +604,15 @@ def _evaluate(position: SearchPosition) -> int:
                        for p in engine.board.get_all_pieces(color) if p.type != PieceType.PAWN)
         phase = max(0.0, min(1.0, (OPENING_MATERIAL - non_pawn) / (OPENING_MATERIAL - ENDGAME_MATERIAL)))
         total += _endgame_terms(engine, phase)
+    white = Color.WHITE
+    for row in engine.board.board:
+        for piece in row:
+            if piece is not None:
+                position = piece.position
+                value = _PIECE_SQUARE[piece.type][position.rank * 8 + position.file]
+                total += value if piece.color is white else -value
     for color, sign in ((Color.WHITE, 1), (Color.BLACK, -1)):
         rules = engine.white_rules if color == Color.WHITE else engine.black_rules
-        for piece in engine.board.get_all_pieces(color):
-            value = MATERIAL[piece.type]
-            center = 7 - (abs(piece.position.file - 3.5) + abs(piece.position.rank - 3.5))
-            value += int(center * (5 if piece.type in (PieceType.KNIGHT, PieceType.BISHOP) else 2))
-            total += sign * value
         # Variant liabilities/progress which ordinary material misses.
         if hasattr(rules, "poisoned"):
             total -= sign * 90 * len(rules.poisoned)
@@ -466,10 +625,13 @@ def _evaluate(position: SearchPosition) -> int:
     return total
 
 
-def _ordered(position: SearchPosition, moves: List[Move], tt_move=None) -> List[Move]:
+def _ordered(position: SearchPosition, moves: List[Move], tt_move=None,
+             killers=(), history: Optional[Dict[tuple, int]] = None) -> List[Move]:
     board = position.engine.board
+    white = position.engine.current_player == Color.WHITE
     def priority(move: Move) -> int:
-        if tt_move and _move_key(move) == tt_move:
+        key = _move_key(move)
+        if tt_move and key == tt_move:
             return 1_000_000
         attacker = board.get_piece(move.from_pos)
         victim = board.get_piece(move.to_pos)
@@ -482,8 +644,27 @@ def _ordered(position: SearchPosition, moves: List[Move], tt_move=None) -> List[
             score += 17_000
         if move.is_castle:
             score += 700
+        if score < 17_000:
+            if key in killers:
+                score += 16_000 if key == killers[0] else 15_000
+            elif history:
+                score += min(14_000, history.get((white, key[0], key[1]), 0))
         return score
     return sorted(moves, key=priority, reverse=True)
+
+
+def _is_quiet(board, move: Move) -> bool:
+    return not (move.is_capture or move.is_en_passant or move.promotion_to or move.is_explosion
+                or move.is_castle or board.get_piece(move.to_pos) is not None)
+
+
+def _can_pass(position: SearchPosition) -> bool:
+    """Null-move pruning is unsafe when only pawns and the royal piece are
+    left (zugzwang is common there)."""
+    color = position.engine.current_player
+    return any(piece is not None and piece.color is color
+               and piece.type is not PieceType.PAWN and piece.type is not PieceType.KING
+               for row in position.engine.board.board for piece in row)
 
 
 def _quiescence(position: SearchPosition, alpha: int, beta: int, ctx: Context, ply: int,
@@ -539,13 +720,20 @@ def _quiescence(position: SearchPosition, alpha: int, beta: int, ctx: Context, p
 
 
 def _search(position: SearchPosition, depth: int, alpha: int, beta: int,
-            ctx: Context, ply: int = 0) -> Tuple[int, List[Move]]:
+            ctx: Context, ply: int = 0, allow_null: bool = True) -> Tuple[int, List[Move]]:
+    """Minimax alpha-beta (White maximises) with principal-variation search,
+    late-move reductions and null-move pruning.
+
+    Scores are exact inside (alpha, beta) and bounds outside it, so callers may
+    pass a zero-width window: (alpha, alpha + 1) to ask "can White beat alpha?"
+    or (beta - 1, beta) to ask "can Black get below beta?".
+    """
     ctx.tick(ply)
     if position.engine.game_over:
         return _terminal_score(position, ply), []
     if ply > 0 and position.is_repetition():
         return 0, []
-    if depth <= 0:
+    if depth <= 0 or ply >= MAX_PLY:
         return _quiescence(position, alpha, beta, ctx, ply)
     original_alpha, original_beta = alpha, beta
     entry = _TT.get(position.hash)
@@ -556,17 +744,56 @@ def _search(position: SearchPosition, depth: int, alpha: int, beta: int,
         if entry.bound == "lower": alpha = max(alpha, stored)
         elif entry.bound == "upper": beta = min(beta, stored)
         if alpha >= beta: return stored, []
-    moves = _ordered(position, position.moves(), entry.best if entry else None)
+    maximizing = position.engine.current_player == Color.WHITE
+
+    # Null move: if passing still leaves the side to move beyond the window,
+    # a real move would too. There is no check rule (royal pieces are simply
+    # captured), so passing while attacked just fails and costs a small search.
+    if (NULL_MOVE and allow_null and ply > 0 and depth >= 3
+            and -MATE_BOUND < alpha and beta < MATE_BOUND and _can_pass(position)):
+        static = _evaluate(position)
+        if (static >= beta) if maximizing else (static <= alpha):
+            reduction = 3 if depth >= 6 else 2
+            position.make_null()
+            try:
+                if maximizing:
+                    score, _ = _search(position, depth - 1 - reduction, beta - 1, beta, ctx, ply + 1, False)
+                else:
+                    score, _ = _search(position, depth - 1 - reduction, alpha, alpha + 1, ctx, ply + 1, False)
+            finally:
+                position.unmake()
+            if maximizing and score >= beta:
+                return beta, []
+            if not maximizing and score <= alpha:
+                return alpha, []
+
+    killers = ctx.killers[ply]
+    moves = _ordered(position, position.moves(), entry.best if entry else None,
+                     killers, ctx.history)
     if not moves:
         # The game rules end a position without legal moves as a draw.
         return 0, []
-    maximizing = position.engine.current_player == Color.WHITE
+    board = position.engine.board
     best = -INF if maximizing else INF
     best_move, best_line = None, []
-    for move in moves:
+    for index, move in enumerate(moves):
+        quiet = _is_quiet(board, move)
         position.make(move)
         try:
-            score, child = _search(position, depth - 1, alpha, beta, ctx, ply + 1)
+            if index == 0:
+                score, child = _search(position, depth - 1, alpha, beta, ctx, ply + 1)
+            else:
+                reduction = 0
+                if (LATE_MOVE_REDUCTION and depth >= 3 and index >= 3 and quiet
+                        and _move_key(move) not in killers):
+                    reduction = 1 if index < 8 or depth < 5 else 2
+                window = (alpha, alpha + 1) if maximizing else (beta - 1, beta)
+                score, child = _search(position, depth - 1 - reduction, *window, ctx, ply + 1)
+                improves = score > alpha if maximizing else score < beta
+                beyond = score >= beta if maximizing else score <= alpha
+                if improves and (reduction or not beyond):
+                    # Better than the first move so far: get its exact score.
+                    score, child = _search(position, depth - 1, alpha, beta, ctx, ply + 1)
         finally:
             position.unmake()
         if (maximizing and score > best) or (not maximizing and score < best):
@@ -575,6 +802,12 @@ def _search(position: SearchPosition, depth: int, alpha: int, beta: int,
         else: beta = min(beta, best)
         if alpha >= beta:
             ctx.cutoffs += 1
+            if quiet:
+                key = _move_key(move)
+                if key != killers[0]:
+                    killers[1], killers[0] = killers[0], key
+                side = (maximizing, key[0], key[1])
+                ctx.history[side] = ctx.history.get(side, 0) + depth * depth
             break
     bound = "upper" if best <= original_alpha else "lower" if best >= original_beta else "exact"
     _TT.put(TTEntry(position.hash, depth, _to_tt(best, ply), bound,
