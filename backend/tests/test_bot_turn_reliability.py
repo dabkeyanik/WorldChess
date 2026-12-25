@@ -30,5 +30,6 @@ def test_bot_timeout_falls_back_to_a_legal_move_and_persists():
 
     assert state["current_player"] == "white"
     assert session.engine.board.get_piece(Position.from_notation("a6")) is not None
-    save.assert_called_once_with(session.session_id)
+    # The mutated object itself is saved; saving by id could write a stale copy.
+    save.assert_called_once_with(session)
     notify.assert_called_once_with(session.session_id)

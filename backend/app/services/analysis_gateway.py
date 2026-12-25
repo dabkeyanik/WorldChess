@@ -28,6 +28,9 @@ SERVICE_URL = os.environ.get("ANALYSIS_SERVICE_URL", "").rstrip("/")
 SERVICE_SECRET = os.environ.get("ANALYSIS_SERVICE_SECRET", "")
 CACHE_TTL = int(os.environ.get("ANALYSIS_CACHE_TTL", str(30 * 24 * 60 * 60)))
 _LOCAL_ANALYSIS_SLOT = asyncio.Semaphore(1)
+# blake2b personalization is limited to 16 bytes; a longer value raised
+# ValueError on every analysis and review request.
+_CACHE_PERSON = b"WCAnalysis"
 
 
 def _canonical(payload: dict) -> bytes:
@@ -36,7 +39,7 @@ def _canonical(payload: dict) -> bytes:
 
 def _cache_key(operation: str, payload: dict) -> str:
     digest = hashlib.blake2b(_canonical(payload), digest_size=20,
-                             person=b"WorldChessAnalysis").hexdigest()
+                             person=_CACHE_PERSON).hexdigest()
     return f"analysis:v3:{operation}:{digest}"
 
 

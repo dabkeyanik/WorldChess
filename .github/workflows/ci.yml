@@ -8,6 +8,17 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: worldchess
+          POSTGRES_PASSWORD: worldchess
+          POSTGRES_DB: worldchess_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U worldchess"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -18,6 +29,11 @@ jobs:
       - run: pip install -r backend/requirements-dev.txt
       - run: python -m pytest tests -q
         working-directory: backend
+      - name: Endpoint integration tests (real Postgres)
+        run: python -m pytest tests_integration -q
+        working-directory: backend
+        env:
+          WORLDCHESS_TEST_DATABASE_URL: postgresql://worldchess:worldchess@localhost:5432/worldchess_test
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
