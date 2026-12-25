@@ -492,7 +492,7 @@ def _alpha_beta(
 _LEVELS = {
     1: {"depth": 1, "seconds": 0.3, "spread": 120},
     2: {"depth": 2, "seconds": 0.5, "spread": 80},
-    3: {"depth": 4, "seconds": 1.0, "spread": 0},
+    3: {"depth": 3, "seconds": 0.7, "spread": 0},
     4: {"depth": 10, "seconds": 2.5, "spread": 0},
 }
 
