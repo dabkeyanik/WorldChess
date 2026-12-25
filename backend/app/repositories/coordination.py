@@ -25,12 +25,17 @@ import psycopg2.pool
 log = logging.getLogger(__name__)
 
 _MAX_ANALYSIS_CACHE_ROWS = 5000
-# Supabase's session-mode pooler allows 15 client connections in total, and
-# during a deploy the old and new servers run side by side.  One server must
-# therefore stay at or under 7: this pool, UserDatabase's pool, the session
-# store's single connection and the event listener's single connection.
-# Session mode is required: _try_lock relies on session-level advisory locks
-# and EventListener on LISTEN.
+# Connection budget.  With one DATABASE_URL on Supabase's session-mode pooler
+# (15 client connections in total, shared by the old and new servers during a
+# deploy) one server process must stay at or under 7: this pool, UserDatabase's
+# pool, the session store's single connection and the event listener's single
+# connection.
+#
+# To run more processes, point DATABASE_URL at the transaction-mode pooler
+# (port 6543), which allows far more clients, and DATABASE_SESSION_URL at the
+# session-mode pooler. Only the event listener needs a session (LISTEN), so a
+# process then uses one session-mode connection.  Advisory locks are
+# transaction-scoped, which works on either pooler.
 _POOL_SIZE = int(os.environ.get("DB_POOL_COORDINATION", "3"))
 _NOTIFY_CHANNEL = "wc_events"
 # Without a working listener, streams fall back to checking the events table
@@ -44,13 +49,20 @@ class PoolExhausted(RuntimeError):
 
 
 class PostgresCoordination:
-    def __init__(self, dsn: str):
+    def __init__(self, dsn: str, session_dsn: Optional[str] = None):
         self._pool = psycopg2.pool.ThreadedConnectionPool(1, _POOL_SIZE, dsn)
         # psycopg2's pool raises immediately when every connection is checked
         # out.  Bursts of stream polls and lock holders should queue briefly
         # instead of turning into 500s.
         self._slots = threading.BoundedSemaphore(_POOL_SIZE)
+        # A lock holder keeps its connection and usually needs one more (to
+        # publish an update) before it lets go. If holders could take every
+        # connection, they would all wait for that one more: a deadlock that
+        # ends in PoolExhausted. Leave one connection that holders never take.
+        self._lock_slots = threading.BoundedSemaphore(max(1, _POOL_SIZE - 1))
         self._dsn = dsn
+        # LISTEN needs a real session: it cannot go through a transaction pooler.
+        self._session_dsn = session_dsn or dsn
         self._listener: Optional[EventListener] = None
         self._listener_lock = threading.Lock()
         self._init_db()
@@ -164,35 +176,50 @@ class PostgresCoordination:
             return int(row["id"]) if row else None
 
     def _try_lock(self, name: str):
-        """Return a connection holding the lock, or None if it is taken."""
+        """Return a connection holding the lock, or None if it is taken.
+
+        The lock is transaction-scoped and the transaction stays open while it
+        is held, so it lives on one server connection even behind a
+        transaction-mode pooler. Ending the transaction releases it.
+        """
         conn = self._getconn()
         try:
             with conn.cursor() as cur:
-                cur.execute("SELECT pg_try_advisory_lock(hashtext(%s))", (name,))
+                cur.execute("SELECT pg_try_advisory_xact_lock(hashtext(%s))", (name,))
                 got = bool(cur.fetchone()[0])
-            conn.commit()
         except Exception:
             conn.rollback()
             self._putconn(conn)
             raise
         if got:
             return conn
+        conn.rollback()
         self._putconn(conn)
         return None
 
     @contextmanager
     def advisory_lock(self, name: str, *, timeout: float = 0.0):
-        """Hold a session-level advisory lock on one pooled connection.
+        """Hold a transaction-scoped advisory lock on one pooled connection.
 
         With ``timeout`` > 0 the lock is retried until the deadline.  The
         connection is returned to the pool between attempts so waiters never
         starve the pool.  Yields whether the lock was acquired.
         """
         deadline = time.monotonic() + timeout
-        conn = self._try_lock(name)
-        while conn is None and time.monotonic() < deadline:
+        conn = None
+        while True:
+            if self._lock_slots.acquire(timeout=max(0.0, deadline - time.monotonic())):
+                try:
+                    conn = self._try_lock(name)
+                except Exception:
+                    self._lock_slots.release()
+                    raise
+                if conn is not None:
+                    break
+                self._lock_slots.release()
+            if time.monotonic() >= deadline:
+                break
             time.sleep(min(0.05, max(deadline - time.monotonic(), 0)))
-            conn = self._try_lock(name)
         if conn is None:
             yield False
             return
@@ -200,12 +227,11 @@ class PostgresCoordination:
             yield True
         finally:
             try:
-                with conn.cursor() as cur:
-                    cur.execute("SELECT pg_advisory_unlock(hashtext(%s))", (name,))
-                conn.commit()
+                conn.rollback()  # ends the transaction, releasing the lock
             except Exception:
-                conn.rollback()
+                pass
             self._putconn(conn)
+            self._lock_slots.release()
 
     def cache_get(self, key: str) -> Optional[dict]:
         now = time.time()
@@ -319,7 +345,7 @@ class EventListener:
 def _listener_for(coordination: "PostgresCoordination") -> EventListener:
     with coordination._listener_lock:
         if coordination._listener is None:
-            coordination._listener = EventListener(coordination._dsn)
+            coordination._listener = EventListener(coordination._session_dsn)
         return coordination._listener
 
 

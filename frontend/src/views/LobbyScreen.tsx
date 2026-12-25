@@ -6,6 +6,7 @@ import { GameSession } from '../models/game';
 import { gameAPI } from '../services/api';
 import { COUNTRY_DESCRIPTIONS } from '../models/countryDescriptions';
 import UiIcon from './UiIcon';
+import { BOT_LEVELS, BotLevel, DEFAULT_BOT_LEVEL, botLevelInfo, isBotLevel } from '../botLevels';
 import './LobbyScreen.css';
 
 interface LobbyEntry {
@@ -33,7 +34,7 @@ interface LobbyScreenProps {
   onDismissRejoin: () => void;
   onCreateSession: (timeSeconds?: number, incrementSeconds?: number) => void;
   onCreatePublicSession: (timeSeconds?: number, incrementSeconds?: number) => void;
-  onCreateBotGame: (difficulty: 'easy' | 'medium' | 'hard', timeSeconds?: number, incrementSeconds?: number) => void;
+  onCreateBotGame: (difficulty: BotLevel, timeSeconds?: number, incrementSeconds?: number) => void;
   onJoinSession: (sessionId: string) => void;
   onCancelSession: () => void;
   onReady: (country: string) => Promise<boolean>;
@@ -125,6 +126,7 @@ const TIME_CONTROLS: ReadonlyArray<readonly [string, string, string]> = [
   ['900+0', '15 min', 'Rapid'], ['900+10', '15 + 10', 'Classical'], ['1800+0', '30 min', 'Classical'],
 ];
 const TIME_CONTROL_KEY = 'worldchess_time_control';
+const BOT_LEVEL_KEY = 'worldchess_bot_level';
 
 const LobbyScreen: React.FC<LobbyScreenProps> = ({
   session,
@@ -149,7 +151,17 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
   onReady,
   onUnready,
 }) => {
-  const [difficulty, setDifficulty] = useState<'easy' | 'medium' | 'hard'>('medium');
+  const [difficulty, setDifficultyState] = useState<BotLevel>(() => {
+    try {
+      const saved = localStorage.getItem(BOT_LEVEL_KEY);
+      return isBotLevel(saved) ? saved : DEFAULT_BOT_LEVEL;
+    } catch { return DEFAULT_BOT_LEVEL; }
+  });
+  const setDifficulty = (value: BotLevel) => {
+    setDifficultyState(value);
+    try { localStorage.setItem(BOT_LEVEL_KEY, value); } catch { /* private mode */ }
+  };
+  const level = botLevelInfo(difficulty);
   const [timeControl, setTimeControlState] = useState(() => {
     try {
       const saved = localStorage.getItem(TIME_CONTROL_KEY);
@@ -468,35 +480,31 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 <span className={`diff-sel-icon difficulty-mark difficulty-mark--${difficulty}`} aria-hidden="true" />
                 <span className="diff-sel-text">
                   <span className="diff-sel-name">
-                    {difficulty.charAt(0).toUpperCase() + difficulty.slice(1)} Bot
+                    {level.label} Bot
                   </span>
-                  <span className="diff-sel-sub">
-                    {difficulty === 'easy' ? 'Good for learning' : difficulty === 'medium' ? 'Balanced challenge' : 'Expert level'}
-                  </span>
+                  <span className="diff-sel-sub">{level.desc}</span>
                 </span>
                 <span className="diff-sel-arrow">{diffOpen ? '▲' : '▼'}</span>
               </button>
               {diffOpen && (
                 <div className="diff-dropdown">
-                  {(['easy', 'medium', 'hard'] as const).map(d => (
+                  {BOT_LEVELS.map(({ key, label, desc }) => (
                     <button
-                      key={d}
+                      key={key}
                       type="button"
-                      className={`diff-option${difficulty === d ? ' diff-option--active' : ''}`}
-                      onClick={() => { setDifficulty(d); setDiffOpen(false); }}
+                      className={`diff-option${difficulty === key ? ' diff-option--active' : ''}`}
+                      onClick={() => { setDifficulty(key); setDiffOpen(false); }}
                     >
-                      <span className={`difficulty-mark difficulty-mark--${d}`} aria-hidden="true" />
-                      <span className="diff-opt-name">{d.charAt(0).toUpperCase() + d.slice(1)}</span>
-                      <span className="diff-opt-desc">
-                        {d === 'easy' ? 'Good for learning' : d === 'medium' ? 'Balanced challenge' : 'Expert level'}
-                      </span>
+                      <span className={`difficulty-mark difficulty-mark--${key}`} aria-hidden="true" />
+                      <span className="diff-opt-name">{label}</span>
+                      <span className="diff-opt-desc">{desc}</span>
                     </button>
                   ))}
                 </div>
               )}
             </div>
 
-            <button className="btn btn-start" onClick={() => launch(`${difficulty.charAt(0).toUpperCase() + difficulty.slice(1)} Bot`, 'practice', () => onCreateBotGame(difficulty, timeSeconds, incrementSeconds))}>
+            <button className="btn btn-start" onClick={() => launch(`${level.label} Bot`, 'practice', () => onCreateBotGame(difficulty, timeSeconds, incrementSeconds))}>
               Start bot match
             </button>
             </div></div>, document.body)}

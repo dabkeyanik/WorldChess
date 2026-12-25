@@ -515,9 +515,6 @@ def _proves_rematch_identity(session, player_id: str, previous_token: Optional[s
     return bool(color) and original.verify_player_token(color, previous_token)
 
 
-_DIFFICULTY_DEPTH = {"easy": 2, "medium": 3, "hard": 4}
-
-
 class JoinBotRequest(BaseModel):
     difficulty: str = "medium"
 
@@ -536,7 +533,10 @@ def join_bot(request: Request, session_id: str, body: JoinBotRequest = JoinBotRe
             raise HTTPException(status_code=400, detail="Join the session before adding a bot")
         if not session.verify_player_token(host_color, request.headers.get("x-player-token")):
             raise HTTPException(status_code=403, detail="Only the player who created this game can add a bot")
-        diff_label = body.difficulty.capitalize()
+        if body.difficulty not in _bot.BOT_LEVELS:
+            raise HTTPException(status_code=400, detail="Unknown bot difficulty")
+        level = _bot.BOT_LEVELS[body.difficulty]
+        diff_label = level["label"]
         if session.white_player_id:
             session.black_player_id = BOT_PLAYER_ID
             session.bot_color = "black"
@@ -545,7 +545,8 @@ def join_bot(request: Request, session_id: str, body: JoinBotRequest = JoinBotRe
             session.white_player_id = BOT_PLAYER_ID
             session.bot_color = "white"
             session.white_username = f"Bot ({diff_label})"
-        session.bot_depth = _DIFFICULTY_DEPTH.get(body.difficulty, 3)
+        session.bot_level = body.difficulty
+        session.bot_depth = level["legacy"]
         session.touch()
         session_manager.save(session)
         notify_session(session_id)
@@ -872,6 +873,7 @@ def rematch(request: Request, session_id: str, body: RematchRequest):
             new_session.rematch_of = session.session_id
             new_session.bot_color = bot_color
             new_session.bot_depth = getattr(session, 'bot_depth', 3)
+            new_session.bot_level = _bot.session_level(session)
             # Keep the bot's label, e.g. "Bot (Medium)", across rematches.
             new_session.white_username = ((session.white_username or "Bot") if bot_color == "white" else
                                           session.white_username or _resolve_username(human_id))
@@ -1052,12 +1054,20 @@ class BotMoveRequest(BaseModel):
 @router.post("/session/{session_id}/bot-move")
 @limiter.limit("60/minute")
 async def bot_move(request: Request, session_id: str, body: BotMoveRequest):
+    session = await asyncio.to_thread(session_manager.reload_from_db, session_id)
+    if not session or not session.engine:
+        raise HTTPException(status_code=404, detail="Session not found")
+    _verify_bot_turn_caller(session, body.bot_color, request)
+    # Think without the game's lock: holding it (and the pooled database
+    # connection behind it) through a search of up to several seconds would
+    # let a few bot games exhaust the pool. The move is applied under the lock
+    # only if the game has not moved on in the meantime.
+    choice = await _choose_bot_move(session_id, session, body)
     async with _session_mutation_lock(session_id):
-        session = await asyncio.to_thread(session_manager.reload_from_db, session_id)
-        if not session or not session.engine:
+        fresh = await asyncio.to_thread(session_manager.reload_from_db, session_id)
+        if not fresh or not fresh.engine:
             raise HTTPException(status_code=404, detail="Session not found")
-        _verify_bot_turn_caller(session, body.bot_color, request)
-        return await _bot_move_impl(session_id, body, session)
+        return _apply_bot_move(session_id, fresh, choice)
 
 
 def _verify_bot_turn_caller(session, bot_color: str, request: Request) -> None:
@@ -1069,11 +1079,15 @@ def _verify_bot_turn_caller(session, bot_color: str, request: Request) -> None:
         raise HTTPException(status_code=403, detail="Invalid player seat credential")
 
 
-async def _bot_move_impl(session_id: str, body: BotMoveRequest, session=None):
-    if session is None:
-        session = session_manager.get_session(session_id)
-    if not session or not session.engine:
-        raise HTTPException(status_code=404, detail="Session not found")
+class _BotChoice:
+    __slots__ = ("color", "move", "plies", "boss_square")
+
+    def __init__(self, color, move, plies, boss_square):
+        self.color, self.move, self.plies, self.boss_square = color, move, plies, boss_square
+
+
+async def _choose_bot_move(session_id: str, session, body: BotMoveRequest) -> _BotChoice:
+    """Search a private snapshot of the game for the bot's move. Takes no lock."""
     if session.engine.game_over:
         raise HTTPException(status_code=400, detail="Game is already over")
 
@@ -1081,32 +1095,39 @@ async def _bot_move_impl(session_id: str, body: BotMoveRequest, session=None):
     if session.engine.current_player != bot_color:
         raise HTTPException(status_code=400, detail="It is not the bot's turn")
 
-    # Auto-select a random cartel boss for Colombia if the bot hasn't chosen one yet
-    rules = session.engine.white_rules if bot_color == Color.WHITE else session.engine.black_rules
-    if hasattr(rules, "cartel_boss") and not rules.cartel_boss_selected:
-        eligible = [p for p in session.engine.board.get_all_pieces(bot_color)
-                    if p.type not in (PieceType.QUEEN, PieceType.KING)]
-        if eligible:
-            rules.set_cartel_boss(_random.choice(eligible))
-
     # Search a private snapshot.  Even if a future evaluator accidentally
     # mutates its input, the authoritative session board cannot be damaged.
     search_engine = GameEngine.from_persistence_dict(session.engine.to_persistence_dict())
-    pieces_before = (
-        len(session.engine.board.get_all_pieces(Color.WHITE)),
-        len(session.engine.board.get_all_pieces(Color.BLACK)),
-    )
+
+    # Colombia: the bot secretly picks its Cartel Boss before its first move.
+    # Chosen on the snapshot now; recorded on the real game when the move is.
+    boss_square = None
+    rules = search_engine.white_rules if bot_color == Color.WHITE else search_engine.black_rules
+    if hasattr(rules, "cartel_boss") and not rules.cartel_boss_selected:
+        eligible = [p for p in search_engine.board.get_all_pieces(bot_color)
+                    if p.type not in (PieceType.QUEEN, PieceType.KING)]
+        if eligible:
+            boss = _random.choice(eligible)
+            rules.set_cartel_boss(boss)
+            boss_square = boss.position.to_notation()
+
+    level = _bot.session_level(session)
+    # Leave room past the level's own thinking time (Master thinks 6 s) for
+    # the instant-win check and waiting for a free search slot. The search
+    # itself shortens its think to finish before this deadline.
+    timeout = max(10.0, _bot.search_seconds(level) + 8.0)
+    deadline = time.monotonic() + timeout
     try:
         result = await asyncio.wait_for(
-            _bot.pick_move(search_engine, bot_color, depth=getattr(session, 'bot_depth', 3)),
-            timeout=10.0,
+            _analysis_gateway.bot_move(search_engine, bot_color, level, deadline),
+            timeout=timeout,
         )
     except asyncio.TimeoutError:
         # A bot turn must never strand a game. Search is already cooperative,
         # but this outer deadline also covers executor starvation or an
         # unexpected variant branch. Fall back to a legal random move.
         event("bot.search_timeout", session_id=session_id, color=bot_color.value,
-              depth=getattr(session, 'bot_depth', 3))
+              level=level)
         result = _bot._random_move(search_engine, bot_color)
     except RuntimeError as e:
         raise HTTPException(status_code=503, detail=str(e))
@@ -1120,28 +1141,58 @@ async def _bot_move_impl(session_id: str, body: BotMoveRequest, session=None):
                     promotion_to=promotion)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Bot returned malformed move: {e}")
+    event("bot.choice", session_id=session_id, color=bot_color.value, level=level)
+    return _BotChoice(bot_color, move, len(session.engine.move_history), boss_square)
 
-    if not session.engine.make_move(move):
+
+def _apply_bot_move(session_id: str, session, choice: _BotChoice):
+    """Play a chosen bot move on the authoritative game, if it is still current."""
+    engine = session.engine
+    if (engine.game_over or engine.current_player != choice.color
+            or len(engine.move_history) != choice.plies):
+        raise HTTPException(status_code=409, detail="The game moved on while the bot was thinking")
+
+    rules = engine.white_rules if choice.color == Color.WHITE else engine.black_rules
+    if choice.boss_square and hasattr(rules, "cartel_boss") and not rules.cartel_boss_selected:
+        boss = engine.board.get_piece(Position.from_notation(choice.boss_square))
+        if boss is not None:
+            rules.set_cartel_boss(boss)
+
+    pieces_before = (
+        len(engine.board.get_all_pieces(Color.WHITE)),
+        len(engine.board.get_all_pieces(Color.BLACK)),
+    )
+    if not engine.make_move(choice.move):
         raise HTTPException(status_code=500, detail="Bot returned an illegal move")
 
+    from_sq, to_sq = choice.move.from_pos.to_notation(), choice.move.to_pos.to_notation()
     pieces_after = (
-        len(session.engine.board.get_all_pieces(Color.WHITE)),
-        len(session.engine.board.get_all_pieces(Color.BLACK)),
+        len(engine.board.get_all_pieces(Color.WHITE)),
+        len(engine.board.get_all_pieces(Color.BLACK)),
     )
-    event("bot.board_integrity", session_id=session_id, color=bot_color.value,
+    event("bot.board_integrity", session_id=session_id, color=choice.color.value,
           pieces_before=pieces_before, pieces_after=pieces_after,
           from_square=from_sq, to_square=to_sq)
 
-    if session.engine.game_over:
+    if engine.game_over:
         session.status = "finished"
         _apply_elo(session)
     session.touch()
     session_manager.save(session)
     notify_session(session_id)
-    event("bot.move", session_id=session_id, color=bot_color.value,
-          from_square=from_sq, to_square=to_sq,
-          difficulty_depth=getattr(session, 'bot_depth', 3))
-    return session.engine.get_game_state()
+    event("bot.move", session_id=session_id, color=choice.color.value,
+          from_square=from_sq, to_square=to_sq, level=_bot.session_level(session))
+    return engine.get_game_state()
+
+
+async def _bot_move_impl(session_id: str, body: BotMoveRequest, session=None):
+    """Choose and play the bot's move on ``session`` (no lock; tests and tools)."""
+    if session is None:
+        session = session_manager.get_session(session_id)
+    if not session or not session.engine:
+        raise HTTPException(status_code=404, detail="Session not found")
+    choice = await _choose_bot_move(session_id, session, body)
+    return _apply_bot_move(session_id, session, choice)
 
 
 @router.delete("/session/{session_id}")

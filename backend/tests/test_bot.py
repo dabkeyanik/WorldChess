@@ -63,7 +63,8 @@ def test_medium_bot_does_not_repeat_observed_knight_blunder():
 def _full_medium_depth(monkeypatch):
     """Let medium finish its depth, so a busy test machine can't change the move."""
     from app.services import bot
-    monkeypatch.setitem(bot._LEVELS, 3, {**bot._LEVELS[3], "seconds": 60})
+    monkeypatch.setitem(bot.BOT_LEVELS, "medium",
+                        {**bot.BOT_LEVELS["medium"], "seconds": 60, "nodes": None})
 
 
 def analyze_position_exact(engine: GameEngine) -> dict:
@@ -182,7 +183,7 @@ def test_difficulty_levels_map_to_analysis_search_limits():
     from app.services.bot import _level
     assert _level(1)["spread"] > 0 and _level(2)["spread"] > 0
     assert _level(3)["spread"] == 0 and _level(4)["spread"] == 0
-    assert _level(2)["seconds"] < _level(3)["seconds"] < _level(4)["seconds"]
+    assert _level(2)["depth"] < _level(3)["depth"] < _level(4)["depth"]
     assert _level(99) == _level(4) and _level(0) == _level(1)
 
 

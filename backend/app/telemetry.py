@@ -6,6 +6,13 @@ import time
 from typing import Any
 
 log = logging.getLogger("worldchess.events")
+# Nothing configures logging for the app, and Python drops INFO records by
+# default, so give the events their own handler (stderr, which Render keeps).
+if not log.handlers:
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("%(message)s"))
+    log.addHandler(_handler)
+    log.setLevel(logging.INFO)
 
 
 def event(name: str, **fields: Any) -> None:

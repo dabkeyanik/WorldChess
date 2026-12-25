@@ -28,6 +28,9 @@ COPY --from=frontend-builder /app/frontend/dist /app/frontend/dist
 ENV DEV=0
 ENV PORT=8000
 ENV WORKERS=1
+# Bot searches run in a low-priority process so the site stays responsive
+# while a bot thinks (see backend/bot_worker.py).
+ENV BOT_WORKER=process
 ENV ALLOWED_ORIGINS=*
 # Required at runtime (set in Render / Railway / Fly.io dashboard):
 #   DATABASE_URL        — Supabase Postgres connection string

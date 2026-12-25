@@ -13,6 +13,7 @@ import UiIcon from '../views/UiIcon';
 import AuthScreen from '../views/AuthScreen';
 import UsernameScreen from '../views/UsernameScreen';
 import ProfilePage from '../views/ProfilePage';
+import { BotLevel, DEFAULT_BOT_LEVEL } from '../botLevels';
 const FriendsPanel = React.lazy(() => import('../views/FriendsPanel'));
 const CountryCodex = React.lazy(() => import('../views/CountryCodex'));
 const Leaderboard = React.lazy(() => import('../views/Leaderboard'));
@@ -453,7 +454,7 @@ const App: React.FC = () => {
     }
   };
 
-  const handleCreateBotGame = async (difficulty: 'easy' | 'medium' | 'hard' = 'medium', timeSeconds = 900, incrementSeconds = 0) => {
+  const handleCreateBotGame = async (difficulty: BotLevel = DEFAULT_BOT_LEVEL, timeSeconds = 900, incrementSeconds = 0) => {
     setError('');
     try {
       const sessionId = await gameAPI.createSession(timeSeconds, incrementSeconds);
