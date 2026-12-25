@@ -2,6 +2,7 @@
 
 import axios, { AxiosInstance } from 'axios';
 import { GameState, GameSession } from '../models/game';
+import { BotLevel, DEFAULT_BOT_LEVEL } from '../botLevels';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || '/api';
 const seatTokenKey = (sessionId: string) => `worldchess_seat_token_${sessionId}`;
@@ -260,13 +261,13 @@ class GameAPI {
     return res.data.leaderboard;
   }
 
-  async joinBot(sessionId: string, difficulty: 'easy' | 'medium' | 'hard' = 'medium'): Promise<{ bot_color: string }> {
+  async joinBot(sessionId: string, difficulty: BotLevel = DEFAULT_BOT_LEVEL): Promise<{ bot_color: string }> {
     const response = await this.api.post(`/session/${sessionId}/join-bot`, { difficulty });
     return response.data;
   }
 
   async botMove(sessionId: string, botColor: string): Promise<GameState> {
-    const response = await this.api.post(`/session/${sessionId}/bot-move`, { bot_color: botColor }, { timeout: 12000 });
+    const response = await this.api.post(`/session/${sessionId}/bot-move`, { bot_color: botColor }, { timeout: 20000 });
     return response.data;
   }
 }

@@ -58,6 +58,8 @@ class GameSession:
         self.draw_offered_by: Optional[str] = None
         self.bot_color: Optional[str] = None
         self.bot_depth: int = 3
+        # Named level (see bot.BOT_LEVELS); bot_depth stays for older readers.
+        self.bot_level: Optional[str] = None
         self.public: bool = False
         self.white_username: Optional[str] = None
         self.black_username: Optional[str] = None
@@ -183,6 +185,7 @@ class GameSession:
             "draw_offered_by": self.draw_offered_by,
             "bot_color": self.bot_color,
             "bot_depth": self.bot_depth,
+            "bot_level": getattr(self, "bot_level", None),
             "public": self.public,
             "white_username": self.white_username,
             "black_username": self.black_username,
@@ -228,6 +231,7 @@ def _meta_dict(s: GameSession) -> dict:
         "draw_offered_by": s.draw_offered_by,
         "bot_color": s.bot_color,
         "bot_depth": s.bot_depth,
+        "bot_level": getattr(s, "bot_level", None),
         "public": s.public,
         "white_username": s.white_username,
         "black_username": s.black_username,

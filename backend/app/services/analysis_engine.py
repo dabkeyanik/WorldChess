@@ -458,6 +458,8 @@ class Context:
     tt_hits: int = 0
     cutoffs: int = 0
     selective_depth: int = 0
+    # Stop after this many nodes (search plus quiescence); None means no cap.
+    node_limit: Optional[int] = None
     # Quiet moves that caused a cutoff: two per ply, and a score per
     # (side, from, to) across the whole search.
     killers: List[List[Optional[tuple]]] = field(
@@ -467,7 +469,8 @@ class Context:
     def tick(self, ply: int) -> None:
         self.nodes += 1
         self.selective_depth = max(self.selective_depth, ply)
-        if self.nodes & 255 == 0 and (time.monotonic() >= self.deadline or (self.cancel and self.cancel.is_set())):
+        if self.nodes & 255 == 0 and (time.monotonic() >= self.deadline or (self.cancel and self.cancel.is_set())
+                                      or (self.node_limit is not None and self.nodes >= self.node_limit)):
             raise SearchExpired()
 
 
@@ -856,24 +859,27 @@ def _root_window(scored: List[Tuple[int, Move, List[Move], bool]], line_count: i
 
 def analyze_position(engine: GameEngine, max_depth: int = 4, time_limit: float = 3.0,
                      cancel_event: Optional[threading.Event] = None, multipv: int = 5,
-                     exact_roots: bool = False) -> dict:
+                     exact_roots: bool = False, max_nodes: Optional[int] = None) -> dict:
     """Iterative-deepening MultiPV analysis; publishes completed iterations only.
 
     Root moves that cannot reach the top ``multipv`` lines are refuted with a
     narrow window and left out of ``root_scores``. ``exact_roots`` scores every
     root move exactly, for callers that grade moves outside the top lines.
+    ``max_nodes`` caps the work as well as the time, so a bot plays the same
+    on a fast or a busy machine.
     """
     started = time.monotonic()
     position = SearchPosition(engine)
     requested = max(1, min(max_depth, 10))
     line_count = max(1, min(multipv, 5))
     cache_key = (position.hash, _history_digest(position.engine), requested, line_count,
-                 exact_roots)
+                 exact_roots, max_nodes)
     with _CACHE_LOCK:
         cached = _CACHE.get(cache_key)
     if cached:
         return {**cached, "cache_hit": True, "elapsed_ms": 0}
-    ctx = Context(started + max(.15, min(time_limit, 15.0)), cancel_event, _TT.new_search())
+    ctx = Context(started + max(.15, min(time_limit, 15.0)), cancel_event, _TT.new_search(),
+                  node_limit=max_nodes)
     roots = position.moves()
     maximizing = engine.current_player == Color.WHITE
     tt = _TT.get(position.hash)
