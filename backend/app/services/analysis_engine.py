@@ -7,8 +7,8 @@ deep-copying a ``GameEngine`` at every node.
 
 from __future__ import annotations
 
-import copy
 import hashlib
+import json
 import math
 import threading
 import time
@@ -30,6 +30,11 @@ PIECE_VALUE = {
     PieceType.PAWN: 100, PieceType.KNIGHT: 320, PieceType.BISHOP: 335,
     PieceType.ROOK: 510, PieceType.QUEEN: 930, PieceType.KING: 20_000,
 }
+# Material for the evaluation. A king-type piece is worth nothing as material:
+# losing the royal piece ends the game, which search scores directly, and
+# countries without a king (Ndongo) must not start 200 pawns behind or gain
+# 200 pawns when a captured queen turns their other queen into a king.
+MATERIAL = {**PIECE_VALUE, PieceType.KING: 0}
 
 
 class SearchExpired(Exception):
@@ -51,10 +56,57 @@ class UndoState:
 
 
 def _rule_snapshot(rules, pieces: Iterable[Piece]) -> dict:
-    # Rule state is tiny, but may point at a live piece (Colombia/Australia).
-    # Preserve those identities while copying only containers and counters.
-    memo = {id(piece): piece for piece in pieces}
-    return copy.deepcopy(rules.__dict__, memo)
+    """Copy rule state for unmake without a deepcopy.
+
+    Rule state is counters, squares and references to live pieces (Colombia's
+    Cartel Boss, Australia's poisoned pieces), which unmake restores in place.
+    The only nested mutable state is a list of dicts (Australia's poison
+    entries), so copying lists and dicts one level down is exact.
+    """
+    out = {}
+    for name, value in rules.__dict__.items():
+        if isinstance(value, list):
+            value = [dict(item) if isinstance(item, dict) else item for item in value]
+        elif isinstance(value, dict):
+            value = dict(value)
+        out[name] = value
+    return out
+
+
+def _freeze(value):
+    """Hashable, position-only view of a rule-state value."""
+    if isinstance(value, Piece):
+        return ("piece", value.position.rank * 8 + value.position.file)
+    if isinstance(value, Position):
+        return (value.file, value.rank)
+    if isinstance(value, (list, tuple)):
+        return tuple(_freeze(item) for item in value)
+    if isinstance(value, dict):
+        return tuple(sorted((key, _freeze(item)) for key, item in value.items()))
+    return value
+
+
+def _search_key(engine: GameEngine) -> int:
+    """Fast in-process identity for the transposition table and repetition.
+
+    Not stable across processes (Python salts string hashes): use
+    :func:`_hash_position` for anything stored outside this process.
+    """
+    squares = tuple(
+        None if piece is None else (piece.type, piece.color, piece.has_moved, piece.id)
+        for row in engine.board.board for piece in row
+    )
+    ep = engine.board.en_passant_target
+    return hash((engine.white_country, engine.black_country, engine.current_player, squares,
+                 (ep.file, ep.rank) if ep else None,
+                 _freeze(engine.white_rules.__dict__), _freeze(engine.black_rules.__dict__)))
+
+
+def _placement(engine: GameEngine) -> tuple:
+    """Piece placement and side to move, in the form ``_repetition_key`` uses."""
+    return (engine.current_player.value, tuple(sorted(
+        (p.color.value, p.type.value, p.position.to_notation(), bool(p.has_moved))
+        for color in (Color.WHITE, Color.BLACK) for p in engine.board.get_all_pieces(color))))
 
 
 def _apply_search_move(engine: GameEngine, move: Move) -> None:
@@ -136,12 +188,22 @@ class SearchPosition:
         # One boundary copy isolates analysis from gameplay. No recursive node
         # performs an engine deepcopy.
         self.engine = GameEngine.from_persistence_dict(source.to_persistence_dict())
-        self.hash = _hash_position(self.engine)
+        self.hash = _search_key(self.engine)
         self.stack: List[UndoState] = []
         # Positions the real game has already reached. Steering back into one
         # lets the opponent claim a threefold repetition, so search scores it
         # as a draw.
         self.history = frozenset(getattr(self.engine, "position_counts", {}) or ())
+        # Cheap pre-check so most nodes never build the full repetition key.
+        self.history_placements = set()
+        for key in self.history:
+            try:
+                data = json.loads(key)
+                self.history_placements.add(
+                    (data["turn"], tuple(sorted(tuple(piece) for piece in data["pieces"]))))
+            except (ValueError, KeyError, TypeError):
+                self.history_placements = None  # unknown key format: always check fully
+                break
         self.reversible: List[bool] = []
 
     def moves(self) -> List[Move]:
@@ -169,7 +231,7 @@ class SearchPosition:
             position_hash=self.hash,
         ))
         _apply_search_move(self.engine, move)
-        self.hash = _hash_position(self.engine)
+        self.hash = _search_key(self.engine)
 
     def unmake(self) -> None:
         undo = self.stack.pop()
@@ -201,6 +263,9 @@ class SearchPosition:
                 return True
             index -= 1
         if index < 0 and self.stack:
+            if (self.history_placements is not None
+                    and _placement(self.engine) not in self.history_placements):
+                return False
             return self.engine._repetition_key() in self.history
         return False
 
@@ -286,20 +351,92 @@ def _terminal_score(position: SearchPosition, ply: int) -> int:
     return score
 
 
+ENDGAME_TERMS = False
+# Bonus for a passed pawn by squares already advanced (index 0 = not moved).
+PASSED_PAWN = (0, 10, 20, 35, 60, 100, 150, 150)
+# Non-pawn material (both sides) at which a position counts as a full endgame.
+ENDGAME_MATERIAL = 1300
+OPENING_MATERIAL = 6000
+
+
+def _pawn_plan(rules, color: Color) -> Optional[Tuple[int, int, float]]:
+    """(start rank, direction, value of promoting) for this country's pawns.
+
+    ``None`` when pawns never promote (Mexico).
+    """
+    country = rules.country.name
+    if country == "MEXICO":
+        return None
+    white = color == Color.WHITE
+    if country == "AUSTRALIA":
+        return (4, -1, 1.0) if white else (3, 1, 1.0)
+    if country == "JAPAN":
+        # Promotes a rank early, and only to a bishop.
+        return (2, 1, .5) if white else (5, -1, .5)
+    return (1, 1, 1.0) if white else (6, -1, 1.0)
+
+
+def _endgame_terms(engine: GameEngine, phase: float) -> int:
+    """Pawn races and mating technique, both fading in as material comes off."""
+    board = engine.board
+    total = 0
+    pawns = {color: [p for p in board.get_all_pieces(color) if p.type == PieceType.PAWN]
+             for color in (Color.WHITE, Color.BLACK)}
+    for color, sign in ((Color.WHITE, 1), (Color.BLACK, -1)):
+        rules = engine.white_rules if color == Color.WHITE else engine.black_rules
+        plan = _pawn_plan(rules, color)
+        if plan is None:
+            continue
+        start, direction, worth = plan
+        enemy = pawns[Color.BLACK if color == Color.WHITE else Color.WHITE]
+        for pawn in pawns[color]:
+            file, rank = pawn.position.file, pawn.position.rank
+            steps = max(0, min(7, (rank - start) * direction))
+            blocked = any(abs(e.position.file - file) <= 1 and
+                          (e.position.rank - rank) * direction > 0 for e in enemy)
+            bonus = PASSED_PAWN[steps] if not blocked else PASSED_PAWN[steps] // 4
+            total += sign * int(bonus * worth * (.35 + .65 * phase))
+
+    if phase > 0:
+        # Mop-up: the side ahead drives the enemy royal piece to the edge and
+        # brings its own royal piece closer, which is how lone pieces mate.
+        material = {color: sum(MATERIAL[p.type] for p in board.get_all_pieces(color))
+                    for color in (Color.WHITE, Color.BLACK)}
+        lead = material[Color.WHITE] - material[Color.BLACK]
+        if abs(lead) >= 250:
+            strong = Color.WHITE if lead > 0 else Color.BLACK
+            weak = Color.BLACK if strong == Color.WHITE else Color.WHITE
+            strong_rules = engine.white_rules if strong == Color.WHITE else engine.black_rules
+            weak_rules = engine.white_rules if weak == Color.WHITE else engine.black_rules
+            weak_royal = weak_rules.find_royal_piece(board)
+            strong_royal = strong_rules.find_royal_piece(board)
+            if weak_royal is not None:
+                wf, wr = weak_royal.position.file, weak_royal.position.rank
+                edge = int(abs(wf - 3.5) + abs(wr - 3.5))  # 1 (centre) .. 7 (corner)
+                score = 12 * edge
+                if strong_royal is not None:
+                    gap = abs(strong_royal.position.file - wf) + abs(strong_royal.position.rank - wr)
+                    score += 5 * (14 - gap)
+                total += (1 if strong == Color.WHITE else -1) * int(score * phase)
+    return total
+
+
 def _evaluate(position: SearchPosition) -> int:
     engine = position.engine
     if engine.game_over:
         return MATE if engine.winner == Color.WHITE else -MATE if engine.winner == Color.BLACK else 0
     total = 10 if engine.current_player == Color.WHITE else -10
+    if ENDGAME_TERMS:
+        non_pawn = sum(MATERIAL[p.type] for color in (Color.WHITE, Color.BLACK)
+                       for p in engine.board.get_all_pieces(color) if p.type != PieceType.PAWN)
+        phase = max(0.0, min(1.0, (OPENING_MATERIAL - non_pawn) / (OPENING_MATERIAL - ENDGAME_MATERIAL)))
+        total += _endgame_terms(engine, phase)
     for color, sign in ((Color.WHITE, 1), (Color.BLACK, -1)):
         rules = engine.white_rules if color == Color.WHITE else engine.black_rules
-        royal = rules.find_royal_piece(engine.board)
         for piece in engine.board.get_all_pieces(color):
-            value = PIECE_VALUE[piece.type]
+            value = MATERIAL[piece.type]
             center = 7 - (abs(piece.position.file - 3.5) + abs(piece.position.rank - 3.5))
             value += int(center * (5 if piece.type in (PieceType.KNIGHT, PieceType.BISHOP) else 2))
-            if piece is royal:
-                value += 240
             total += sign * value
         # Variant liabilities/progress which ordinary material misses.
         if hasattr(rules, "poisoned"):
