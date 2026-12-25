@@ -312,6 +312,13 @@ class SessionManager:
                 return self._conn
         except Exception:
             pass
+        if self._conn and not self._conn.closed:
+            # A dead connection still counts against the database's client
+            # limit until it is closed.
+            try:
+                self._conn.close()
+            except Exception:
+                pass
         self._conn = psycopg2.connect(self._dsn)
         self._conn.autocommit = True
         return self._conn
