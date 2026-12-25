@@ -8,6 +8,7 @@ to grow without bound.
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from contextlib import contextmanager
@@ -17,7 +18,12 @@ import psycopg2.extras
 import psycopg2.pool
 
 _MAX_ANALYSIS_CACHE_ROWS = 5000
-_POOL_SIZE = 8
+# Supabase's session-mode pooler allows 15 client connections in total, and
+# during a deploy the old and new servers run side by side.  One server must
+# therefore stay at or under 7: this pool, UserDatabase's pool and the session
+# store's single connection.  Session mode is required: _try_lock relies on
+# session-level advisory locks.
+_POOL_SIZE = int(os.environ.get("DB_POOL_COORDINATION", "4"))
 _POOL_WAIT_SECONDS = 10.0
 
 
