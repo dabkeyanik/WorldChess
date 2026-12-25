@@ -24,11 +24,13 @@ import random
 import copy
 import json
 import time as _time
+import platform as _platform
 from concurrent.futures import ThreadPoolExecutor
 from typing import List, Optional, Tuple
 
 from ..models.types import Color, PieceType, Position, Move
 from ..models.engine import GameEngine
+from .. import telemetry as _telemetry
 from . import analysis_engine
 
 DEFAULT_DEPTH = 3
@@ -612,9 +614,18 @@ def _run_search(engine: GameEngine, bot_color: Color, max_depth: int = 3,
     if level["shallow"] and depth > 1 and rng.random() < level["shallow"]:
         depth -= 1
     seconds = level["seconds"] if max_seconds is None else min(level["seconds"], max_seconds)
+    cpu_started = _time.process_time()
     result = analysis_engine.analyze_position(engine, max_depth=depth,
                                               time_limit=seconds, multipv=lines,
                                               max_nodes=level["nodes"])
+    # How much search each level really gets on this machine: compare these
+    # across hosts to see whether time-limited levels are cut short.
+    _telemetry.event("bot.search", level=level.get("label"), target_depth=depth,
+                     depth=result.get("depth"), nodes=result.get("nodes"),
+                     seconds_allowed=round(seconds, 2), wall_ms=result.get("elapsed_ms"),
+                     cpu_ms=round((_time.process_time() - cpu_started) * 1000),
+                     cache_hit=result.get("cache_hit"),
+                     python=_platform.python_implementation())
     top = [line for line in result.get("top_lines") or []
            if (line["move"]["from"], line["move"]["to"]) not in avoid][:level["lines"]]
     if not top:
