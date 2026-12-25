@@ -97,7 +97,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
 
   // Local countdown — keeps display smooth between server polls
   useEffect(() => {
-    if (!gameState || gameState.game_over) return;
+    if (!gameState || gameState.game_over || botColor || gameState.untimed) return;
     const id = setInterval(() => {
       if (gameState.current_player === 'white') {
         setWhiteClock(prev => Math.max(0, prev - 0.1));
@@ -106,7 +106,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       }
     }, 100);
     return () => clearInterval(id);
-  }, [gameState?.current_player, gameState?.game_over]);
+  }, [gameState?.current_player, gameState?.game_over, gameState?.untimed, botColor]);
 
   useEffect(() => {
     const id = setInterval(() => setPresenceNow(Date.now() / 1000), 1000);
@@ -742,6 +742,8 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   };
 
   const isActive = !gameState.game_over;
+  // Bot games have no clock for either side.
+  const untimed = Boolean(botColor || gameState.untimed);
   const topClock    = isFlipped ? whiteClock : blackClock;
   const bottomClock = isFlipped ? blackClock : whiteClock;
   const topActive    = isActive && (isFlipped ? gameState.current_player === 'white' : gameState.current_player === 'black');
@@ -1180,8 +1182,8 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
               <img key={i} className="cap-piece-img" src={`/assets/pieces/generated/${p.color}-${p.type}.png`} alt={`${p.color} ${p.type} captured`} />
             ))}
           </div>
-          <div className={`clock${topActive ? ' clock-active' : ''}${topClock < 60 && botColor !== (isFlipped ? 'white' : 'black') ? ' clock-low' : ''}`}>
-            {botColor === (isFlipped ? 'white' : 'black') ? '∞' : formatTime(topClock)}
+          <div className={`clock${topActive ? ' clock-active' : ''}${topClock < 60 && !untimed ? ' clock-low' : ''}`}>
+            {untimed ? '∞' : formatTime(topClock)}
           </div>
         </div>
         <div className={`board ${isFlipped ? 'flipped' : ''}`}>{squares}</div>
@@ -1195,8 +1197,8 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
               <img key={i} className="cap-piece-img" src={`/assets/pieces/generated/${p.color}-${p.type}.png`} alt={`${p.color} ${p.type} captured`} />
             ))}
           </div>
-          <div className={`clock${bottomActive ? ' clock-active' : ''}${bottomClock < 60 && botColor !== (isFlipped ? 'black' : 'white') ? ' clock-low' : ''}`}>
-            {botColor === (isFlipped ? 'black' : 'white') ? '∞' : formatTime(bottomClock)}
+          <div className={`clock${bottomActive ? ' clock-active' : ''}${bottomClock < 60 && !untimed ? ' clock-low' : ''}`}>
+            {untimed ? '∞' : formatTime(bottomClock)}
           </div>
         </div>
       </div>
