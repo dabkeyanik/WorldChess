@@ -41,6 +41,8 @@ class GameEngine:
         self.white_time: float = float(initial_time_seconds)
         self.black_time: float = float(initial_time_seconds)
         self.turn_start: float = time.time()
+        # Bot games have no clock: nobody loses on time and clocks never run.
+        self.untimed: bool = False
         self.position_counts: Dict[str, int] = {}
         self.position_counts[self._repetition_key()] = 1
 
@@ -64,6 +66,8 @@ class GameEngine:
             self.initial_time_seconds = 900
         if not hasattr(self, "increment_seconds"):
             self.increment_seconds = 0
+        if not hasattr(self, "untimed"):
+            self.untimed = False
         if not hasattr(self, "position_counts"):
             self.position_counts = {}
             self.position_counts[self._repetition_key()] = 1
@@ -176,6 +180,7 @@ class GameEngine:
             "turn_start": self.turn_start,
             "initial_time_seconds": self.initial_time_seconds,
             "increment_seconds": self.increment_seconds,
+            "untimed": self.untimed,
             "position_counts": self.position_counts,
             "white_rules": self._rules_persistence(self.white_rules),
             "black_rules": self._rules_persistence(self.black_rules),
@@ -213,6 +218,7 @@ class GameEngine:
         engine.black_time = float(data.get("black_time", 900))
         engine.initial_time_seconds = int(data.get("initial_time_seconds", 900))
         engine.increment_seconds = int(data.get("increment_seconds", 0))
+        engine.untimed = bool(data.get("untimed", False))
         # V1 stored already-baked remaining time and has no absolute timestamp.
         # V2 keeps the real turn start so clocks continue through reloads,
         # worker changes, hidden tabs, and server restarts.
@@ -438,7 +444,9 @@ class GameEngine:
 
         # Deduct clock for the player who just moved
         elapsed = time.time() - self.turn_start
-        if mover == Color.WHITE:
+        if self.untimed:
+            pass
+        elif mover == Color.WHITE:
             self.white_time = max(0.0, self.white_time - elapsed)
             if self.white_time == 0.0 and not self.game_over:
                 self.game_over = True
@@ -461,7 +469,7 @@ class GameEngine:
     def get_game_state(self) -> Dict:
         """Get current game state as dict"""
         # Timeout detection: check on every poll so the frontend sees it promptly
-        if not self.game_over:
+        if not self.game_over and not self.untimed:
             elapsed = time.time() - self.turn_start
             if self.current_player == Color.WHITE and self.white_time - elapsed <= 0:
                 self.white_time = 0.0
@@ -475,7 +483,7 @@ class GameEngine:
                 self.termination_reason = "timeout"
 
         # Compute live remaining times (subtract elapsed for the active player)
-        if not self.game_over:
+        if not self.game_over and not self.untimed:
             elapsed = time.time() - self.turn_start
             if self.current_player == Color.WHITE:
                 white_time = max(0.0, self.white_time - elapsed)
@@ -522,6 +530,7 @@ class GameEngine:
             "move_history": history,
             "white_time": round(white_time, 1),
             "black_time": round(black_time, 1),
+            "untimed": self.untimed,
         }
 
         # Expose cartel boss info for Colombia players

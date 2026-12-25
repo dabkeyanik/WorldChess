@@ -160,3 +160,55 @@ def test_engine_json_round_trip_does_not_restart_active_clock():
 
     assert restored.turn_start == 1_000
     assert state["white_time"] == 850
+
+
+def _bot_session(session_id="bot-clock-test"):
+    session = GameSession(session_id, initial_time_seconds=60)
+    session.white_player_id = "human"
+    session.black_player_id = "bot"
+    session.bot_color = "black"
+    assert session.start_game(Country.NORMAL, Country.UK)
+    return session
+
+
+def test_bot_games_never_end_on_time():
+    session = _bot_session()
+    engine = session.engine
+    assert engine.untimed
+    engine.turn_start = time.time() - 3600  # the human thought for an hour
+
+    state = engine.get_game_state()
+    assert state["game_over"] is False
+    assert state["untimed"] is True
+
+    piece = engine.board.get_piece(Position.from_notation("e2"))
+    move = next(m for m in engine.get_effective_legal_moves(piece) if m.to_pos == Position.from_notation("e4"))
+    assert engine.make_move(move)
+    assert engine.game_over is False
+    assert engine.white_time == 60
+
+
+def test_human_games_keep_their_clock():
+    session = GameSession("pvp-clock-test", initial_time_seconds=60)
+    session.white_player_id = "white"
+    session.black_player_id = "black"
+    assert session.start_game(Country.NORMAL, Country.UK)
+    assert not session.engine.untimed
+    session.engine.turn_start = time.time() - 61
+
+    assert session.engine.get_game_state()["termination_reason"] == "timeout"
+
+
+def test_untimed_survives_persistence_and_old_bot_games_become_untimed():
+    import json
+    from app.models.session import _ENGINE_JSON_MAGIC, _meta_dict, _session_from_row
+
+    session = _bot_session()
+    payload = _ENGINE_JSON_MAGIC + json.dumps(session.engine.to_persistence_dict()).encode()
+    assert _session_from_row(_meta_dict(session), payload).engine.untimed
+
+    # A bot game saved before this change has no flag in its engine.
+    old = session.engine.to_persistence_dict()
+    old.pop("untimed")
+    restored = _session_from_row(_meta_dict(session), _ENGINE_JSON_MAGIC + json.dumps(old).encode())
+    assert restored.engine.untimed

@@ -35,6 +35,7 @@ export interface GameState {
   poisoned_squares: string[];
   move_history: HistoryEntry[];
   white_time: number;
+  untimed?: boolean;
   black_time: number;
 }
 
