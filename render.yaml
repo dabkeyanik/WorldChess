@@ -12,6 +12,15 @@ services:
         value: '1'
       - key: DATABASE_URL
         sync: false
+      # Optional: a session-mode connection string for the event listener.
+      # Set it, and point DATABASE_URL at Supabase's transaction-mode pooler
+      # (port 6543), before raising WORKERS above 1.
+      - key: DATABASE_SESSION_URL
+        sync: false
+      # Optional: a separate analysis service (backend/analysis_service.py,
+      # Dockerfile.analysis) for bot moves, Position Studio and Game Review.
+      # Left empty, the web server searches itself, bot moves in a
+      # low-priority worker process (BOT_WORKER=process in the Dockerfile).
       - key: ANALYSIS_SERVICE_URL
         sync: false
       - key: ANALYSIS_SERVICE_SECRET
