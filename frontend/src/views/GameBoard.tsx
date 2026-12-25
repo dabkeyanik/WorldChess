@@ -167,6 +167,9 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       cancelled = true;
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);
       botThinkingRef.current = false;
+      // A poll can deliver the bot's move before this request answers, which
+      // cancels it; clear the indicator here too or it stays on forever.
+      setBotThinking(false);
     };
   }, [botColor, gameState?.current_player, gameState?.move_count, gameState?.game_over, botRetryNonce, session.session_id]);
 
@@ -1075,7 +1078,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
                 {gameState.current_player === 'white' ? '⬜ White' : '⬛ Black'}'s turn
               </p>
             )
-          ) : botThinking ? (
+          ) : botThinking && gameState.current_player === botColor ? (
             <p className="waiting">🤖 Bot is thinking...</p>
           ) : isCurrentPlayer ? (
             <p className="your-turn">Your turn!</p>
