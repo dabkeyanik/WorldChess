@@ -466,6 +466,16 @@ class GameEngine:
 
         return True
     
+    def _legal_moves_by_square(self) -> Dict[str, List[str]]:
+        if self.game_over:
+            return {}
+        moves: Dict[str, List[str]] = {}
+        for piece in self.board.get_all_pieces(self.current_player):
+            targets = [m.to_pos.to_notation() for m in self.get_effective_legal_moves(piece)]
+            if targets:
+                moves[piece.position.to_notation()] = list(dict.fromkeys(targets))
+        return moves
+
     def get_game_state(self) -> Dict:
         """Get current game state as dict"""
         # Timeout detection: check on every poll so the frontend sees it promptly
@@ -531,6 +541,11 @@ class GameEngine:
             "white_time": round(white_time, 1),
             "black_time": round(black_time, 1),
             "untimed": self.untimed,
+            # Every destination for the side to move, so the board can show
+            # legal moves the moment a piece is picked up instead of asking
+            # the server (a round trip per piece). Same rules as the
+            # legal-moves endpoint, which stays for older clients.
+            "legal_moves": self._legal_moves_by_square(),
         }
 
         # Expose cartel boss info for Colombia players
