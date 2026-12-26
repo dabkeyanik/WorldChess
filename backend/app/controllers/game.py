@@ -6,6 +6,7 @@ import random as _random
 import time
 import logging
 import uuid
+import zlib
 from contextlib import asynccontextmanager, contextmanager
 
 import asyncio, json
@@ -359,8 +360,30 @@ def create_session_stream_ticket(request: Request, session_id: str,
     return {"ticket": ticket}
 
 
+def _gzip_events(events):
+    """Compress a server-sent event stream, flushing after every event.
+
+    Each update carries the whole game with a board snapshot per move, so it
+    grows to ~150 KB by move 80; compressed it is ~3 KB. A sync flush after
+    each event makes the browser receive it at once instead of when a
+    compression buffer fills. (Render's proxy compresses ordinary responses
+    but not event streams.)
+    """
+    async def compressed():
+        compressor = zlib.compressobj(6, zlib.DEFLATED, 31)  # 31: gzip framing
+        async for chunk in events:
+            yield compressor.compress(chunk.encode()) + compressor.flush(zlib.Z_SYNC_FLUSH)
+        yield compressor.flush()
+    return compressed()
+
+
+def _accepts_gzip(request: Request) -> bool:
+    return any(part.split(";")[0].strip().lower() == "gzip"
+               for part in request.headers.get("accept-encoding", "").split(","))
+
+
 @router.get("/session/{session_id}/stream")
-async def stream_session(session_id: str, ticket: str):
+async def stream_session(request: Request, session_id: str, ticket: str):
     initial_session = session_manager.get_session(session_id)
     if not initial_session:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -401,7 +424,13 @@ async def stream_session(session_id: str, ticket: str):
             session = await asyncio.to_thread(_sync_engine_result, session)
             yield f"data: {json.dumps(stream_data(session))}\n\n"
 
-    return StreamingResponse(generator(), media_type="text/event-stream")
+    # no-transform: proxies must pass each compressed event straight through.
+    headers = {"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"}
+    if _accepts_gzip(request):
+        headers["Content-Encoding"] = "gzip"
+        return StreamingResponse(_gzip_events(generator()), media_type="text/event-stream",
+                                 headers=headers)
+    return StreamingResponse(generator(), media_type="text/event-stream", headers=headers)
 
 
 @router.get("/session/{session_id}")
