@@ -1067,7 +1067,9 @@ async def bot_move(request: Request, session_id: str, body: BotMoveRequest):
         fresh = await asyncio.to_thread(session_manager.reload_from_db, session_id)
         if not fresh or not fresh.engine:
             raise HTTPException(status_code=404, detail="Session not found")
-        return _apply_bot_move(session_id, fresh, choice)
+        # Saving and notifying are blocking database calls: keep them off
+        # the event loop, which serves every other player.
+        return await asyncio.to_thread(_apply_bot_move, session_id, fresh, choice)
 
 
 def _verify_bot_turn_caller(session, bot_color: str, request: Request) -> None:

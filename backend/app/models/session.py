@@ -301,18 +301,25 @@ class SessionManager:
         self.sessions: Dict[str, GameSession] = {}
         self._dsn = dsn
         self._conn = None
+        self._conn_used = 0.0
         if dsn:
             self._ensure_table()
             self._load_all()
 
     # ── Postgres connection ────────────────────────────────────────────────
 
+    # A connection used this recently is trusted without a liveness check:
+    # each check is a network round trip, and a bot move made several.
+    _TRUST_SECONDS = 20.0
+
     def _get_conn(self):
         """Return a live psycopg2 connection, reconnecting if necessary."""
+        now = time.monotonic()
         try:
             if self._conn and not self._conn.closed:
-                # Quick liveness check
-                self._conn.cursor().execute("SELECT 1")
+                if now - self._conn_used > self._TRUST_SECONDS:
+                    self._conn.cursor().execute("SELECT 1")  # idle a while: check it
+                self._conn_used = now
                 return self._conn
         except Exception:
             pass
@@ -325,6 +332,7 @@ class SessionManager:
                 pass
         self._conn = psycopg2.connect(self._dsn)
         self._conn.autocommit = True
+        self._conn_used = now
         return self._conn
 
     def _ensure_table(self) -> None:

@@ -95,6 +95,25 @@ class PostgresCoordination:
         finally:
             self._putconn(conn)
 
+    @contextmanager
+    def statement(self):
+        """A cursor for one self-contained statement, run in autocommit mode.
+
+        ``transaction()`` costs three round trips (BEGIN, the statement,
+        COMMIT); a single statement is its own transaction and needs one.
+        """
+        conn = self._getconn()
+        try:
+            conn.autocommit = True
+            with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+                yield cur
+        finally:
+            try:
+                conn.autocommit = False
+            except Exception:
+                pass
+            self._putconn(conn)
+
     def _init_db(self):
         with self.transaction() as cur:
             cur.execute("""
@@ -155,21 +174,21 @@ class PostgresCoordination:
             return dict(row["payload"]) if row else None
 
     def publish(self, channel: str) -> int:
-        with self.transaction() as cur:
-            cur.execute("INSERT INTO wc_events(channel,created_at) VALUES(%s,%s) RETURNING id",
-                        (channel, time.time()))
-            event_id = int(cur.fetchone()["id"])
-            # Delivered to every listening server when this transaction commits.
-            cur.execute("SELECT pg_notify(%s, %s)", (_NOTIFY_CHANNEL, channel))
-            return event_id
+        # One statement: the event row and the notification commit together,
+        # and the notification reaches every listening server on commit.
+        with self.statement() as cur:
+            cur.execute("WITH e AS (INSERT INTO wc_events(channel,created_at) VALUES(%s,%s)"
+                        " RETURNING id) SELECT e.id, pg_notify(%s, %s) FROM e",
+                        (channel, time.time(), _NOTIFY_CHANNEL, channel))
+            return int(cur.fetchone()["id"])
 
     def latest_event_id(self, channel: str) -> int:
-        with self.transaction() as cur:
+        with self.statement() as cur:
             cur.execute("SELECT COALESCE(MAX(id),0) AS id FROM wc_events WHERE channel=%s", (channel,))
             return int(cur.fetchone()["id"])
 
     def event_after(self, channel: str, after_id: int) -> Optional[int]:
-        with self.transaction() as cur:
+        with self.statement() as cur:
             cur.execute("SELECT id FROM wc_events WHERE channel=%s AND id>%s ORDER BY id LIMIT 1",
                         (channel, after_id))
             row = cur.fetchone()
