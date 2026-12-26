@@ -517,10 +517,13 @@ def _alpha_beta(
 #   legacy:   the old numeric ``bot_depth`` for this level, kept in sessions
 #             so older code reading them still gets a sensible bot
 BOT_LEVELS = {
-    "beginner": {"label": "Beginner", "depth": 2, "seconds": 0.5, "nodes": 6_000,
-                 "lines": 5, "spread": 150, "any_move": 0.08, "miss_win": 0.4, "legacy": 1},
-    "easy":     {"label": "Easy", "depth": 2, "seconds": 1.0, "nodes": 15_000,
-                 "lines": 3, "spread": 80, "legacy": 2},
+    # Beginner and Easy are for new players: measured over ~100 positions,
+    # Beginner gives away a pawn or more on about half its moves (a piece on
+    # about a quarter), Easy on about a fifth (a piece on 1 in 16).
+    "beginner": {"label": "Beginner", "depth": 1, "seconds": 0.5, "nodes": 800,
+                 "lines": 5, "spread": 400, "any_move": 0.35, "miss_win": 0.75, "legacy": 1},
+    "easy":     {"label": "Easy", "depth": 2, "seconds": 1.0, "nodes": 3_000,
+                 "lines": 4, "spread": 200, "any_move": 0.12, "miss_win": 0.3, "legacy": 2},
     "casual":   {"label": "Casual", "depth": 3, "seconds": 1.5, "nodes": 12_000,
                  "lines": 3, "spread": 45, "shallow": 0.6, "legacy": 3},
     # Medium and up are limited by work (nodes), not time, so they play the

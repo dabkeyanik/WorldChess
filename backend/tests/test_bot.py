@@ -189,16 +189,20 @@ def test_difficulty_levels_map_to_analysis_search_limits():
     assert _level(99) == _level(4) and _level(0) == _level(1)
 
 
-def test_easy_bot_only_varies_between_near_equal_moves():
+def test_easy_bot_only_varies_within_its_spread(monkeypatch):
+    """Apart from its occasional random move, Easy picks among moves within its spread."""
     import random
-    from app.services import analysis_engine
+    from app.services import analysis_engine, bot
+    monkeypatch.setitem(bot.BOT_LEVELS, "easy", {**bot.BOT_LEVELS["easy"], "any_move": 0})
+    level = bot._level("easy")
     engine = GameEngine(Country.NORMAL, Country.USA)
     _move(engine, "e2", "e4")
     _move(engine, "d7", "d5")  # White can win a pawn with exd5
-    result = analysis_engine.analyze_position(engine, max_depth=2, time_limit=10, multipv=3)
+    result = analysis_engine.analyze_position(engine, max_depth=level["depth"], time_limit=10,
+                                              multipv=level["lines"], max_nodes=level["nodes"])
     best = result["top_lines"][0]["score_pawns"]
     allowed = {line["move"]["from"] + line["move"]["to"] for line in result["top_lines"]
-               if best - line["score_pawns"] <= .8}
+               if best - line["score_pawns"] <= level["spread"] / 100}
     for seed in range(8):
-        move = _run_search(engine, Color.WHITE, max_depth=2, rng=random.Random(seed))
+        move = _run_search(engine, Color.WHITE, level="easy", rng=random.Random(seed))
         assert move.from_pos.to_notation() + move.to_pos.to_notation() in allowed

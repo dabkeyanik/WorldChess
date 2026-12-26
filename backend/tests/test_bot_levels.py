@@ -28,8 +28,9 @@ def test_levels_are_ordered_weakest_to_strongest():
     upper = [_level(name)["nodes"] for name in ORDER[3:]]
     assert upper == sorted(upper) and len(set(upper)) == len(upper)
     assert _level("master")["seconds"] >= 6.0
-    assert _level("beginner")["miss_win"] == 0.4
-    assert all(_level(name)["miss_win"] == 0 for name in ORDER[1:])
+    # Only the two learner levels ever overlook an instant win.
+    assert _level("beginner")["miss_win"] > _level("easy")["miss_win"] > 0
+    assert all(_level(name)["miss_win"] == 0 for name in ORDER[2:])
 
 
 def test_old_numeric_depths_keep_their_bots():
@@ -66,19 +67,21 @@ def _instant_win_position():
     return engine
 
 
-def test_beginner_overlooks_an_instant_win_about_40_percent_of_the_time():
+@pytest.mark.parametrize("level,low,high", [("beginner", 0.67, 0.83), ("easy", 0.22, 0.38)])
+def test_learner_levels_overlook_instant_wins_at_their_rate(level, low, high):
     engine = _instant_win_position()
     rng = random.Random(1)
     missed = 0
     trials = 300
     for _ in range(trials):
-        frm, to, _ = asyncio.run(bot.pick_move(engine, Color.WHITE, level="beginner", rng=rng))
+        frm, to, _ = asyncio.run(bot.pick_move(engine, Color.WHITE, level=level, rng=rng))
         if (frm, to) != ("h1", "h8"):
             missed += 1
-    assert 0.32 < missed / trials < 0.48
+    # Beginner misses 75% of instant wins, Easy 30%.
+    assert low < missed / trials < high
 
 
-@pytest.mark.parametrize("level", ORDER[1:])
+@pytest.mark.parametrize("level", ORDER[2:])
 def test_other_levels_never_miss_an_instant_win(level):
     engine = _instant_win_position()
     rng = random.Random(2)
