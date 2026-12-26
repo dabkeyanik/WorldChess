@@ -19,7 +19,10 @@ free Render plan. Python runs one thread of a process at a time, so on the web
 server bot searches run in a separate low-priority process
 (`backend/bot_worker.py`, enabled by `BOT_WORKER=process` in the Dockerfile):
 the operating system serves the web server first, so other players' moves and
-live updates stay responsive while a bot thinks. The web application caches identical
+live updates stay responsive while a bot thinks. The worker runs on PyPy
+(`BOT_WORKER_PYTHON`, copied into the image from the official PyPy image),
+about twice as fast as CPython for the engine, and falls back to the web
+server's own Python if PyPy cannot start. The web application caches identical
 variant-aware positions in PostgreSQL, so review navigation reuses completed
 work and a separate analysis container does not need database credentials.
 
@@ -30,11 +33,14 @@ Bot moves:
   client resynchronises).
 - Every bot move has a deadline (10 s, or the level's thinking time plus 8 s).
   One bot search runs at a time (per web process, or per analysis-service
-  process), and queued searches are shortened (`bot.plan_seconds`): with one
-  move waiting, Master's 6 s becomes 3 s.
-- Hard and Master are limited by time, so on a small instance (the free plan
-  has about 0.1 CPU) they search less deeply and play weaker than on a
-  desktop. Lower levels are limited by depth and a node budget.
+  process), and queued searches are shortened (`bot.plan_seconds`).
+- Every level is limited by a fixed amount of work (`nodes` in
+  `bot.BOT_LEVELS`, plus a depth for the lower levels), so it plays the same
+  on any machine and calibration on a desktop holds in production. The time
+  limit is only a safety cap. On the free Render instance (measured: about
+  15% of one CPU) the budgets are sized so Master thinks for about 6 s.
+- Each `bot.search` log line records the depth reached, positions searched,
+  and CPU and wall time, to check this on any host.
 - If the service fails or times out, the web server chooses the move itself
   with the time left.
 

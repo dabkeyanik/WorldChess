@@ -21,7 +21,13 @@ def test_levels_are_ordered_weakest_to_strongest():
         assert weaker["depth"] <= stronger["depth"]
         assert weaker["seconds"] <= stronger["seconds"]
         assert weaker["spread"] >= stronger["spread"]
-    assert _level("master")["seconds"] == 6.0
+    # Every level is limited by work, not time, so it plays the same on any
+    # machine; the time is only a safety cap. Master's budget is sized for
+    # about 6 s on the free Render instance.
+    assert all(level["nodes"] for level in levels)
+    upper = [_level(name)["nodes"] for name in ORDER[3:]]
+    assert upper == sorted(upper) and len(set(upper)) == len(upper)
+    assert _level("master")["seconds"] >= 6.0
     assert _level("beginner")["miss_win"] == 0.4
     assert all(_level(name)["miss_win"] == 0 for name in ORDER[1:])
 

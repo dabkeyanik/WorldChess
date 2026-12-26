@@ -6,8 +6,14 @@ RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
+# ── PyPy for the bot worker ───────────────────────────────────────────────────
+# Bot searches run in a separate process (backend/bot_worker.py) that needs
+# only the pure-Python engine; PyPy runs it about twice as fast as CPython.
+FROM pypy:3.11-slim AS pypy
+
 # ── Stage 2: production backend ───────────────────────────────────────────────
 FROM python:3.12-slim
+COPY --from=pypy /opt/pypy /opt/pypy
 
 # Mirror the local dev layout so __init__.py's relative path to frontend/dist works:
 #   local:  WorldChess/backend/app/__init__.py  →  ../../frontend/dist
@@ -31,6 +37,8 @@ ENV WORKERS=1
 # Bot searches run in a low-priority process so the site stays responsive
 # while a bot thinks (see backend/bot_worker.py).
 ENV BOT_WORKER=process
+# Falls back to this image's own Python if PyPy cannot start.
+ENV BOT_WORKER_PYTHON=/opt/pypy/bin/pypy3
 ENV ALLOWED_ORIGINS=*
 # Required at runtime (set in Render / Railway / Fly.io dashboard):
 #   DATABASE_URL        — Supabase Postgres connection string
