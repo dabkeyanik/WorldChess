@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager, contextmanager
 import asyncio, json
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Optional
 from ..models.types import Country, Color, Position, Move, PieceType, Piece
 from ..models.engine import GameEngine
@@ -375,21 +375,7 @@ async def stream_session(session_id: str, ticket: str):
 
     async def generator():
         def stream_data(session: GameSession) -> dict:
-            data = session.to_dict()
-            gs = data.get("game_state")
-            if gs:
-                if viewer_color == "white":
-                    gs["black_cartel_boss"] = None
-                    gs["black_cartel_boss_target"] = None
-                elif viewer_color == "black":
-                    gs["white_cartel_boss"] = None
-                    gs["white_cartel_boss_target"] = None
-                else:
-                    gs["white_cartel_boss"] = None
-                    gs["black_cartel_boss"] = None
-                    gs["white_cartel_boss_target"] = None
-                    gs["black_cartel_boss_target"] = None
-            return data
+            return _session_view(session, viewer_color)
 
         cursor = await asyncio.to_thread(coordination.latest_event_id, channel)
         # A reconnect may begin after the event that triggered it. Always send
@@ -430,22 +416,144 @@ def get_session(request: Request, session_id: str, player_id: Optional[str] = No
                     "black" if player_id == session.black_player_id else None)
     if viewer_color and not session.verify_player_token(viewer_color, request.headers.get("x-player-token")):
         viewer_color = None
+    return _session_view(session, viewer_color)
+
+
+def _redact_secrets(game_state: Optional[dict], viewer_color: Optional[str]) -> Optional[dict]:
+    """Hide every cartel boss and target except the viewer's own."""
+    if game_state:
+        for color in ("white", "black"):
+            if color != viewer_color:
+                game_state[f"{color}_cartel_boss"] = None
+                game_state[f"{color}_cartel_boss_target"] = None
+    return game_state
+
+
+def _state_for(session, viewer_color: Optional[str]) -> dict:
+    """The game state as returned to one seat after its own action."""
+    return _redact_secrets(session.engine.get_game_state(), viewer_color)
+
+
+def _session_view(session, viewer_color: Optional[str]) -> dict:
+    """The session as one seat (or a spectator, ``None``) may see it.
+
+    Hides the opponent's cartel boss and target, and adds the viewer's own
+    queued premoves, which nobody else ever receives.
+    """
     data = session.to_dict()
-    # Redact the opponent's cartel boss and target to preserve secrecy
-    gs = data.get("game_state")
-    if gs:
-        if viewer_color == "white":
-            gs["black_cartel_boss"] = None
-            gs["black_cartel_boss_target"] = None
-        elif viewer_color == "black":
-            gs["white_cartel_boss"] = None
-            gs["white_cartel_boss_target"] = None
-        else:
-            gs["white_cartel_boss"] = None
-            gs["black_cartel_boss"] = None
-            gs["white_cartel_boss_target"] = None
-            gs["black_cartel_boss_target"] = None
+    _redact_secrets(data.get("game_state"), viewer_color)
+    if viewer_color in ("white", "black"):
+        data["my_premoves"] = list(_premove_queue(session, viewer_color))
     return data
+
+
+# ── Premoves ──────────────────────────────────────────────────────────────
+# A player may queue moves during the opponent's turn. The first is played on
+# the server the moment the opponent's move is applied, inside the same lock
+# and save, so it costs no time on the clock. A premove that has become
+# illegal cancels the whole queue: the later ones were planned on top of it.
+
+# One premove at a time; a new one replaces it. (The queue code allows more:
+# raise this to let players chain premoves.)
+MAX_PREMOVES = 1
+
+
+def _premove_queue(session, color: str) -> list:
+    queues = getattr(session, "premoves", None)
+    if not isinstance(queues, dict):
+        queues = session.premoves = {"white": [], "black": []}
+    return queues.setdefault(color, [])
+
+
+def _clear_premoves(session) -> None:
+    session.premoves = {"white": [], "black": []}
+
+
+def _play_premove(session_id: str, session) -> bool:
+    """Play the side to move's next premove, if any. Returns True if played."""
+    engine = session.engine
+    if engine.game_over:
+        _clear_premoves(session)
+        return False
+    color = engine.current_player.value
+    queue = _premove_queue(session, color)
+    if not queue:
+        return False
+    planned = queue.pop(0)
+    try:
+        promotion = PieceType(planned["promotion"]) if planned.get("promotion") else None
+        move = Move(Position.from_notation(planned["from"]), Position.from_notation(planned["to"]),
+                    promotion_to=promotion)
+        played = engine.make_move(move)
+    except (KeyError, ValueError):
+        played = False
+    if not played:
+        queue.clear()
+        event("game.premove_cancelled", session_id=session_id, color=color,
+              from_square=planned.get("from"), to_square=planned.get("to"))
+        return False
+    if color == "white":
+        session.white_last_active = time.time()
+    else:
+        session.black_last_active = time.time()
+    event("game.premove_played", session_id=session_id, color=color,
+          from_square=planned["from"], to_square=planned["to"],
+          move_count=len(engine.move_history), queued=len(queue))
+    if engine.game_over:
+        _clear_premoves(session)
+    return True
+
+
+class PremoveRequest(BaseModel):
+    player_id: str
+    from_square: str = Field(alias="from")
+    to_square: str = Field(alias="to")
+    promotion_to: Optional[str] = None
+
+
+def _premove_seat(session, player_id: str, request: Request) -> str:
+    color = ("white" if player_id == session.white_player_id else
+             "black" if player_id == session.black_player_id else None)
+    if color is None or not session.verify_player_token(color, request.headers.get("x-player-token")):
+        raise HTTPException(status_code=403, detail="Invalid player seat credential")
+    return color
+
+
+@router.post("/session/{session_id}/premove")
+@limiter.limit("120/minute")
+def add_premove(request: Request, session_id: str, body: PremoveRequest):
+    """Queue a move to play as soon as the opponent has moved."""
+    with _locked_session(session_id) as session:
+        if not session.engine or session.engine.game_over or session.status != "playing":
+            raise HTTPException(status_code=400, detail="The game is not in progress")
+        color = _premove_seat(session, body.player_id, request)
+        if session.engine.current_player.value == color:
+            raise HTTPException(status_code=409, detail="It is your turn: make the move instead")
+        try:
+            Position.from_notation(body.from_square)
+            Position.from_notation(body.to_square)
+            if body.promotion_to:
+                PieceType(body.promotion_to)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid square or promotion piece")
+        if body.from_square == body.to_square:
+            raise HTTPException(status_code=400, detail="A premove must go somewhere")
+        queue = _premove_queue(session, color)
+        if len(queue) >= MAX_PREMOVES:
+            del queue[:len(queue) - MAX_PREMOVES + 1]  # the newest premove replaces the oldest
+        queue.append({"from": body.from_square, "to": body.to_square, "promotion": body.promotion_to})
+        session_manager.save(session)
+        return {"premoves": list(queue)}
+
+
+@router.delete("/session/{session_id}/premove")
+def clear_premoves(request: Request, session_id: str, player_id: str):
+    """Cancel all of this player's queued premoves."""
+    with _locked_session(session_id) as session:
+        color = _premove_seat(session, player_id, request)
+        _premove_queue(session, color).clear()
+        session_manager.save(session)
+        return {"premoves": []}
 
 
 @router.post("/session/{session_id}/join")
@@ -606,6 +714,7 @@ def _make_move_impl(session_id: str, data: dict, session=None):
         move = Move(from_position, to_position, promotion_to=promotion_to)
 
         if session.engine.make_move(move):
+            _play_premove(session_id, session)
             if session.engine.game_over:
                 session.status = "finished"
                 _apply_elo(session)
@@ -621,7 +730,7 @@ def _make_move_impl(session_id: str, data: dict, session=None):
                   color=current_color.value, from_square=from_pos_str, to_square=to_pos_str,
                   move_count=len(session.engine.move_history), game_over=session.engine.game_over,
                   termination=session.engine.termination_reason)
-            return session.engine.get_game_state()
+            return _state_for(session, current_color.value)
         piece = session.engine.board.get_piece(from_position)
         if piece is None:
             reason = f"No piece exists on {from_pos_str}; the board may have changed"
@@ -662,7 +771,7 @@ def set_cartel_boss(request: Request, session_id: str, body: CartelBossRequest):
             session.touch()
             session_manager.save(session)
             notify_session(session_id)
-            return session.engine.get_game_state()
+            return _state_for(session, body.player_color)
         except HTTPException:
             raise
         except Exception as e:
@@ -785,7 +894,7 @@ def set_ready(request: Request, session_id: str, body: ReadyRequest):
         session.touch()
         session_manager.save(session)
         notify_session(session_id)
-        return session.to_dict()
+        return _session_view(session, body.player_color)
 
 
 @router.post("/session/{session_id}/unready")
@@ -971,7 +1080,7 @@ def resign(request: Request, session_id: str, body: ResignRequest):
         notify_session(session_id)
         event("game.ended", session_id=session_id, reason="resignation",
               winner=opponent.value, resigned=body.player_color)
-        return session.engine.get_game_state()
+        return _state_for(session, body.player_color)
 
 
 class DrawRequest(BaseModel):
@@ -1016,7 +1125,7 @@ def draw_action(request: Request, session_id: str, body: DrawRequest):
             notify_session(session_id)
             event("game.draw_action", session_id=session_id, action="offer",
                   player_color=body.player_color, game_over=session.engine.game_over)
-            return session.to_dict()
+            return _session_view(session, body.player_color)
         elif body.action == "accept":
             if not getattr(session, 'draw_offered_by', None):
                 raise HTTPException(status_code=400, detail="No draw offer pending")
@@ -1032,7 +1141,7 @@ def draw_action(request: Request, session_id: str, body: DrawRequest):
             session_manager.save(session)
             notify_session(session_id)
             event("game.ended", session_id=session_id, reason="draw_agreement")
-            return session.to_dict()
+            return _session_view(session, body.player_color)
         elif body.action == "decline":
             if not getattr(session, 'draw_offered_by', None):
                 raise HTTPException(status_code=400, detail="No draw offer pending")
@@ -1042,7 +1151,7 @@ def draw_action(request: Request, session_id: str, body: DrawRequest):
             session.touch()
             session_manager.save(session)
             notify_session(session_id)
-            return session.to_dict()
+            return _session_view(session, body.player_color)
         else:
             raise HTTPException(status_code=400, detail="Invalid action")
 
@@ -1175,6 +1284,7 @@ def _apply_bot_move(session_id: str, session, choice: _BotChoice):
     event("bot.board_integrity", session_id=session_id, color=choice.color.value,
           pieces_before=pieces_before, pieces_after=pieces_after,
           from_square=from_sq, to_square=to_sq)
+    _play_premove(session_id, session)
 
     if engine.game_over:
         session.status = "finished"
@@ -1184,7 +1294,7 @@ def _apply_bot_move(session_id: str, session, choice: _BotChoice):
     notify_session(session_id)
     event("bot.move", session_id=session_id, color=choice.color.value,
           from_square=from_sq, to_square=to_sq, level=_bot.session_level(session))
-    return engine.get_game_state()
+    return _state_for(session, "black" if choice.color == Color.WHITE else "white")
 
 
 async def _bot_move_impl(session_id: str, body: BotMoveRequest, session=None):
@@ -1444,7 +1554,7 @@ def submit_ban(request: Request, session_id: str, body: BanRequest):
         session.touch()
         session_manager.save(session)
         notify_session(session_id)
-        return session.to_dict()
+        return _session_view(session, body.player_color)
 
 
 

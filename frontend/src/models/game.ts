@@ -41,8 +41,13 @@ export interface GameState {
   legal_moves?: Record<string, string[]>;
 }
 
+/** A move queued during the opponent's turn (see the premove endpoints). */
+export interface Premove { from: string; to: string; promotion: string | null }
+
 export interface GameSession {
   archive_game_id?: number;
+  /** This viewer's own queued premoves; never includes the opponent's. */
+  my_premoves?: Premove[];
   session_id: string;
   white_player_id: string | null;
   black_player_id: string | null;

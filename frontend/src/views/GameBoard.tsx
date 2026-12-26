@@ -14,14 +14,30 @@ function _g2project(r: number, rd: number, rOpp: number, rdOpp: number, score: n
   const muNew  = mu + phiNew * phiNew * g * (score - E);
   return Math.round(SCALE * muNew + 1500 - r);
 }
-import { GameSession, GameState, GamePiece, HistoryEntry } from '../models/game';
+import { GameSession, GameState, GamePiece, HistoryEntry, Premove } from '../models/game';
 import { gameAPI } from '../services/api';
 import { notationToCoordinates, coordinatesToNotation, BLACK_PAWN } from '../models/chess';
 import { COUNTRY_DESCRIPTIONS } from '../models/countryDescriptions';
 import UiIcon from './UiIcon';
 import { piecesThatTravelled, slidePieces } from './boardMotion';
+import BoardMarks, { BoardMark, markColor, toggleMark } from './BoardMarks';
 import { isSoundMuted, playBoardSound, setSoundMuted } from '../services/boardSounds';
 import './GameBoard.css';
+
+/** The board as it will be once the player's queued premoves are played. */
+function withPremoves(pieces: GamePiece[], premoves: Premove[], color: 'white' | 'black' | null): GamePiece[] {
+  let board = pieces;
+  for (const premove of premoves) {
+    const mover = board.find(p => p.position === premove.from && p.color === color);
+    if (!mover) continue;
+    const promoted = premove.promotion ? { type: premove.promotion as GamePiece['type'] } : {};
+    board = [
+      ...board.filter(p => p.position !== premove.from && p.position !== premove.to),
+      { ...mover, ...promoted, position: premove.to, has_moved: true },
+    ];
+  }
+  return board;
+}
 
 interface GameBoardProps {
   session: GameSession;
@@ -74,6 +90,26 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   const droppedOnRef = useRef<string | null>(null);
   const soundedMoveRef = useRef(session.game_state?.move_count ?? 0);
   const [soundMuted, setSoundMutedState] = useState(isSoundMuted);
+  // Right-click arrows and highlights (this browser only).
+  const [marks, setMarks] = useState<BoardMark[]>([]);
+  const [markPreview, setMarkPreview] = useState<BoardMark | null>(null);
+  const markStartRef = useRef<{ from: string; color: BoardMark['color'] } | null>(null);
+  // Moves queued during the opponent's turn; the server plays them.
+  const [premoves, setPremoves] = useState<Premove[]>(session.my_premoves ?? []);
+  const premoveRequestsRef = useRef(0);
+  const cancelPremovesRef = useRef<() => boolean>(() => false);
+
+  // The server's list is the truth, except while our own request is in flight.
+  useEffect(() => {
+    if (session.my_premoves && premoveRequestsRef.current === 0) setPremoves(session.my_premoves);
+  }, [session.my_premoves]);
+
+  // On our turn every premove has either been played or cancelled.
+  useEffect(() => {
+    if (gameState && playerColor && (gameState.current_player === playerColor || gameState.game_over)) {
+      setPremoves(previous => (previous.length ? [] : previous));
+    }
+  }, [gameState?.current_player, gameState?.move_count, gameState?.game_over, playerColor]);
 
   // Sync game state when parent session updates (App.tsx owns the poll)
   useEffect(() => {
@@ -193,7 +229,9 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   useEffect(() => {
     const histLen = gameState?.move_history?.length ?? 0;
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowLeft') {
+      if (e.key === 'Escape') {
+        cancelPremovesRef.current();
+      } else if (e.key === 'ArrowLeft') {
         setViewingIndex(prev => {
           const current = prev ?? histLen;
           return Math.max(0, current - 1);
@@ -443,6 +481,68 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     }
   };
 
+  const canPremove = (): boolean => (
+    !!gameState && !!playerColor && !isSpectator && viewingIndex === null && !gameState.game_over &&
+    session.status === 'playing' && gameState.current_player !== playerColor && !needsCartelBossSelection
+  );
+
+  const queuePremove = async (from: string, to: string) => {
+    if (!gameState || !playerColor) return;
+    setSelectedSquare(null);
+    setLegalMoves([]);
+    // One premove at a time: a new one replaces the queued one (the server
+    // does the same).
+    const mover = gameState.pieces.find(p => p.position === from);
+    const country = playerColor === 'white' ? gameState.white_country : gameState.black_country;
+    const lastRank = (playerColor === 'white') !== (country === 'AUSTRALIA') ? '8' : '1';
+    const premove: Premove = {
+      from, to, promotion: mover?.type === 'pawn' && to.endsWith(lastRank) ? 'queen' : null,
+    };
+    setPremoves([premove]);
+    premoveRequestsRef.current += 1;
+    try {
+      setPremoves(await gameAPI.addPremove(session.session_id, from, to, premove.promotion, playerId));
+      setError('');
+    } catch (err: any) {
+      setPremoves(previous => previous.filter(p => p !== premove));
+      const detail = err?.response?.data?.detail;
+      if (err?.response?.status === 409 && typeof detail === 'string' && detail.startsWith('It is your turn')) {
+        // The opponent moved while we were premoving: just play it.
+        premoveRequestsRef.current -= 1;
+        await commitMove(from, to, true);
+        return;
+      }
+      setError(detail ? `Couldn't queue premove: ${detail}` : 'Couldn’t queue the premove.');
+    } finally {
+      if (premoveRequestsRef.current > 0) premoveRequestsRef.current -= 1;
+    }
+  };
+
+  const cancelPremoves = (): boolean => {
+    if (premoves.length === 0) return false;
+    setPremoves([]);
+    setSelectedSquare(null);
+    gameAPI.clearPremoves(session.session_id, playerId).catch(err => console.error('Premove cancel failed', err));
+    return true;
+  };
+  cancelPremovesRef.current = cancelPremoves;
+
+  const handlePremoveClick = (square: string) => {
+    // Touching the board with a premove queued takes it back first, so the
+    // next one is planned from the real position.
+    if (cancelPremoves()) return;
+    const piece = gameState!.pieces.find(p => p.position === square);
+    const ownPiece = piece && piece.color === playerColor;
+    if (selectedSquare === square) {
+      setSelectedSquare(null);
+    } else if (ownPiece) {
+      setSelectedSquare(square);
+      setLegalMoves([]);
+    } else if (selectedSquare) {
+      void queuePremove(selectedSquare, square);
+    }
+  };
+
   const loadLegalMoves = (from: string): Promise<string[]> => {
     if (!gameState) return Promise.resolve([]);
     // Servers send every destination with the position: no request needed.
@@ -463,6 +563,10 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     if (isSpectator) return;
     if (viewingIndex !== null) {
       setError('Return to live to make moves (click "Live" or press →)');
+      return;
+    }
+    if (canPremove()) {
+      handlePremoveClick(square);
       return;
     }
 
@@ -540,8 +644,10 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
 
   const handlePiecePointerDown = (event: React.PointerEvent<HTMLSpanElement>, piece: GamePiece) => {
     if (!gameState || needsCartelBossSelection || isSpectator || viewingIndex !== null) return;
-    if (!playerColor || piece.color !== playerColor || piece.color !== gameState.current_player) return;
+    if (!playerColor || piece.color !== playerColor) return;
+    if (piece.color !== gameState.current_player && !canPremove()) return;
     if (event.button !== 0) return;
+    if (canPremove() && cancelPremoves()) return;  // take back the queued premove first
 
     event.currentTarget.setPointerCapture(event.pointerId);
     const square = event.currentTarget.closest('.square') as HTMLElement | null;
@@ -564,6 +670,13 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     suppressClickRef.current = true;
     setDraggingSquare(dragStart.from);
     setDragGhost({ src: dragStart.src, size: dragStart.size, x, y });
+    if (canPremove()) {
+      // No destinations to show: a premove is checked when it is played.
+      setSelectedSquare(dragStart.from);
+      setLegalMoves([]);
+      dragMovesRef.current = Promise.resolve([]);
+      return;
+    }
     if (selectedSquare === dragStart.from && legalMoves.length > 0) {
       // Re-grabbing the currently selected piece should not blink its legal
       // destinations away or repeat a network request.
@@ -646,6 +759,10 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     // The move endpoint is authoritative and validates every country rule;
     // optimistic rendering is rolled back if the server rejects the square.
     droppedOnRef.current = targetSquare;
+    if (canPremove()) {
+      await queuePremove(dragStart.from, targetSquare);
+      return;
+    }
     await commitMove(dragStart.from, targetSquare, true);
   };
 
@@ -719,7 +836,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
 
   const placement: GamePiece[] = !gameState ? [] : viewingIndex !== null
     ? (gameState.move_history?.[viewingIndex]?.pieces ?? gameState.pieces)
-    : gameState.pieces;
+    : withPremoves(gameState.pieces, premoves, playerColor);
   const placementKey = placement.map(p => `${p.position}:${p.color}:${p.type}`).sort().join(',');
   useLayoutEffect(() => {
     const before = placementRef.current;
@@ -736,6 +853,50 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [placementKey]);
 
+  const squareUnder = (event: React.PointerEvent): string | null =>
+    document.elementFromPoint(event.clientX, event.clientY)
+      ?.closest<HTMLElement>('.square')?.dataset.square ?? null;
+
+  const handleBoardPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button === 2 && cancelPremoves()) {
+      event.preventDefault();  // a right-click first cancels queued premoves
+      return;
+    }
+    if (event.button === 2) {
+      const from = squareUnder(event);
+      if (!from) return;
+      event.preventDefault();
+      markStartRef.current = { from, color: markColor(event) };
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);  // keep the drag if it leaves the board
+      } catch { /* pointer already gone */ }
+    } else if (event.button === 0 && marks.length > 0) {
+      setMarks([]);  // any left click clears the drawing
+    }
+  };
+
+  const handleBoardPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const start = markStartRef.current;
+    if (!start) return;
+    const to = squareUnder(event);
+    setMarkPreview(to && to !== start.from ? { kind: 'arrow', from: start.from, to, color: start.color } : null);
+  };
+
+  const handleBoardPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    const start = markStartRef.current;
+    if (!start || event.button !== 2) return;
+    markStartRef.current = null;
+    setMarkPreview(null);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    const to = squareUnder(event);
+    if (!to) return;
+    setMarks(current => toggleMark(current, to === start.from
+      ? { kind: 'square', at: to, color: start.color }
+      : { kind: 'arrow', from: start.from, to, color: start.color }));
+  };
+
   const toggleSound = () => {
     setSoundMuted(!soundMuted);
     setSoundMutedState(!soundMuted);
@@ -746,10 +907,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   }
 
   const isFlipped = playerColor === 'black';
-  const displayedPieces: GamePiece[] =
-    viewingIndex !== null
-      ? (gameState.move_history?.[viewingIndex]?.pieces ?? gameState.pieces)
-      : gameState.pieces;
+  const displayedPieces: GamePiece[] = placement;
 
   const getDisplayedPieceAt = (file: number, rank: number): GamePiece | undefined => {
     const notation = coordinatesToNotation(file, rank);
@@ -811,6 +969,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       const notation = coordinatesToNotation(file, rank);
       const piece = getDisplayedPieceAt(file, rank);
       const isSelected = viewingIndex === null && selectedSquare === notation;
+      const isPremove = viewingIndex === null && premoves.some(p => p.from === notation || p.to === notation);
       const isLegal = viewingIndex === null && legalMoves.includes(notation);
       // a1 is dark in a regulation chessboard; therefore a8 is light.
       const isLight = (file + rank) % 2 === 1;
@@ -832,7 +991,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
           data-square={notation}
           className={`square ${isLight ? 'light' : 'dark'} ${isSelected ? 'selected' : ''} ${
             isLegal ? 'legal-move' : ''
-          } ${isPoisoned ? 'poisoned-piece' : ''} ${isCartelBoss ? 'cartel-boss' : ''} ${isTarget ? 'target-square' : ''}`}
+          } ${isPoisoned ? 'poisoned-piece' : ''} ${isCartelBoss ? 'cartel-boss' : ''} ${isTarget ? 'target-square' : ''} ${isPremove ? 'premove-square' : ''}`}
           onClick={() => {
             if (suppressClickRef.current) {
               suppressClickRef.current = false;
@@ -1233,7 +1392,17 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
             {untimed ? '∞' : formatTime(topClock)}
           </div>
         </div>
-        <div ref={boardRef} className={`board ${isFlipped ? 'flipped' : ''}`}>{squares}</div>
+        <div
+          ref={boardRef}
+          className={`board ${isFlipped ? 'flipped' : ''}`}
+          onContextMenu={(event) => event.preventDefault()}
+          onPointerDown={handleBoardPointerDown}
+          onPointerMove={handleBoardPointerMove}
+          onPointerUp={handleBoardPointerUp}
+        >
+          {squares}
+          <BoardMarks marks={marks} preview={markPreview} />
+        </div>
         <div className={`captured-bar${bottomActive ? ' captured-bar--active' : ''}`}>
           <div className="player-bar-identity">
             <span className={`player-avatar player-avatar--${bottomColor}`}>{bottomColor === 'white' ? '♙' : BLACK_PAWN}</span>
