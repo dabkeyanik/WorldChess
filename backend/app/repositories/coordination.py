@@ -203,18 +203,37 @@ class PostgresCoordination:
         """
         conn = self._getconn()
         try:
+            # BEGIN and the lock in one request: one network round trip, not
+            # two. In autocommit mode psycopg2 sends no BEGIN of its own, so
+            # the explicit one opens the transaction, which stays open.
+            conn.autocommit = True
             with conn.cursor() as cur:
-                cur.execute("SELECT pg_try_advisory_xact_lock(hashtext(%s))", (name,))
+                cur.execute("BEGIN; SELECT pg_try_advisory_xact_lock(hashtext(%s))", (name,))
                 got = bool(cur.fetchone()[0])
         except Exception:
-            conn.rollback()
+            self._end_lock_transaction(conn)
             self._putconn(conn)
             raise
         if got:
             return conn
-        conn.rollback()
+        self._end_lock_transaction(conn)
         self._putconn(conn)
         return None
+
+    @staticmethod
+    def _end_lock_transaction(conn) -> None:
+        """End a lock's transaction (releasing the lock) and restore the connection."""
+        try:
+            with conn.cursor() as cur:
+                cur.execute("ROLLBACK")
+            conn.autocommit = False
+        except Exception:
+            # Never hand a connection that may still hold the lock (or an
+            # open transaction) back to the pool; the pool drops closed ones.
+            try:
+                conn.close()
+            except Exception:
+                pass
 
     @contextmanager
     def advisory_lock(self, name: str, *, timeout: float = 0.0):
@@ -245,10 +264,7 @@ class PostgresCoordination:
         try:
             yield True
         finally:
-            try:
-                conn.rollback()  # ends the transaction, releasing the lock
-            except Exception:
-                pass
+            self._end_lock_transaction(conn)  # releases the lock
             self._putconn(conn)
             self._lock_slots.release()
 

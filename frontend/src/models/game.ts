@@ -37,6 +37,8 @@ export interface GameState {
   white_time: number;
   untimed?: boolean;
   black_time: number;
+  /** Destinations for each piece of the side to move (absent from older servers). */
+  legal_moves?: Record<string, string[]>;
 }
 
 export interface GameSession {
