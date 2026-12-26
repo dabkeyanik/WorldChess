@@ -108,6 +108,9 @@
 }
 
 .board.flipped { transform: rotate(180deg); }
+/* Right-click arrows and highlights: above the pieces, never in the way. */
+.board { position: relative; }
+.board-marks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; }
 .board.flipped .piece           { transform: rotate(180deg); }
 .board.flipped .legal-indicator { transform: rotate(180deg); }
 .board.flipped .piece-badge     { transform: rotate(180deg); }

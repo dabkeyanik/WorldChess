@@ -20,6 +20,7 @@ import { notationToCoordinates, coordinatesToNotation, BLACK_PAWN } from '../mod
 import { COUNTRY_DESCRIPTIONS } from '../models/countryDescriptions';
 import UiIcon from './UiIcon';
 import { piecesThatTravelled, slidePieces } from './boardMotion';
+import BoardMarks, { BoardMark, markColor, toggleMark } from './BoardMarks';
 import { isSoundMuted, playBoardSound, setSoundMuted } from '../services/boardSounds';
 import './GameBoard.css';
 
@@ -74,6 +75,10 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   const droppedOnRef = useRef<string | null>(null);
   const soundedMoveRef = useRef(session.game_state?.move_count ?? 0);
   const [soundMuted, setSoundMutedState] = useState(isSoundMuted);
+  // Right-click arrows and highlights (this browser only).
+  const [marks, setMarks] = useState<BoardMark[]>([]);
+  const [markPreview, setMarkPreview] = useState<BoardMark | null>(null);
+  const markStartRef = useRef<{ from: string; color: BoardMark['color'] } | null>(null);
 
   // Sync game state when parent session updates (App.tsx owns the poll)
   useEffect(() => {
@@ -736,6 +741,46 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [placementKey]);
 
+  const squareUnder = (event: React.PointerEvent): string | null =>
+    document.elementFromPoint(event.clientX, event.clientY)
+      ?.closest<HTMLElement>('.square')?.dataset.square ?? null;
+
+  const handleBoardPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button === 2) {
+      const from = squareUnder(event);
+      if (!from) return;
+      event.preventDefault();
+      markStartRef.current = { from, color: markColor(event) };
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);  // keep the drag if it leaves the board
+      } catch { /* pointer already gone */ }
+    } else if (event.button === 0 && marks.length > 0) {
+      setMarks([]);  // any left click clears the drawing
+    }
+  };
+
+  const handleBoardPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const start = markStartRef.current;
+    if (!start) return;
+    const to = squareUnder(event);
+    setMarkPreview(to && to !== start.from ? { kind: 'arrow', from: start.from, to, color: start.color } : null);
+  };
+
+  const handleBoardPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    const start = markStartRef.current;
+    if (!start || event.button !== 2) return;
+    markStartRef.current = null;
+    setMarkPreview(null);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    const to = squareUnder(event);
+    if (!to) return;
+    setMarks(current => toggleMark(current, to === start.from
+      ? { kind: 'square', at: to, color: start.color }
+      : { kind: 'arrow', from: start.from, to, color: start.color }));
+  };
+
   const toggleSound = () => {
     setSoundMuted(!soundMuted);
     setSoundMutedState(!soundMuted);
@@ -1233,7 +1278,17 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
             {untimed ? '∞' : formatTime(topClock)}
           </div>
         </div>
-        <div ref={boardRef} className={`board ${isFlipped ? 'flipped' : ''}`}>{squares}</div>
+        <div
+          ref={boardRef}
+          className={`board ${isFlipped ? 'flipped' : ''}`}
+          onContextMenu={(event) => event.preventDefault()}
+          onPointerDown={handleBoardPointerDown}
+          onPointerMove={handleBoardPointerMove}
+          onPointerUp={handleBoardPointerUp}
+        >
+          {squares}
+          <BoardMarks marks={marks} preview={markPreview} />
+        </div>
         <div className={`captured-bar${bottomActive ? ' captured-bar--active' : ''}`}>
           <div className="player-bar-identity">
             <span className={`player-avatar player-avatar--${bottomColor}`}>{bottomColor === 'white' ? '♙' : BLACK_PAWN}</span>
