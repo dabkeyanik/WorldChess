@@ -32,7 +32,7 @@ MAX_PLY = 64
 SEARCH_VERSION = "pvs-lmr-null-v3"
 EVALUATION_VERSION = "variant-eval-v2"
 # Bumped whenever Game Review's grading changes, so cached reviews are redone.
-REVIEW_VERSION = 2
+REVIEW_VERSION = 3
 # Game Review grades a move only once every reply to it has been searched two
 # half-moves deep. Measured over 555 moves from 12 country pairings, that took
 # at most ~8,000 positions (median ~2,200), so this budget completes it, and a
@@ -40,6 +40,11 @@ REVIEW_VERSION = 2
 # one. The time cap is a safety net only.
 REVIEW_NODES = 12_000
 REVIEW_SECONDS = 6.0
+# A move that gives up material is looked at deeper before it is graded: two
+# half-moves often stop right after the material goes, before the payoff.
+SACRIFICE_MIN = 200          # material given up, in centipawns, to count
+DEEP_DEPTH = 4
+DEEP_NODES = 30_000
 PIECE_VALUE = {
     PieceType.PAWN: 100, PieceType.KNIGHT: 320, PieceType.BISHOP: 335,
     PieceType.ROOK: 510, PieceType.QUEEN: 930, PieceType.KING: 20_000,
@@ -996,47 +1001,192 @@ def review_moves(engine: GameEngine, start: int, stop: int) -> list:
             return []
         _apply_search_move(replay, move)
     analyses = []
+    previous: Optional[Move] = None
     for recorded, _ in engine.move_history[start:stop]:
-        # A shallow result remains useful for navigation, but it is not
-        # authoritative enough to call a tactical queen move "Best".
-        before = analyze_position(replay, 2, REVIEW_SECONDS, multipv=5, exact_roots=True,
-                                  max_nodes=REVIEW_NODES)
+        actual = _match_recorded((m for p in replay.board.get_all_pieces(replay.current_player)
+                                  for m in replay.get_effective_legal_moves(p)), recorded)
+        if actual is None:
+            if start == 0 and not analyses:
+                analyses.append(analyze_position(replay, 2, REVIEW_SECONDS, multipv=5,
+                                                 exact_roots=True, max_nodes=REVIEW_NODES))
+            break
+        if previous is None and start > 0:
+            previous = engine.move_history[start - 1][0]
+        before, after = grade_move(replay, actual, previous)
         if start == 0 and not analyses:
             analyses.append(before)
-        mover = replay.current_player
-        actual = _match_recorded((m for p in replay.board.get_all_pieces(mover)
-                                  for m in replay.get_effective_legal_moves(p)), recorded)
-        if actual is None: break
-        expected_before = .5 + .5 * math.tanh(before["score"] / 600)
-        best = before.get("best_move")
-        same = bool(best and best["from"] == actual.from_pos.to_notation() and best["to"] == actual.to_pos.to_notation())
-        # Searched moves promote to a queen by default, so a queen promotion is
-        # scored under the bare squares; an under-promotion has no root score.
-        promotion = actual.promotion_to if actual.promotion_to != PieceType.QUEEN else None
-        actual_key = (actual.from_pos.to_notation() + actual.to_pos.to_notation() +
-                      (promotion.value if promotion else ""))
-        actual_score = before.get("root_scores", {}).get(actual_key)
-        if actual_score is None:
-            # A timed iteration may not have completed. Do not invent a
-            # blunder label from evaluations at different horizons.
-            actual_score = before["score"]
-        _apply_search_move(replay, actual)
-        after = analyze_position(replay, 1, REVIEW_SECONDS / 4, multipv=5, max_nodes=3_000)
-        actual_expected = .5 + .5 * math.tanh(actual_score / 600)
-        regret = max(0.0, (expected_before - actual_expected) if mover == Color.WHITE else (actual_expected - expected_before))
-        verified = before["completed_depth"] >= 2 and actual_key in before.get("root_scores", {})
-        classification = ("pending" if not verified else
-                          "best" if same or regret <= .005 else "excellent" if regret <= .015 else
-                          "good" if regret <= .04 else "inaccuracy" if regret <= .09 else
-                          "mistake" if regret <= .18 else "blunder")
-        # Recommendation belongs to the position before the played move; the
-        # displayed evaluation belongs to the resulting position.
-        after["best_move"] = before.get("best_move")
-        after["principal_variation"] = before.get("principal_variation", [])
-        after["move_quality"] = {"classification": classification, "regret": round(regret, 4),
-                                 "expected_before": round(expected_before, 4),
-                                 "expected_after": round(actual_expected, 4),
-                                 "confidence": ("medium" if verified else "preliminary"),
-                                 "completed_depth": before["completed_depth"]}
         analyses.append(after)
+        previous = actual
     return analyses
+
+
+def _material(engine: GameEngine, color: Color) -> int:
+    total = 0
+    for row in engine.board.board:
+        for piece in row:
+            if piece is not None:
+                value = MATERIAL.get(piece.type, 0)
+                total += value if piece.color == color else -value
+    return total
+
+
+def _material_after_captures(position: SearchPosition, color: Color, alpha: int, beta: int,
+                             budget: List[int], qply: int = 0) -> int:
+    """Material in ``color``'s view once the side to move has made the captures
+    that pay it best. Either side may stop capturing; only material counts.
+    Alpha-beta over captures, best captures first, so a busy position is
+    settled long before ``budget`` (a safety cap) runs out."""
+    engine = position.engine
+    if engine.game_over:
+        return (20_000 if engine.winner == color else -20_000 if engine.winner else
+                _material(engine, color))
+    stand = _material(engine, color)
+    if qply >= 8 or budget[0] <= 0:
+        return stand
+    mine = engine.current_player == color
+    if mine:
+        if stand >= beta: return stand
+        alpha = max(alpha, stand)
+    else:
+        if stand <= alpha: return stand
+        beta = min(beta, stand)
+    best = stand
+    captures = [m for m in position.moves()
+                if m.is_capture or m.is_en_passant or m.is_explosion or m.promotion_to]
+    for move in _ordered(position, captures):
+        budget[0] -= 1
+        position.make(move)
+        try:
+            value = _material_after_captures(position, color, alpha, beta, budget, qply + 1)
+        finally:
+            position.unmake()
+        if mine:
+            best = max(best, value); alpha = max(alpha, best)
+        else:
+            best = min(best, value); beta = min(beta, best)
+        if alpha >= beta:
+            break
+    return best
+
+
+def material_given_up(engine: GameEngine, move: Move) -> int:
+    """How much material ``move`` hands the opponent if they simply take it, in centipawns."""
+    mover = engine.current_player
+    start = _material(engine, mover)
+    position = SearchPosition(engine)
+    position.make(move)
+    return max(0, start - _material_after_captures(position, mover, -INF, INF, [5_000]))
+
+
+def _expected(score: int, color: Color) -> float:
+    """The chance ``color`` scores from an evaluation (White's view), 0..1."""
+    white = .5 + .5 * math.tanh(score / 600)
+    return white if color == Color.WHITE else 1 - white
+
+
+def _grade(regret: float) -> str:
+    return ("best" if regret <= .005 else "excellent" if regret <= .015 else
+            "good" if regret <= .04 else "inaccuracy" if regret <= .09 else
+            "mistake" if regret <= .18 else "blunder")
+
+
+def grade_move(replay: GameEngine, actual: Move, previous: Optional[Move] = None):
+    """Analyse the position, grade ``actual`` in it and play it on ``replay``.
+
+    Returns (analysis before the move, analysis after it with ``move_quality``).
+    ``previous`` is the opponent's last move, used to tell a plain recapture
+    from a hard-to-find move.
+    """
+    # A shallow result remains useful for navigation, but it is not
+    # authoritative enough to call a tactical queen move "Best".
+    before = analyze_position(replay, 2, REVIEW_SECONDS, multipv=5, exact_roots=True,
+                              max_nodes=REVIEW_NODES)
+    mover = replay.current_player
+    before_engine = GameEngine.from_persistence_dict(replay.to_persistence_dict())
+    expected_before = .5 + .5 * math.tanh(before["score"] / 600)
+    best = before.get("best_move")
+    same = bool(best and best["from"] == actual.from_pos.to_notation() and best["to"] == actual.to_pos.to_notation())
+    # Searched moves promote to a queen by default, so a queen promotion is
+    # scored under the bare squares; an under-promotion has no root score.
+    promotion = actual.promotion_to if actual.promotion_to != PieceType.QUEEN else None
+    actual_key = (actual.from_pos.to_notation() + actual.to_pos.to_notation() +
+                  (promotion.value if promotion else ""))
+    actual_score = before.get("root_scores", {}).get(actual_key)
+    if actual_score is None:
+        # A timed iteration may not have completed. Do not invent a
+        # blunder label from evaluations at different horizons.
+        actual_score = before["score"]
+    _apply_search_move(replay, actual)
+    after = dict(analyze_position(replay, 1, REVIEW_SECONDS / 4, multipv=5, max_nodes=3_000))
+    actual_expected = .5 + .5 * math.tanh(actual_score / 600)
+    regret = max(0.0, (expected_before - actual_expected) if mover == Color.WHITE else (actual_expected - expected_before))
+    verified = before["completed_depth"] >= 2 and actual_key in before.get("root_scores", {})
+    classification = ("pending" if not verified else "best" if same else _grade(regret))
+    given_up = material_given_up(before_engine, actual) if verified else 0
+    deep = False
+    if given_up >= SACRIFICE_MIN:
+        # Two half-moves often end just after the material goes, before
+        # what it bought. Look deeper before calling the move bad.
+        best_deep = analyze_position(before_engine, DEEP_DEPTH, REVIEW_SECONDS, multipv=1,
+                                     max_nodes=DEEP_NODES)
+        actual_deep = analyze_position(replay, DEEP_DEPTH - 1, REVIEW_SECONDS, multipv=5,
+                                       max_nodes=DEEP_NODES)
+        if (best_deep["completed_depth"] == DEEP_DEPTH and
+                actual_deep["completed_depth"] == DEEP_DEPTH - 1):
+            deep = True
+            expected_before = .5 + .5 * math.tanh(best_deep["score"] / 600)
+            actual_expected = .5 + .5 * math.tanh(actual_deep["score"] / 600)
+            regret = max(0.0, (expected_before - actual_expected) if mover == Color.WHITE
+                         else (actual_expected - expected_before))
+            classification = _grade(regret)
+            after = dict(actual_deep)  # its evaluation sees what the material bought
+    mine_before = expected_before if mover == Color.WHITE else 1 - expected_before
+    mine_after = actual_expected if mover == Color.WHITE else 1 - actual_expected
+    # The best chance any other move kept: "already won" means another move
+    # would have kept a decisive edge too, not that this one wins.
+    others = max((_expected(score, mover) for key, score in before.get("root_scores", {}).items()
+                  if key != actual_key), default=0.0)
+    if (deep and classification in ("best", "excellent") and given_up >= SACRIFICE_MIN
+            and others <= .85 and mine_after >= .4):
+        # Gave up material, was still the best or nearly best move, and
+        # neither was the game already won nor is it lost afterwards.
+        classification = "brilliant"
+    elif classification == "best" and _only_good_move(before, mover, mine_before, actual,
+                                                     previous, before_engine):
+        classification = "great"
+    # Recommendation belongs to the position before the played move; the
+    # displayed evaluation belongs to the resulting position.
+    after["best_move"] = before.get("best_move")
+    after["principal_variation"] = before.get("principal_variation", [])
+    after["move_quality"] = {"classification": classification, "regret": round(regret, 4),
+                             "expected_before": round(expected_before, 4),
+                             "expected_after": round(actual_expected, 4),
+                             "material_given_up": given_up,
+                             "confidence": ("high" if deep else "medium" if verified
+                                            else "preliminary"),
+                             "completed_depth": DEEP_DEPTH if deep else before["completed_depth"]}
+    return before, after
+
+
+def _only_good_move(before: dict, mover: Color, mine_before: float, actual: Move,
+                    previous: Optional[Move], engine: GameEngine) -> bool:
+    """Whether every other move would have thrown away much of the game.
+
+    Obvious only-moves do not count: recapturing what was just taken, and
+    moving a piece that was under attack out of the way.
+    """
+    if not .15 <= mine_before <= .85:
+        return False  # already decided either way
+    chances = sorted((_expected(score, mover) for score in before.get("root_scores", {}).values()),
+                     reverse=True)
+    if len(chances) < 3 or chances[0] - chances[1] < .12:
+        return False
+    if previous is not None and previous.is_capture and previous.to_pos == actual.to_pos:
+        return False
+    enemy = Color.BLACK if mover == Color.WHITE else Color.WHITE
+    try:
+        if engine.board.is_attacked(actual.from_pos, enemy):
+            return False
+    except Exception:
+        return False
+    return True

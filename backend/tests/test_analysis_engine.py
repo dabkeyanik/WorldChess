@@ -4,7 +4,7 @@ import pytest
 
 from app.analysis_engine import SearchPosition, analyze_position
 from app.models.engine import GameEngine
-from app.models.types import Color, Country
+from app.models.types import Color, Country, PieceType, Position
 
 
 @pytest.mark.parametrize("white,black", [
@@ -248,3 +248,57 @@ def test_game_review_covers_moves_after_a_promotion():
 
     # One analysis for the start position plus one per move, promotion included.
     assert len(review["analyses"]) == len(engine.move_history) + 1
+
+
+
+def _custom_position(pieces):
+    from app.models.types import Piece
+    engine = GameEngine(Country.NORMAL, Country.UK, initial_time_seconds=10**6)
+    engine.board.board = [[None] * 8 for _ in range(8)]
+    engine.board.en_passant_target = None
+    for kind, color, square in pieces:
+        engine.board.place_piece(Piece(kind, color, Position.from_notation(square), has_moved=True))
+    engine.current_player = Color.WHITE
+    return engine
+
+
+# White to play Qg8+: Rxg8 is forced and Nf7 is a smothered mate.
+_SMOTHERED = [(PieceType.KING, Color.WHITE, "g1"), (PieceType.PAWN, Color.WHITE, "f2"),
+              (PieceType.PAWN, Color.WHITE, "g2"), (PieceType.PAWN, Color.WHITE, "h2"),
+              (PieceType.QUEEN, Color.WHITE, "d5"), (PieceType.KNIGHT, Color.WHITE, "h6"),
+              (PieceType.KING, Color.BLACK, "h8"), (PieceType.ROOK, Color.BLACK, "d8"),
+              (PieceType.PAWN, Color.BLACK, "g7"), (PieceType.PAWN, Color.BLACK, "h7"),
+              (PieceType.QUEEN, Color.BLACK, "a5"), (PieceType.ROOK, Color.BLACK, "a8"),
+              (PieceType.PAWN, Color.BLACK, "a7"), (PieceType.PAWN, Color.BLACK, "b7")]
+
+
+def _grade(pieces, frm, to):
+    from app.services import analysis_engine
+    engine = _custom_position(pieces)
+    move = next(m for p in engine.board.get_all_pieces(Color.WHITE)
+                for m in engine.get_effective_legal_moves(p)
+                if m.from_pos.to_notation() == frm and m.to_pos.to_notation() == to)
+    _, after = analysis_engine.grade_move(engine, move)
+    return after["move_quality"]
+
+
+def test_a_winning_queen_sacrifice_is_brilliant():
+    quality = _grade(_SMOTHERED, "d5", "g8")
+    assert quality["material_given_up"] >= 700
+    assert quality["classification"] == "brilliant"
+
+
+def test_giving_the_queen_away_is_still_a_blunder():
+    # Qxd8+ Rxd8 just loses the queen for a rook.
+    quality = _grade(_SMOTHERED, "d5", "d8")
+    assert quality["classification"] == "blunder"
+
+
+def test_a_safe_move_gives_nothing_up():
+    from app.services import analysis_engine
+    # Nf7+ lands where no black piece can take it.
+    engine = _custom_position(_SMOTHERED)
+    move = next(m for p in engine.board.get_all_pieces(Color.WHITE)
+                for m in engine.get_effective_legal_moves(p)
+                if m.from_pos.to_notation() == "h6" and m.to_pos.to_notation() == "f7")
+    assert analysis_engine.material_given_up(engine, move) == 0
