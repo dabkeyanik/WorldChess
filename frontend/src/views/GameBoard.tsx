@@ -490,17 +490,15 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     if (!gameState || !playerColor) return;
     setSelectedSquare(null);
     setLegalMoves([]);
-    if (premoves.length >= 5) {
-      setError('At most 5 premoves can be queued. Right-click or press Esc to cancel them.');
-      return;
-    }
-    const mover = withPremoves(gameState.pieces, premoves, playerColor).find(p => p.position === from);
+    // One premove at a time: a new one replaces the queued one (the server
+    // does the same).
+    const mover = gameState.pieces.find(p => p.position === from);
     const country = playerColor === 'white' ? gameState.white_country : gameState.black_country;
     const lastRank = (playerColor === 'white') !== (country === 'AUSTRALIA') ? '8' : '1';
     const premove: Premove = {
       from, to, promotion: mover?.type === 'pawn' && to.endsWith(lastRank) ? 'queen' : null,
     };
-    setPremoves(previous => [...previous, premove]);
+    setPremoves([premove]);
     premoveRequestsRef.current += 1;
     try {
       setPremoves(await gameAPI.addPremove(session.session_id, from, to, premove.promotion, playerId));
@@ -530,7 +528,10 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   cancelPremovesRef.current = cancelPremoves;
 
   const handlePremoveClick = (square: string) => {
-    const piece = withPremoves(gameState!.pieces, premoves, playerColor).find(p => p.position === square);
+    // Touching the board with a premove queued takes it back first, so the
+    // next one is planned from the real position.
+    if (cancelPremoves()) return;
+    const piece = gameState!.pieces.find(p => p.position === square);
     const ownPiece = piece && piece.color === playerColor;
     if (selectedSquare === square) {
       setSelectedSquare(null);
@@ -646,6 +647,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     if (!playerColor || piece.color !== playerColor) return;
     if (piece.color !== gameState.current_player && !canPremove()) return;
     if (event.button !== 0) return;
+    if (canPremove() && cancelPremoves()) return;  // take back the queued premove first
 
     event.currentTarget.setPointerCapture(event.pointerId);
     const square = event.currentTarget.closest('.square') as HTMLElement | null;

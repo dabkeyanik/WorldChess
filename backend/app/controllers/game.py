@@ -453,7 +453,9 @@ def _session_view(session, viewer_color: Optional[str]) -> dict:
 # and save, so it costs no time on the clock. A premove that has become
 # illegal cancels the whole queue: the later ones were planned on top of it.
 
-MAX_PREMOVES = 5
+# One premove at a time; a new one replaces it. (The queue code allows more:
+# raise this to let players chain premoves.)
+MAX_PREMOVES = 1
 
 
 def _premove_queue(session, color: str) -> list:
@@ -538,7 +540,7 @@ def add_premove(request: Request, session_id: str, body: PremoveRequest):
             raise HTTPException(status_code=400, detail="A premove must go somewhere")
         queue = _premove_queue(session, color)
         if len(queue) >= MAX_PREMOVES:
-            raise HTTPException(status_code=409, detail=f"At most {MAX_PREMOVES} premoves can be queued")
+            del queue[:len(queue) - MAX_PREMOVES + 1]  # the newest premove replaces the oldest
         queue.append({"from": body.from_square, "to": body.to_square, "promotion": body.promotion_to})
         session_manager.save(session)
         return {"premoves": list(queue)}
