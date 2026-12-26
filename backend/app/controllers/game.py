@@ -419,6 +419,21 @@ def get_session(request: Request, session_id: str, player_id: Optional[str] = No
     return _session_view(session, viewer_color)
 
 
+def _redact_secrets(game_state: Optional[dict], viewer_color: Optional[str]) -> Optional[dict]:
+    """Hide every cartel boss and target except the viewer's own."""
+    if game_state:
+        for color in ("white", "black"):
+            if color != viewer_color:
+                game_state[f"{color}_cartel_boss"] = None
+                game_state[f"{color}_cartel_boss_target"] = None
+    return game_state
+
+
+def _state_for(session, viewer_color: Optional[str]) -> dict:
+    """The game state as returned to one seat after its own action."""
+    return _redact_secrets(session.engine.get_game_state(), viewer_color)
+
+
 def _session_view(session, viewer_color: Optional[str]) -> dict:
     """The session as one seat (or a spectator, ``None``) may see it.
 
@@ -426,12 +441,7 @@ def _session_view(session, viewer_color: Optional[str]) -> dict:
     queued premoves, which nobody else ever receives.
     """
     data = session.to_dict()
-    gs = data.get("game_state")
-    if gs:
-        for color in ("white", "black"):
-            if color != viewer_color:
-                gs[f"{color}_cartel_boss"] = None
-                gs[f"{color}_cartel_boss_target"] = None
+    _redact_secrets(data.get("game_state"), viewer_color)
     if viewer_color in ("white", "black"):
         data["my_premoves"] = list(_premove_queue(session, viewer_color))
     return data
@@ -718,7 +728,7 @@ def _make_move_impl(session_id: str, data: dict, session=None):
                   color=current_color.value, from_square=from_pos_str, to_square=to_pos_str,
                   move_count=len(session.engine.move_history), game_over=session.engine.game_over,
                   termination=session.engine.termination_reason)
-            return session.engine.get_game_state()
+            return _state_for(session, current_color.value)
         piece = session.engine.board.get_piece(from_position)
         if piece is None:
             reason = f"No piece exists on {from_pos_str}; the board may have changed"
@@ -759,7 +769,7 @@ def set_cartel_boss(request: Request, session_id: str, body: CartelBossRequest):
             session.touch()
             session_manager.save(session)
             notify_session(session_id)
-            return session.engine.get_game_state()
+            return _state_for(session, body.player_color)
         except HTTPException:
             raise
         except Exception as e:
@@ -882,7 +892,7 @@ def set_ready(request: Request, session_id: str, body: ReadyRequest):
         session.touch()
         session_manager.save(session)
         notify_session(session_id)
-        return session.to_dict()
+        return _session_view(session, body.player_color)
 
 
 @router.post("/session/{session_id}/unready")
@@ -1068,7 +1078,7 @@ def resign(request: Request, session_id: str, body: ResignRequest):
         notify_session(session_id)
         event("game.ended", session_id=session_id, reason="resignation",
               winner=opponent.value, resigned=body.player_color)
-        return session.engine.get_game_state()
+        return _state_for(session, body.player_color)
 
 
 class DrawRequest(BaseModel):
@@ -1113,7 +1123,7 @@ def draw_action(request: Request, session_id: str, body: DrawRequest):
             notify_session(session_id)
             event("game.draw_action", session_id=session_id, action="offer",
                   player_color=body.player_color, game_over=session.engine.game_over)
-            return session.to_dict()
+            return _session_view(session, body.player_color)
         elif body.action == "accept":
             if not getattr(session, 'draw_offered_by', None):
                 raise HTTPException(status_code=400, detail="No draw offer pending")
@@ -1129,7 +1139,7 @@ def draw_action(request: Request, session_id: str, body: DrawRequest):
             session_manager.save(session)
             notify_session(session_id)
             event("game.ended", session_id=session_id, reason="draw_agreement")
-            return session.to_dict()
+            return _session_view(session, body.player_color)
         elif body.action == "decline":
             if not getattr(session, 'draw_offered_by', None):
                 raise HTTPException(status_code=400, detail="No draw offer pending")
@@ -1139,7 +1149,7 @@ def draw_action(request: Request, session_id: str, body: DrawRequest):
             session.touch()
             session_manager.save(session)
             notify_session(session_id)
-            return session.to_dict()
+            return _session_view(session, body.player_color)
         else:
             raise HTTPException(status_code=400, detail="Invalid action")
 
@@ -1282,7 +1292,7 @@ def _apply_bot_move(session_id: str, session, choice: _BotChoice):
     notify_session(session_id)
     event("bot.move", session_id=session_id, color=choice.color.value,
           from_square=from_sq, to_square=to_sq, level=_bot.session_level(session))
-    return engine.get_game_state()
+    return _state_for(session, "black" if choice.color == Color.WHITE else "white")
 
 
 async def _bot_move_impl(session_id: str, body: BotMoveRequest, session=None):
@@ -1542,7 +1552,7 @@ def submit_ban(request: Request, session_id: str, body: BanRequest):
         session.touch()
         session_manager.save(session)
         notify_session(session_id)
-        return session.to_dict()
+        return _session_view(session, body.player_color)
 
 
 

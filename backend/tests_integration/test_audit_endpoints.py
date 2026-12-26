@@ -474,3 +474,17 @@ def test_premove_needs_the_seat_token(client):
                          json={"player_id": game.black_id, "from": "a7", "to": "a6"},
                          headers={"X-Player-Token": "nope"})
     assert forged.status_code == 403
+
+
+def test_responses_never_reveal_the_opponents_cartel_boss(client):
+    game = Game(client, white="USA", black="COLOMBIA")
+    boss = game.act("black", "cartel-boss", position="b7")
+    assert boss.status_code == 200, boss.text
+    assert boss.json()["black_cartel_boss"] == "b7"            # the owner sees their own
+    src, dst = game.first_pawn_push()
+    moved = game.move(src, dst).json()
+    assert moved["black_cartel_boss"] is None                  # the mover (white) does not
+    offered = game.act("white", "draw", action="offer").json()
+    assert offered["game_state"]["black_cartel_boss"] is None
+    assert _view(game, "white")["game_state"]["black_cartel_boss"] is None
+    assert _view(game, "black")["game_state"]["black_cartel_boss"] == "b7"
