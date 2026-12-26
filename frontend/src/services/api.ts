@@ -1,7 +1,7 @@
 /**API utility functions */
 
 import axios, { AxiosInstance } from 'axios';
-import { GameState, GameSession } from '../models/game';
+import { GameState, GameSession, Premove } from '../models/game';
 import { BotLevel, DEFAULT_BOT_LEVEL } from '../botLevels';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || '/api';
@@ -162,6 +162,18 @@ class GameAPI {
       localStorage.setItem(seatTokenKey(sessionId), response.data.player_token);
     }
     return response.data;
+  }
+
+  async addPremove(sessionId: string, from: string, to: string, promotion: string | null,
+                   playerId: string): Promise<Premove[]> {
+    const response = await this.api.post(`/session/${sessionId}/premove`,
+      { from, to, promotion_to: promotion, player_id: playerId });
+    return response.data.premoves;
+  }
+
+  async clearPremoves(sessionId: string, playerId: string): Promise<Premove[]> {
+    const response = await this.api.delete(`/session/${sessionId}/premove`, { params: { player_id: playerId } });
+    return response.data.premoves;
   }
 
   async makeMove(

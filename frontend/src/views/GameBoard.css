@@ -108,6 +108,11 @@
 }
 
 .board.flipped { transform: rotate(180deg); }
+/* Right-click arrows and highlights: above the pieces, never in the way. */
+.board { position: relative; }
+/* Queued premoves: tinted until the server plays or cancels them. */
+.square.premove-square { box-shadow: inset 0 0 0 200px rgba(196, 64, 84, .42); }
+.board-marks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; }
 .board.flipped .piece           { transform: rotate(180deg); }
 .board.flipped .legal-indicator { transform: rotate(180deg); }
 .board.flipped .piece-badge     { transform: rotate(180deg); }
