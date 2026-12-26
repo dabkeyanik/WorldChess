@@ -523,10 +523,18 @@ BOT_LEVELS = {
                  "lines": 3, "spread": 80, "legacy": 2},
     "casual":   {"label": "Casual", "depth": 3, "seconds": 1.5, "nodes": 40_000,
                  "lines": 3, "spread": 25, "shallow": 0.5, "legacy": 3},
-    "medium":   {"label": "Medium", "depth": 3, "seconds": 2.5, "nodes": 8_000, "legacy": 3},
-    "tough":    {"label": "Tough", "depth": 4, "seconds": 3.5, "nodes": 10_000, "legacy": 4},
-    "hard":     {"label": "Hard", "depth": 10, "seconds": 5.0, "nodes": 18_000, "legacy": 4},
-    "master":   {"label": "Master", "depth": 10, "seconds": 8.0, "nodes": 35_000, "legacy": 4},
+    # Medium and up are limited by work (nodes), not time, so they play the
+    # same on any machine; seconds is only a safety cap. Budgets are sized for
+    # the free Render instance (~15% of a CPU, PyPy worker): Master ~7-8 s.
+    # The budgets alone separate these levels too little, so each one below
+    # Master sometimes plays a second-best move within `spread` centipawns.
+    "medium":   {"label": "Medium", "depth": 3, "seconds": 2.5, "nodes": 6_000,
+                 "lines": 2, "spread": 20, "legacy": 3},
+    "tough":    {"label": "Tough", "depth": 10, "seconds": 3.5, "nodes": 8_000,
+                 "lines": 2, "spread": 12, "legacy": 4},
+    "hard":     {"label": "Hard", "depth": 10, "seconds": 5.0, "nodes": 18_000,
+                 "lines": 2, "spread": 5, "legacy": 4},
+    "master":   {"label": "Master", "depth": 10, "seconds": 8.0, "nodes": 45_000, "legacy": 4},
 }
 _LEVEL_DEFAULTS = {"lines": 1, "spread": 0, "any_move": 0.0, "miss_win": 0.0, "shallow": 0.0}
 # Sessions created before named levels stored only a number.
