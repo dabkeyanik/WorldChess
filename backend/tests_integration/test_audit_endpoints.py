@@ -430,3 +430,47 @@ def test_many_lock_holders_publishing_at_once_do_not_exhaust_the_pool():
     with ThreadPoolExecutor(8) as pool:
         assert all(pool.map(act, range(8)))
     assert time.monotonic() - started < 5
+
+
+# ── Premoves ──
+
+def _premove(game, color, frm, to):
+    return game.c.post(f"/api/session/{game.sid}/premove",
+                       json={"player_id": game.pid(color), "from": frm, "to": to},
+                       headers={"X-Player-Token": game.token(color)})
+
+
+def _view(game, color):
+    return game.c.get(f"/api/session/{game.sid}", params={"player_id": game.pid(color)},
+                      headers={"X-Player-Token": game.token(color)}).json()
+
+
+def test_premove_is_played_the_moment_the_opponent_moves(client):
+    game = Game(client, white="USA", black="GERMANY")
+    assert _premove(game, "black", "a7", "a6").json()["premoves"][0]["to"] == "a6"
+    assert _view(game, "black")["my_premoves"][0]["to"] == "a6"
+    assert _view(game, "white")["my_premoves"] == []          # private to its owner
+    src, dst = game.first_pawn_push()
+    state = game.move(src, dst).json()
+    assert state["move_count"] == 2 and state["current_player"] == "white"
+    assert any(p["position"] == "a6" and p["color"] == "black" for p in state["pieces"])
+    assert _view(game, "black")["my_premoves"] == []
+
+
+def test_premove_is_refused_on_your_own_turn_and_can_be_cancelled(client):
+    game = Game(client, white="USA", black="GERMANY")
+    assert _premove(game, "white", "a2", "a3").status_code == 409
+    assert _premove(game, "black", "a7", "a6").status_code == 200
+    cleared = client.delete(f"/api/session/{game.sid}/premove", params={"player_id": game.black_id},
+                            headers={"X-Player-Token": game.black_token})
+    assert cleared.json()["premoves"] == []
+    src, dst = game.first_pawn_push()
+    assert game.move(src, dst).json()["current_player"] == "black"
+
+
+def test_premove_needs_the_seat_token(client):
+    game = Game(client, white="USA", black="GERMANY")
+    forged = client.post(f"/api/session/{game.sid}/premove",
+                         json={"player_id": game.black_id, "from": "a7", "to": "a6"},
+                         headers={"X-Player-Token": "nope"})
+    assert forged.status_code == 403
