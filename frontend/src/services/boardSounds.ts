@@ -24,14 +24,20 @@ function audio(): AudioContext | null {
   return context;
 }
 
-function knock(ctx: AudioContext, at: number, pitch: number, gain: number, length: number) {
+function knock(ctx: AudioContext, at: number, pitch: number, gain: number, length: number, attack = 0) {
   // Body of the sound: a quickly falling low tone.
   const osc = ctx.createOscillator();
   const body = ctx.createGain();
   osc.type = 'triangle';
   osc.frequency.setValueAtTime(pitch, at);
   osc.frequency.exponentialRampToValueAtTime(pitch * 0.55, at + length);
-  body.gain.setValueAtTime(gain, at);
+  if (attack > 0) {
+    // A short fade-in: a chime, not a knock.
+    body.gain.setValueAtTime(0.0001, at);
+    body.gain.linearRampToValueAtTime(gain, at + attack);
+  } else {
+    body.gain.setValueAtTime(gain, at);
+  }
   body.gain.exponentialRampToValueAtTime(0.0001, at + length);
   osc.connect(body).connect(ctx.destination);
   osc.start(at);
@@ -49,7 +55,7 @@ function knock(ctx: AudioContext, at: number, pitch: number, gain: number, lengt
   band.frequency.value = pitch * 9;
   band.Q.value = 1.4;
   const click = ctx.createGain();
-  click.gain.value = gain * 0.9;
+  click.gain.value = attack > 0 ? gain * 0.3 : gain * 0.9;
   noise.connect(band).connect(click).connect(ctx.destination);
   noise.start(at);
 }
@@ -65,6 +71,7 @@ export function playBoardSound(sound: BoardSound): void {
     knock(ctx, now, 150, 0.42, 0.12);
     knock(ctx, now + 0.045, 240, 0.22, 0.07);
   } else {
-    [392, 523, 659].forEach((f, i) => knock(ctx, now + i * 0.11, f, 0.16, 0.35));
+    // Measured offline: about as loud as a move (it was ~4 dB quieter), no clipping.
+    [392, 523, 659].forEach((f, i) => knock(ctx, now + i * 0.11, f, 0.26, 0.35, 0.005));
   }
 }

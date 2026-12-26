@@ -466,11 +466,17 @@ class GameEngine:
 
         return True
     
-    def _legal_moves_by_square(self) -> Dict[str, List[str]]:
+    def _legal_moves_by_square(self, color: Optional[Color] = None) -> Dict[str, List[str]]:
+        """Destinations by square for ``color`` (default: the side to move).
+
+        For the waiting side this is where its pieces could go in the current
+        position: a guide for premoves, which the server checks again when it
+        plays them.
+        """
         if self.game_over:
             return {}
         moves: Dict[str, List[str]] = {}
-        for piece in self.board.get_all_pieces(self.current_player):
+        for piece in self.board.get_all_pieces(color or self.current_player):
             targets = [m.to_pos.to_notation() for m in self.get_effective_legal_moves(piece)]
             if targets:
                 moves[piece.position.to_notation()] = list(dict.fromkeys(targets))
@@ -546,6 +552,8 @@ class GameEngine:
             # the server (a round trip per piece). Same rules as the
             # legal-moves endpoint, which stays for older clients.
             "legal_moves": self._legal_moves_by_square(),
+            "premove_moves": self._legal_moves_by_square(
+                Color.BLACK if self.current_player == Color.WHITE else Color.WHITE),
         }
 
         # Expose cartel boss info for Colombia players

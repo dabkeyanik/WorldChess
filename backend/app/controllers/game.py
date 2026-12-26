@@ -377,6 +377,24 @@ def _gzip_events(events):
     return compressed()
 
 
+def _trim_history(data: dict, already_sent: int) -> int:
+    """Leave out board snapshots this stream connection has already sent.
+
+    Each history entry carries the whole board after that move, and every
+    update repeats the full history. Entries the client received earlier on
+    this connection go without ``pieces``; the client keeps its copies. The
+    first entry (start position) and the newest are always complete. Returns
+    how many entries the client now has.
+    """
+    history = (data.get("game_state") or {}).get("move_history")
+    if not history:
+        return 0
+    if len(history) >= already_sent:
+        for i in range(1, min(already_sent, len(history) - 1)):
+            history[i] = {k: v for k, v in history[i].items() if k != "pieces"}
+    return len(history)
+
+
 def _accepts_gzip(request: Request) -> bool:
     return any(part.split(";")[0].strip().lower() == "gzip"
                for part in request.headers.get("accept-encoding", "").split(","))
@@ -397,8 +415,13 @@ async def stream_session(request: Request, session_id: str, ticket: str):
     channel = f"notify:session:{session_id}"
 
     async def generator():
+        sent = 0  # history entries this connection has delivered in full
+
         def stream_data(session: GameSession) -> dict:
-            return _session_view(session, viewer_color)
+            nonlocal sent
+            data = _session_view(session, viewer_color)
+            sent = _trim_history(data, sent)
+            return data
 
         cursor = await asyncio.to_thread(coordination.latest_event_id, channel)
         # A reconnect may begin after the event that triggered it. Always send
