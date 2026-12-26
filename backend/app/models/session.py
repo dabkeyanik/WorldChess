@@ -60,6 +60,9 @@ class GameSession:
         self.bot_depth: int = 3
         # Named level (see bot.BOT_LEVELS); bot_depth stays for older readers.
         self.bot_level: Optional[str] = None
+        # Moves each player queued during the opponent's turn. Private: never
+        # in to_dict(); each player sees only their own (my_premoves).
+        self.premoves: Dict[str, List[dict]] = {"white": [], "black": []}
         self.public: bool = False
         self.white_username: Optional[str] = None
         self.black_username: Optional[str] = None
@@ -232,6 +235,7 @@ def _meta_dict(s: GameSession) -> dict:
         "bot_color": s.bot_color,
         "bot_depth": s.bot_depth,
         "bot_level": getattr(s, "bot_level", None),
+        "premoves": getattr(s, "premoves", None) or {"white": [], "black": []},
         "public": s.public,
         "white_username": s.white_username,
         "black_username": s.black_username,
