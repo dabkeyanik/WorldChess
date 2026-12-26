@@ -1411,3 +1411,5 @@
    max-width:1320px rule above, whose 56px minimum square would otherwise make
    the board 448px wide and cut off the a- and h-files and the clocks. */
 @media(max-width:760px){.board-col{--sq:min(11vw,58px)}}
+
+.premove-hint{margin:6px 0 0;color:#e3a3ae;font:500 12px/1.4 Inter,system-ui,sans-serif;letter-spacing:.01em}
