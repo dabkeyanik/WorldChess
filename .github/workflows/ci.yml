@@ -44,4 +44,9 @@ jobs:
       - run: npm run build
         working-directory: frontend
       - run: docker build -t worldchess:ci .
+      - name: Bot worker runs on the image's PyPy
+        run: |
+          out=$(docker run --rm worldchess:ci sh -c 'cd /app/backend && "$BOT_WORKER_PYTHON" bot_worker.py --self-test')
+          echo "$out"
+          echo "$out" | grep -q '"python": "PyPy"'
 

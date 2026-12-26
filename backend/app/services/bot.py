@@ -523,10 +523,18 @@ BOT_LEVELS = {
                  "lines": 3, "spread": 80, "legacy": 2},
     "casual":   {"label": "Casual", "depth": 3, "seconds": 1.5, "nodes": 40_000,
                  "lines": 3, "spread": 25, "shallow": 0.5, "legacy": 3},
-    "medium":   {"label": "Medium", "depth": 3, "seconds": 1.5, "nodes": 40_000, "legacy": 3},
-    "tough":    {"label": "Tough", "depth": 4, "seconds": 2.5, "nodes": 120_000, "legacy": 4},
-    "hard":     {"label": "Hard", "depth": 10, "seconds": 2.5, "nodes": None, "legacy": 4},
-    "master":   {"label": "Master", "depth": 10, "seconds": 6.0, "nodes": None, "legacy": 4},
+    # Medium and up are limited by work (nodes), not time, so they play the
+    # same on any machine; seconds is only a safety cap. Budgets are sized for
+    # the free Render instance (~15% of a CPU, PyPy worker): Master ~7-8 s.
+    # The budgets alone separate these levels too little, so each one below
+    # Master sometimes plays a second-best move within `spread` centipawns.
+    "medium":   {"label": "Medium", "depth": 3, "seconds": 2.5, "nodes": 6_000,
+                 "lines": 2, "spread": 20, "legacy": 3},
+    "tough":    {"label": "Tough", "depth": 10, "seconds": 3.5, "nodes": 8_000,
+                 "lines": 2, "spread": 12, "legacy": 4},
+    "hard":     {"label": "Hard", "depth": 10, "seconds": 5.0, "nodes": 18_000,
+                 "lines": 2, "spread": 5, "legacy": 4},
+    "master":   {"label": "Master", "depth": 10, "seconds": 8.0, "nodes": 45_000, "legacy": 4},
 }
 _LEVEL_DEFAULTS = {"lines": 1, "spread": 0, "any_move": 0.0, "miss_win": 0.0, "shallow": 0.0}
 # Sessions created before named levels stored only a number.
@@ -1230,17 +1238,39 @@ class _ProcessWorker:
     def __init__(self):
         self.lock = asyncio.Lock()
         self.proc: Optional[asyncio.subprocess.Process] = None
+        # BOT_WORKER_PYTHON names a faster interpreter (PyPy in the Docker
+        # image); the engine is plain Python, so it runs on either.
+        self.python = os.environ.get("BOT_WORKER_PYTHON") or sys.executable
+
+    async def _start(self, python: str) -> asyncio.subprocess.Process:
+        proc = await asyncio.create_subprocess_exec(
+            python, _WORKER_PATH,
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+            limit=1 << 22,
+        )
+        try:
+            ready = await asyncio.wait_for(proc.stdout.readline(), timeout=30)
+            if not ready:
+                raise RuntimeError("bot worker exited during start-up")
+        except BaseException:
+            if proc.returncode is None:
+                proc.kill()
+            raise
+        _telemetry.event("bot.worker_started", python=json.loads(ready).get("python"),
+                         executable=python)
+        return proc
 
     async def _ensure(self) -> asyncio.subprocess.Process:
         if self.proc is None or self.proc.returncode is not None:
-            self.proc = await asyncio.create_subprocess_exec(
-                sys.executable, _WORKER_PATH,
-                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-                limit=1 << 22,
-            )
-            ready = await asyncio.wait_for(self.proc.stdout.readline(), timeout=30)
-            if not ready:
-                raise RuntimeError("bot worker exited during start-up")
+            try:
+                self.proc = await self._start(self.python)
+            except (OSError, RuntimeError, ValueError, asyncio.TimeoutError):
+                if self.python == sys.executable:
+                    raise
+                # PyPy missing or broken: use the web server's own Python.
+                _log.warning("bot_worker_python_failed: %s", self.python, exc_info=True)
+                self.python = sys.executable
+                self.proc = await self._start(self.python)
         return self.proc
 
     def kill(self) -> None:
