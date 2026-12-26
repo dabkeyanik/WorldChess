@@ -38,7 +38,8 @@ Bot moves:
   `bot.BOT_LEVELS`, plus a depth for the lower levels), so it plays the same
   on any machine and calibration on a desktop holds in production. The time
   limit is only a safety cap. On the free Render instance (measured: about
-  15% of one CPU) the budgets are sized so Master thinks for about 6 s.
+  15% of one CPU) the budgets are sized so Master thinks for about 7–8 s,
+  never more than 8 s.
 - Each `bot.search` log line records the depth reached, positions searched,
   and CPU and wall time, to check this on any host.
 - If the service fails or times out, the web server chooses the move itself

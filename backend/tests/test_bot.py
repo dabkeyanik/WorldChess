@@ -61,10 +61,11 @@ def test_medium_bot_does_not_repeat_observed_knight_blunder():
 
 
 def _full_medium_depth(monkeypatch):
-    """Let medium finish its depth, so a busy test machine can't change the move."""
+    """Medium's full search with no deliberate looseness: these tests check the search."""
     from app.services import bot
     monkeypatch.setitem(bot.BOT_LEVELS, "medium",
-                        {**bot.BOT_LEVELS["medium"], "seconds": 60, "nodes": None})
+                        {**bot.BOT_LEVELS["medium"], "seconds": 60, "nodes": None,
+                         "lines": 1, "spread": 0})
 
 
 def analyze_position_exact(engine: GameEngine) -> dict:
@@ -181,8 +182,9 @@ def test_medium_search_always_returns_a_legal_variant_move(white, black):
 
 def test_difficulty_levels_map_to_analysis_search_limits():
     from app.services.bot import _level
-    assert _level(1)["spread"] > 0 and _level(2)["spread"] > 0
-    assert _level(3)["spread"] == 0 and _level(4)["spread"] == 0
+    # Looser choices the weaker the level; the strongest plays its best move.
+    assert _level(1)["spread"] > _level(2)["spread"] > _level(3)["spread"] > _level(4)["spread"]
+    assert _level("master")["spread"] == 0
     assert _level(2)["depth"] < _level(3)["depth"] < _level(4)["depth"]
     assert _level(99) == _level(4) and _level(0) == _level(1)
 
