@@ -18,13 +18,14 @@ from app.services import analysis_gateway, bot
 
 
 def test_thinking_time_is_shared_out_while_moves_wait():
-    assert bot.plan_seconds("master", 0, None) == 6.0
-    assert bot.plan_seconds("master", 1, None) == 3.0
-    assert bot.plan_seconds("master", 2, None) == 2.0
+    full = bot.BOT_LEVELS["master"]["seconds"]
+    assert bot.plan_seconds("master", 0, None) == full
+    assert bot.plan_seconds("master", 1, None) == full / 2
+    assert bot.plan_seconds("master", 2, None) == full / 3
     # Never past the deadline, and never below a short floor.
     assert bot.plan_seconds("master", 0, 4.0) == 3.0
     assert bot.plan_seconds("master", 0, 0.5) == 0.2
-    assert bot.plan_seconds("medium", 3, None) == 0.5
+    assert bot.plan_seconds("medium", 9, None) == 0.5
 
 
 def test_local_bot_respects_its_deadline():
@@ -158,3 +159,22 @@ def test_a_broken_worker_falls_back_to_a_thread(monkeypatch):
     move = asyncio.run(bot.pick_move(engine, Color.WHITE, level="easy",
                                      deadline=time.monotonic() + 10))
     assert move is not None and bot._queue.waiting == 0
+
+
+def test_worker_falls_back_to_this_python_when_the_named_one_is_missing(monkeypatch):
+    monkeypatch.setenv("BOT_WORKER", "process")
+    monkeypatch.setenv("BOT_WORKER_PYTHON", "/nonexistent/pypy3")
+    engine = GameEngine(Country.NORMAL, Country.GERMANY)
+
+    async def run():
+        move = await bot.pick_move(engine, Color.WHITE, level="easy",
+                                   deadline=time.monotonic() + 10)
+        worker = bot._workers[asyncio.get_running_loop()]
+        python = worker.python
+        worker.kill()
+        return move, python
+
+    move, python = asyncio.run(run())
+    assert move is not None
+    import sys
+    assert python == sys.executable

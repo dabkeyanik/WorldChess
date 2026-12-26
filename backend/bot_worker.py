@@ -14,6 +14,7 @@ from __future__ import annotations
 import importlib
 import json
 import os
+import platform
 import sys
 import types
 from pathlib import Path
@@ -44,7 +45,7 @@ def handle(request: dict) -> dict:
 
 
 def main() -> None:
-    print(json.dumps({"ready": True}), flush=True)
+    print(json.dumps({"ready": True, "python": platform.python_implementation()}), flush=True)
     for line in sys.stdin:
         try:
             reply = handle(json.loads(line))
@@ -53,5 +54,15 @@ def main() -> None:
         print(json.dumps(reply), flush=True)
 
 
+def self_test() -> None:
+    """One real search, for checking an interpreter (used by CI on the image)."""
+    Country = importlib.import_module("app.models.types").Country
+    state = GameEngine(Country.NORMAL, Country.GERMANY).to_persistence_dict()
+    reply = handle({"engine_state": state, "color": "white", "level": "hard",
+                    "max_seconds": 30})
+    assert reply.get("move"), reply
+    print(json.dumps({"python": platform.python_implementation(), **reply}))
+
+
 if __name__ == "__main__":
-    main()
+    self_test() if "--self-test" in sys.argv else main()
