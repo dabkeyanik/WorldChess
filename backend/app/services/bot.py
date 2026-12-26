@@ -1284,15 +1284,13 @@ class _ProcessWorker:
                 pass
         self.proc = None
 
-    async def choose(self, engine: GameEngine, bot_color: Color, level: str,
-                     max_seconds: float):
+    async def call(self, request: dict, timeout: float) -> dict:
+        """Send one request and wait for its answer. Hold ``self.lock`` around it."""
         proc = await self._ensure()
-        request = {"engine_state": engine.to_persistence_dict(), "color": bot_color.value,
-                   "level": level, "max_seconds": max_seconds}
         try:
             proc.stdin.write((json.dumps(request, default=str) + "\n").encode())
             await proc.stdin.drain()
-            line = await asyncio.wait_for(proc.stdout.readline(), timeout=max_seconds + 10)
+            line = await asyncio.wait_for(proc.stdout.readline(), timeout=timeout)
         except BaseException:
             # A half-finished request would desynchronise the pipe.
             self.kill()
@@ -1303,6 +1301,13 @@ class _ProcessWorker:
         reply = json.loads(line)
         if "error" in reply:
             raise RuntimeError(reply["error"])
+        return reply
+
+    async def choose(self, engine: GameEngine, bot_color: Color, level: str,
+                     max_seconds: float):
+        reply = await self.call({"engine_state": engine.to_persistence_dict(),
+                                 "color": bot_color.value, "level": level,
+                                 "max_seconds": max_seconds}, max_seconds + 10)
         if reply["move"] is None:
             return None
         frm, to, promotion = reply["move"]

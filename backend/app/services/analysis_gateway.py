@@ -122,7 +122,8 @@ async def analyze(engine: GameEngine, depth: int, budget: float, multipv: int = 
 async def review(engine: GameEngine) -> dict:
     payload = {"engine_state": engine.to_persistence_dict()}
     key = _cache_key("review", {**payload, "search_version": analysis_engine.SEARCH_VERSION,
-                                "evaluation_version": analysis_engine.EVALUATION_VERSION})
+                                "evaluation_version": analysis_engine.EVALUATION_VERSION,
+                                "review_version": analysis_engine.REVIEW_VERSION})
     cached = await _cache_get(key)
     if cached:
         return cached
@@ -133,10 +134,47 @@ async def review(engine: GameEngine) -> dict:
             log.warning("analysis_service_unavailable operation=review", exc_info=True)
             raise HTTPException(503, "Game Review is warming up. Position navigation remains available.") from exc
     else:
-        async with _LOCAL_ANALYSIS_SLOT:
-            result = await asyncio.to_thread(analysis_engine.review_game, engine)
+        result = await _review_in_worker(engine)
+        if result is None:
+            async with _LOCAL_ANALYSIS_SLOT:
+                result = await asyncio.to_thread(analysis_engine.review_game, engine)
     await _cache_put(key, result)
     return result
+
+
+# Moves reviewed per worker request. The worker also plays the bots' moves, so
+# a review takes it a couple of moves at a time and a waiting bot move goes
+# next, instead of waiting for the whole game.
+_REVIEW_CHUNK = 2
+
+
+async def _review_in_worker(engine: GameEngine) -> Optional[dict]:
+    """The review from the bot worker process (PyPy in production), or None without one."""
+    from . import bot
+    worker = bot._process_worker()
+    if worker is None:
+        return None
+    state = engine.to_persistence_dict()
+    total = len(engine.move_history)
+    analyses: list = []
+    try:
+        for start in range(0, max(total, 1), _REVIEW_CHUNK):
+            stop = min(total, start + _REVIEW_CHUNK)
+            async with worker.lock:
+                reply = await worker.call(
+                    {"op": "review", "engine_state": state, "start": start, "stop": stop},
+                    timeout=analysis_engine.REVIEW_SECONDS * 2 * _REVIEW_CHUNK + 15)
+            analyses.extend(reply["analyses"])
+            if len(analyses) < stop + 1:
+                break  # the stored game stopped replaying; keep what was graded
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        log.warning("review_worker_failed; reviewing in a thread", exc_info=True)
+        return None
+    return {"analyses": analyses, "calibration": "reversible-search-v1",
+            "search_version": analysis_engine.SEARCH_VERSION,
+            "evaluation_version": analysis_engine.EVALUATION_VERSION}
 
 
 async def bot_move(engine: GameEngine, bot_color, level: str, deadline: float):
