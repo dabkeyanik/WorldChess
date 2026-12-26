@@ -15,6 +15,7 @@ function _g2project(r: number, rd: number, rOpp: number, rdOpp: number, score: n
   return Math.round(SCALE * muNew + 1500 - r);
 }
 import { GameSession, GameState, GamePiece, HistoryEntry, Premove } from '../models/game';
+import GameClock from './GameClock';
 import { gameAPI } from '../services/api';
 import { notationToCoordinates, coordinatesToNotation, BLACK_PAWN } from '../models/chess';
 import { COUNTRY_DESCRIPTIONS } from '../models/countryDescriptions';
@@ -64,8 +65,6 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   const [viewingIndex, setViewingIndex] = useState<number | null>(null);
   const [bossBannerMsg, setBossBannerMsg] = useState<string | null>(null);
   const [resignConfirming, setResignConfirming] = useState(false);
-  const [whiteClock, setWhiteClock] = useState<number>(session.game_state?.white_time ?? 900);
-  const [blackClock, setBlackClock] = useState<number>(session.game_state?.black_time ?? 900);
   const [botThinking, setBotThinking] = useState(false);
   const [presenceNow, setPresenceNow] = useState(() => Date.now() / 1000);
   const botThinkingRef = useRef(false);
@@ -97,6 +96,10 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   // Moves queued during the opponent's turn; the server plays them.
   const [premoves, setPremoves] = useState<Premove[]>(session.my_premoves ?? []);
   const premoveRequestsRef = useRef(0);
+  // The move request in flight, if any; it resolves to whether the server
+  // accepted the move. Only one move is ever sent at a time.
+  const moveInFlightRef = useRef<Promise<boolean> | null>(null);
+  const [moveInFlight, setMoveInFlight] = useState(false);
   const cancelPremovesRef = useRef<() => boolean>(() => false);
 
   // The server's list is the truth, except while our own request is in flight.
@@ -130,29 +133,6 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     positionRevisionRef.current = session.game_state?.move_count ?? 0;
   }, [session.game_state?.move_count]);
 
-  // Sync clocks from server (authoritative) on every poll
-  useEffect(() => {
-    if (session.game_state?.white_time !== undefined) {
-      setWhiteClock(previous => Math.min(previous, session.game_state!.white_time));
-    }
-    if (session.game_state?.black_time !== undefined) {
-      setBlackClock(previous => Math.min(previous, session.game_state!.black_time));
-    }
-  }, [session.game_state?.white_time, session.game_state?.black_time]);
-
-  // Local countdown — keeps display smooth between server polls
-  useEffect(() => {
-    if (!gameState || gameState.game_over || botColor || gameState.untimed) return;
-    const id = setInterval(() => {
-      if (gameState.current_player === 'white') {
-        setWhiteClock(prev => Math.max(0, prev - 0.1));
-      } else {
-        setBlackClock(prev => Math.max(0, prev - 0.1));
-      }
-    }, 100);
-    return () => clearInterval(id);
-  }, [gameState?.current_player, gameState?.game_over, gameState?.untimed, botColor]);
-
   useEffect(() => {
     const id = setInterval(() => setPresenceNow(Date.now() / 1000), 1000);
     return () => clearInterval(id);
@@ -162,6 +142,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   useEffect(() => {
     if (!botColor || !gameState || gameState.game_over) return;
     if (gameState.current_player !== botColor) return;
+    if (moveInFlight) return;  // the player's move is shown but not yet accepted
     if (botThinkingRef.current) return;
     let cancelled = false;
     let retryTimer: number | undefined;
@@ -216,7 +197,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       // cancels it; clear the indicator here too or it stays on forever.
       setBotThinking(false);
     };
-  }, [botColor, gameState?.current_player, gameState?.move_count, gameState?.game_over, botRetryNonce, session.session_id]);
+  }, [botColor, gameState?.current_player, gameState?.move_count, gameState?.game_over, botRetryNonce, session.session_id, moveInFlight]);
 
   // Auto-clear errors after 3 seconds
   useEffect(() => {
@@ -425,15 +406,30 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     // replaces this simple position update, including all country side effects.
     const mexicanInPlaceCapture = movingPiece?.type === 'pawn' && targetPiece &&
       (movingPiece.color === 'white' ? gameState.white_country : gameState.black_country) === 'MEXICO';
+    // One move at a time: a second one before the server answers would be
+    // refused, and its rollback could undo the first move's real result.
+    if (moveInFlightRef.current) return;
+    let settle: (accepted: boolean) => void = () => {};
+    moveInFlightRef.current = new Promise<boolean>(resolve => { settle = resolve; });
+    setMoveInFlight(true);
+    let accepted = false;
+    let shown: GameState | null = null;
     if (optimistic && movingPiece && !isPromotion && !mexicanInPlaceCapture) {
       positionRevisionRef.current = gameState.move_count + 1;
-      setGameState({
+      // Every move passes the turn, so show it passed: further touches become
+      // premoves, and the position counts as one move newer, so a late update
+      // from before this move cannot replace it.
+      shown = {
         ...gameState,
         pieces: [
           ...gameState.pieces.filter(piece => piece.position !== from && piece.position !== to),
           { ...movingPiece, position: to, has_moved: true },
         ],
-      });
+        current_player: movingPiece.color === 'white' ? 'black' : 'white',
+        move_count: gameState.move_count + 1,
+        legal_moves: {},
+      };
+      setGameState(shown);
       setSelectedSquare(null);
       setLegalMoves([]);
       legalMoveRequestsRef.current.clear();
@@ -449,7 +445,11 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
         isPromotion ? 'queen' : undefined,
         playerId
       );
-      setGameState(newGameState);
+      accepted = true;
+      // The opponent's reply can arrive by the live stream first: keep the newer.
+      setGameState(previous => (
+        previous && previous.move_count > newGameState.move_count ? previous : newGameState
+      ));
       // Keep App's session and this board on the same authoritative revision.
       // Without this, the first-mounted board advanced locally while the
       // parent retained the pre-move position until SSE (or a full rejoin).
@@ -464,9 +464,14 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       setError('');
       if (newGameState.game_over) setGameEnded(true);
     } catch (err: any) {
-      if (optimistic) {
-        positionRevisionRef.current = stateBeforeMove.move_count;
-        setGameState(stateBeforeMove);
+      if (shown) {
+        // Undo only our own preview, never a newer position from the server.
+        const preview = shown;
+        setGameState(previous => {
+          if (previous !== preview) return previous;
+          positionRevisionRef.current = stateBeforeMove.move_count;
+          return stateBeforeMove;
+        });
       }
       const detail = err?.response?.data?.detail;
       const requestId = err?.response?.headers?.['x-request-id'];
@@ -478,6 +483,10 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
         setError(`${detail || fallback}${requestId ? ` · Ref ${requestId}` : ''}`);
       }
       console.error('Move rejected', { detail, requestId, error: err });
+    } finally {
+      moveInFlightRef.current = null;
+      setMoveInFlight(false);
+      settle(accepted);
     }
   };
 
@@ -501,6 +510,12 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     setPremoves([premove]);
     premoveRequestsRef.current += 1;
     try {
+      // Premoved while our own move is still on its way: send the premove once
+      // the move is accepted, or drop it if the move was refused.
+      if (moveInFlightRef.current && !(await moveInFlightRef.current)) {
+        setPremoves([]);
+        return;
+      }
       setPremoves(await gameAPI.addPremove(session.session_id, from, to, premove.promotion, playerId));
       setError('');
     } catch (err: any) {
@@ -936,17 +951,11 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   const topBar    = isFlipped ? getMissing('black') : getMissing('white');
   const bottomBar = isFlipped ? getMissing('white') : getMissing('black');
 
-  const formatTime = (s: number): string => {
-    const m = Math.floor(s / 60);
-    const sec = Math.floor(s % 60);
-    return `${m}:${sec.toString().padStart(2, '0')}`;
-  };
-
   const isActive = !gameState.game_over;
   // Bot games have no clock for either side.
   const untimed = Boolean(botColor || gameState.untimed);
-  const topClock    = isFlipped ? whiteClock : blackClock;
-  const bottomClock = isFlipped ? blackClock : whiteClock;
+  const clockSeconds = (color: 'white' | 'black') =>
+    (color === 'white' ? session.game_state?.white_time : session.game_state?.black_time) ?? 900;
   const topActive    = isActive && (isFlipped ? gameState.current_player === 'white' : gameState.current_player === 'black');
   const bottomActive = isActive && (isFlipped ? gameState.current_player === 'black' : gameState.current_player === 'white');
   const topColor: 'white' | 'black' = isFlipped ? 'white' : 'black';
@@ -1388,9 +1397,8 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
               <img key={i} className="cap-piece-img" src={`/assets/pieces/generated/${p.color}-${p.type}.png`} alt={`${p.color} ${p.type} captured`} />
             ))}
           </div>
-          <div className={`clock${topActive ? ' clock-active' : ''}${topClock < 60 && !untimed ? ' clock-low' : ''}`}>
-            {untimed ? '∞' : formatTime(topClock)}
-          </div>
+          <GameClock key={topColor} serverSeconds={clockSeconds(topColor)} running={topActive}
+                     active={topActive} untimed={untimed} />
         </div>
         <div
           ref={boardRef}
@@ -1413,9 +1421,8 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
               <img key={i} className="cap-piece-img" src={`/assets/pieces/generated/${p.color}-${p.type}.png`} alt={`${p.color} ${p.type} captured`} />
             ))}
           </div>
-          <div className={`clock${bottomActive ? ' clock-active' : ''}${bottomClock < 60 && !untimed ? ' clock-low' : ''}`}>
-            {untimed ? '∞' : formatTime(bottomClock)}
-          </div>
+          <GameClock key={bottomColor} serverSeconds={clockSeconds(bottomColor)} running={bottomActive}
+                     active={bottomActive} untimed={untimed} />
         </div>
       </div>
 
