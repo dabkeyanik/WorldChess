@@ -1065,6 +1065,8 @@
 .btn-offer-draw,.btn-resign { border-radius:10px; box-shadow:none; font-family:Inter,ui-sans-serif,system-ui,sans-serif; font-size:13px; font-weight:650; letter-spacing:0; }
 .btn-offer-draw { border-color:rgba(148,163,184,.25); color:#dbe4f0; }
 .btn-resign { border-color:rgba(248,113,113,.35); color:#fca5a5; }
+.btn-sound { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:8px 10px; border:1px solid rgba(148,163,184,.2); border-radius:10px; background:transparent; color:#9fb0c3; font:600 12px/1 Inter,ui-sans-serif,system-ui,sans-serif; cursor:pointer; }
+.btn-sound:hover { border-color:rgba(148,163,184,.4); color:#dbe4f0; }
 .rules-toggle { width:100%; margin-top:10px; padding:10px 12px; border:1px solid rgba(125,162,255,.28); border-radius:10px; background:rgba(58,94,190,.08); color:#a8beff; cursor:pointer; font-weight:650; }
 .move-history-panel { margin-top:18px; border-top:1px solid rgba(148,163,184,.15); }
 .move-history-panel h3 { color:#7da2ff; letter-spacing:.14em; }
@@ -1102,23 +1104,21 @@
 .info-panel { animation:wc-panel-in .42s cubic-bezier(.2,.8,.2,1) .1s both; }
 .captured-bar { transition:border-color .24s ease,box-shadow .24s ease,transform .24s ease; }
 .captured-bar--active { border-color:transparent; box-shadow:none; }
-.captured-bar--active .player-avatar { animation:wc-avatar-pulse 2.2s ease-in-out infinite; }
 .gs-player-row { transition:background-color .24s ease,border-color .24s ease,transform .24s ease; }
 .gs-player-row--active { transform:translateX(3px); }
 .clock { transition:color .22s ease,box-shadow .22s ease,background-color .22s ease,transform .22s ease; }
-.clock-active { transform:translateY(-1px); animation:wc-clock-breathe 2.4s ease-in-out infinite; }
-.square { transition:background-color .16s ease,filter .16s ease,box-shadow .16s ease; }
+.clock-active { transform:translateY(-1px); }
+/* Board feedback is instant: a fade or pop on a square reads as lag. Pieces
+   slide between squares instead (boardMotion.ts). */
+.square { transition:none; }
 .square:hover { filter:brightness(1.055); }
-.square.selected { animation:wc-selected .85s ease-in-out infinite alternate; }
-.square .piece,.square .piece-img { animation:wc-piece-land .2s cubic-bezier(.2,.9,.35,1.25) both; transform-origin:50% 72%; }
-.board.flipped .square .piece { animation-name:wc-piece-land-flipped; }
-.square.legal-move .legal-indicator { animation:wc-legal-pop .2s cubic-bezier(.2,.9,.35,1.35) both; }
+.square.selected { box-shadow:inset 0 0 0 4px rgba(237,255,156,.4); }
 .move-row:last-child { animation:wc-move-enter .22s ease-out both; }
-.your-turn { animation:wc-turn-enter .3s cubic-bezier(.2,.8,.2,1) both,wc-turn-glow 2.2s ease-in-out .3s infinite; }
+.your-turn { animation:wc-turn-enter .3s cubic-bezier(.2,.8,.2,1) both; }
 .waiting,.viewing-banner,.draw-offer-incoming { animation:wc-status-enter .25s ease-out both; }
 .rules-card { transition:transform .2s ease,border-color .2s ease,background-color .2s ease; }
 .rules-card:hover { transform:translateY(-2px); border-color:rgba(125,162,255,.3); background:rgba(125,162,255,.045); }
-.rules-toggle,.btn-offer-draw,.btn-resign,.play-again-btn { transition:transform .16s ease,background-color .16s ease,border-color .16s ease,box-shadow .16s ease; }
+.rules-toggle,.btn-offer-draw,.btn-resign,.btn-sound,.play-again-btn { transition:transform .16s ease,background-color .16s ease,border-color .16s ease,box-shadow .16s ease; }
 .rules-toggle:hover,.btn-offer-draw:hover,.btn-resign:hover,.play-again-btn:hover { transform:translateY(-2px); }
 .rules-toggle:active,.btn-offer-draw:active,.btn-resign:active,.play-again-btn:active { transform:translateY(0) scale(.98); }
 

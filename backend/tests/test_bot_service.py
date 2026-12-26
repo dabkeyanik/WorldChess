@@ -178,3 +178,4 @@ def test_worker_falls_back_to_this_python_when_the_named_one_is_missing(monkeypa
     assert move is not None
     import sys
     assert python == sys.executable
+

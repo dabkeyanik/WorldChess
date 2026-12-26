@@ -1,6 +1,6 @@
 /**Game board component */
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 
 // Simplified Glicko-2 projected change (single-game, Glicko-1 scale in/out)
 function _g2project(r: number, rd: number, rOpp: number, rdOpp: number, score: number): number {
@@ -19,6 +19,8 @@ import { gameAPI } from '../services/api';
 import { notationToCoordinates, coordinatesToNotation, BLACK_PAWN } from '../models/chess';
 import { COUNTRY_DESCRIPTIONS } from '../models/countryDescriptions';
 import UiIcon from './UiIcon';
+import { piecesThatTravelled, slidePieces } from './boardMotion';
+import { isSoundMuted, playBoardSound, setSoundMuted } from '../services/boardSounds';
 import './GameBoard.css';
 
 interface GameBoardProps {
@@ -65,6 +67,13 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   const legalMoveRequestsRef = useRef<Map<string, Promise<string[]>>>(new Map());
   const positionRevisionRef = useRef(session.game_state?.move_count ?? 0);
   const suppressClickRef = useRef(false);
+  const boardRef = useRef<HTMLDivElement>(null);
+  // Motion and sound follow the displayed placement (live or reviewed).
+  const placementRef = useRef<GamePiece[] | null>(null);
+  // A piece the player just dropped is already where it belongs: no slide.
+  const droppedOnRef = useRef<string | null>(null);
+  const soundedMoveRef = useRef(session.game_state?.move_count ?? 0);
+  const [soundMuted, setSoundMutedState] = useState(isSoundMuted);
 
   // Sync game state when parent session updates (App.tsx owns the poll)
   useEffect(() => {
@@ -390,6 +399,8 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       setSelectedSquare(null);
       setLegalMoves([]);
       legalMoveRequestsRef.current.clear();
+      soundedMoveRef.current = gameState.move_count + 1;
+      playBoardSound(targetPiece ? 'capture' : 'move');
     }
 
     try {
@@ -434,6 +445,8 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
 
   const loadLegalMoves = (from: string): Promise<string[]> => {
     if (!gameState) return Promise.resolve([]);
+    // Servers send every destination with the position: no request needed.
+    if (gameState.legal_moves) return Promise.resolve(gameState.legal_moves[from] ?? []);
     const key = `${gameState.move_count}:${from}`;
     const cached = legalMoveRequestsRef.current.get(key);
     if (cached) return cached;
@@ -465,7 +478,9 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
 
       // If a square is selected and target is a legal move, make the move
       if (selectedSquare && legalMoves.includes(square)) {
-        await commitMove(selectedSquare, square);
+        // Show the move at once, as a drop does; the server's answer
+        // replaces it (or rolls it back if refused).
+        await commitMove(selectedSquare, square, true);
         return;
       }
 
@@ -630,6 +645,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     // Do not hold the dropped piece hostage to a separate legal-moves request.
     // The move endpoint is authoritative and validates every country rule;
     // optimistic rendering is rolled back if the server rejects the square.
+    droppedOnRef.current = targetSquare;
     await commitMove(dragStart.from, targetSquare, true);
   };
 
@@ -699,6 +715,30 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       setError('Draw action failed');
       console.error(err);
     }
+  };
+
+  const placement: GamePiece[] = !gameState ? [] : viewingIndex !== null
+    ? (gameState.move_history?.[viewingIndex]?.pieces ?? gameState.pieces)
+    : gameState.pieces;
+  const placementKey = placement.map(p => `${p.position}:${p.color}:${p.type}`).sort().join(',');
+  useLayoutEffect(() => {
+    const before = placementRef.current;
+    placementRef.current = placement;
+    if (!before || !gameState) return;
+    const dropped = droppedOnRef.current;
+    droppedOnRef.current = null;
+    const travels = piecesThatTravelled(before, placement).filter(t => t.to !== dropped);
+    slidePieces(boardRef.current, travels, playerColor === 'black');
+    if (viewingIndex === null && gameState.move_count > soundedMoveRef.current) {
+      soundedMoveRef.current = gameState.move_count;
+      playBoardSound(gameState.game_over ? 'end' : placement.length < before.length ? 'capture' : 'move');
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [placementKey]);
+
+  const toggleSound = () => {
+    setSoundMuted(!soundMuted);
+    setSoundMutedState(!soundMuted);
   };
 
   if (!gameState) {
@@ -1112,6 +1152,10 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
                 <button className="btn-offer-draw" onClick={() => handleDrawAction('offer')}><UiIcon name="handshake" size={16} /> Offer draw</button>
               )}
               <button className="btn-resign" onClick={handleResign}><UiIcon name="flag" size={16} /> Resign</button>
+              <button className="btn-sound" onClick={toggleSound} aria-pressed={!soundMuted}
+                      title={soundMuted ? 'Turn move sounds on' : 'Turn move sounds off'}>
+                <UiIcon name={soundMuted ? 'mute' : 'sound'} size={16} /> {soundMuted ? 'Sound off' : 'Sound on'}
+              </button>
             </div>
           )}
           {isColombiaPlayer && myCartelBossTarget && (
@@ -1189,7 +1233,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
             {untimed ? '∞' : formatTime(topClock)}
           </div>
         </div>
-        <div className={`board ${isFlipped ? 'flipped' : ''}`}>{squares}</div>
+        <div ref={boardRef} className={`board ${isFlipped ? 'flipped' : ''}`}>{squares}</div>
         <div className={`captured-bar${bottomActive ? ' captured-bar--active' : ''}`}>
           <div className="player-bar-identity">
             <span className={`player-avatar player-avatar--${bottomColor}`}>{bottomColor === 'white' ? '♙' : BLACK_PAWN}</span>
