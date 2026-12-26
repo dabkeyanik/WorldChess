@@ -1,6 +1,7 @@
 /**Lobby screen component */
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useReloadWhenOutdated } from '../services/freshness';
 import { createPortal } from 'react-dom';
 import { GameSession } from '../models/game';
 import { gameAPI } from '../services/api';
@@ -151,6 +152,8 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
   onReady,
   onUnready,
 }) => {
+  // Only the lobby checks for a new version: a game is never interrupted.
+  useReloadWhenOutdated();
   const [difficulty, setDifficultyState] = useState<BotLevel>(() => {
     try {
       const saved = localStorage.getItem(BOT_LEVEL_KEY);
