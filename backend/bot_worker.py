@@ -30,12 +30,15 @@ package = types.ModuleType("app")
 package.__path__ = [str(Path(__file__).resolve().parent / "app")]
 sys.modules.setdefault("app", package)
 bot = importlib.import_module("app.services.bot")
+analysis_engine = importlib.import_module("app.services.analysis_engine")
 GameEngine = importlib.import_module("app.models.engine").GameEngine
 Color = importlib.import_module("app.models.types").Color
 
 
 def handle(request: dict) -> dict:
     engine = GameEngine.from_persistence_dict(request["engine_state"])
+    if request.get("op") == "review":
+        return {"analyses": analysis_engine.review_moves(engine, request["start"], request["stop"])}
     move = bot.choose_move(engine, Color(request["color"]), request["level"], None,
                            request.get("max_seconds"))
     if move is None:
@@ -55,13 +58,19 @@ def main() -> None:
 
 
 def self_test() -> None:
-    """One real search, for checking an interpreter (used by CI on the image)."""
-    Country = importlib.import_module("app.models.types").Country
-    state = GameEngine(Country.NORMAL, Country.GERMANY).to_persistence_dict()
-    reply = handle({"engine_state": state, "color": "white", "level": "hard",
-                    "max_seconds": 30})
+    """A real search and a short review, for checking an interpreter (used by CI on the image)."""
+    types_ = importlib.import_module("app.models.types")
+    engine = GameEngine(types_.Country.NORMAL, types_.Country.GERMANY)
+    reply = handle({"engine_state": engine.to_persistence_dict(), "color": "white",
+                    "level": "hard", "max_seconds": 30})
     assert reply.get("move"), reply
-    print(json.dumps({"python": platform.python_implementation(), **reply}))
+    frm, to, _ = reply["move"]
+    engine.make_move(types_.Move(types_.Position.from_notation(frm), types_.Position.from_notation(to)))
+    review = handle({"op": "review", "engine_state": engine.to_persistence_dict(),
+                     "start": 0, "stop": 1})["analyses"]
+    assert len(review) == 2 and review[1]["move_quality"]["classification"] != "pending", review
+    print(json.dumps({"python": platform.python_implementation(), **reply,
+                      "review": review[1]["move_quality"]["classification"]}))
 
 
 if __name__ == "__main__":

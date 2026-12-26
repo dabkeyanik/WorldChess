@@ -179,3 +179,51 @@ def test_worker_falls_back_to_this_python_when_the_named_one_is_missing(monkeypa
     import sys
     assert python == sys.executable
 
+
+
+def test_game_review_runs_in_the_worker_and_grades_every_move(monkeypatch):
+    from app.services import analysis_engine, analysis_gateway
+    from app.models.types import Move, Position
+    monkeypatch.setenv("BOT_WORKER", "process")
+    monkeypatch.setattr(analysis_gateway, "SERVICE_URL", "")
+
+    async def no_cache(key):
+        return None
+
+    async def skip_put(key, result):
+        return None
+
+    monkeypatch.setattr(analysis_gateway, "_cache_get", no_cache)
+    monkeypatch.setattr(analysis_gateway, "_cache_put", skip_put)
+    engine = GameEngine(Country.NORMAL, Country.GERMANY)
+    for frm, to in [("e2", "e4"), ("e7", "e5"), ("g1", "f3"), ("b8", "c6"), ("f1", "c4")]:
+        engine.make_move(Move(Position.from_notation(frm), Position.from_notation(to)))
+    calls = []
+    real = analysis_engine.review_game
+    monkeypatch.setattr(analysis_engine, "review_game", lambda e: calls.append(1) or real(e))
+
+    async def run():
+        review = await analysis_gateway.review(engine)
+        bot._workers[asyncio.get_running_loop()].kill()
+        return review
+
+    review = asyncio.run(run())
+    assert not calls  # reviewed in the worker, not in a thread here
+    analyses = review["analyses"]
+    assert len(analyses) == len(engine.move_history) + 1
+    grades = [a["move_quality"]["classification"] for a in analyses[1:]]
+    assert "pending" not in grades
+
+
+def test_review_grades_the_same_whether_whole_or_in_parts():
+    from app.services import analysis_engine
+    from app.models.types import Move, Position
+    engine = GameEngine(Country.NORMAL, Country.USA)
+    for frm, to in [("d2", "d4"), ("d7", "d5"), ("c2", "c4"), ("d5", "c4"), ("e2", "e3")]:
+        engine.make_move(Move(Position.from_notation(frm), Position.from_notation(to)))
+    whole = analysis_engine.review_game(engine)["analyses"]
+    parts = (analysis_engine.review_moves(engine, 0, 2) + analysis_engine.review_moves(engine, 2, 4)
+             + analysis_engine.review_moves(engine, 4, 5))
+    grade = lambda xs: [a.get("move_quality", {}).get("classification") for a in xs]
+    assert len(parts) == len(whole) == 6
+    assert grade(parts) == grade(whole)
