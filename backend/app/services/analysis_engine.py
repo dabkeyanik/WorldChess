@@ -31,6 +31,15 @@ LATE_MOVE_REDUCTION = True
 MAX_PLY = 64
 SEARCH_VERSION = "pvs-lmr-null-v3"
 EVALUATION_VERSION = "variant-eval-v2"
+# Bumped whenever Game Review's grading changes, so cached reviews are redone.
+REVIEW_VERSION = 2
+# Game Review grades a move only once every reply to it has been searched two
+# half-moves deep. Measured over 555 moves from 12 country pairings, that took
+# at most ~8,000 positions (median ~2,200), so this budget completes it, and a
+# fixed amount of work grades the same on a slow or busy server as on a fast
+# one. The time cap is a safety net only.
+REVIEW_NODES = 12_000
+REVIEW_SECONDS = 6.0
 PIECE_VALUE = {
     PieceType.PAWN: 100, PieceType.KNIGHT: 320, PieceType.BISHOP: 335,
     PieceType.ROOK: 510, PieceType.QUEEN: 930, PieceType.KING: 20_000,
@@ -965,15 +974,34 @@ def position_at_ply(engine: GameEngine, ply: int) -> GameEngine:
 
 
 def review_game(engine: GameEngine) -> dict:
-    """Fast progressive review using the same search and score semantics as Studio."""
+    """Grade every move, using the same search and score semantics as Studio."""
+    return {"analyses": review_moves(engine, 0, len(engine.move_history)),
+            "calibration": "reversible-search-v1",
+            "search_version": SEARCH_VERSION, "evaluation_version": EVALUATION_VERSION}
+
+
+def review_moves(engine: GameEngine, start: int, stop: int) -> list:
+    """Analyses for moves ``start`` to ``stop - 1`` of a game, one per move.
+
+    Starting at 0 also gives the start position's analysis first, so a whole
+    game yields one more analysis than it has moves. Callers can review a game
+    a few moves at a time and join the lists.
+    """
     replay = GameEngine(engine.white_country, engine.black_country,
                         engine.initial_time_seconds, engine.increment_seconds)
+    for recorded, _ in engine.move_history[:start]:
+        move = _match_recorded((m for p in replay.board.get_all_pieces(replay.current_player)
+                                for m in replay.get_effective_legal_moves(p)), recorded)
+        if move is None:
+            return []
+        _apply_search_move(replay, move)
     analyses = []
-    for recorded, _ in engine.move_history:
+    for recorded, _ in engine.move_history[start:stop]:
         # A shallow result remains useful for navigation, but it is not
         # authoritative enough to call a tactical queen move "Best".
-        before = analyze_position(replay, 2, .45, multipv=5, exact_roots=True)
-        if not analyses:
+        before = analyze_position(replay, 2, REVIEW_SECONDS, multipv=5, exact_roots=True,
+                                  max_nodes=REVIEW_NODES)
+        if start == 0 and not analyses:
             analyses.append(before)
         mover = replay.current_player
         actual = _match_recorded((m for p in replay.board.get_all_pieces(mover)
@@ -993,7 +1021,7 @@ def review_game(engine: GameEngine) -> dict:
             # blunder label from evaluations at different horizons.
             actual_score = before["score"]
         _apply_search_move(replay, actual)
-        after = analyze_position(replay, 1, .08, multipv=5)
+        after = analyze_position(replay, 1, REVIEW_SECONDS / 4, multipv=5, max_nodes=3_000)
         actual_expected = .5 + .5 * math.tanh(actual_score / 600)
         regret = max(0.0, (expected_before - actual_expected) if mover == Color.WHITE else (actual_expected - expected_before))
         verified = before["completed_depth"] >= 2 and actual_key in before.get("root_scores", {})
@@ -1011,5 +1039,4 @@ def review_game(engine: GameEngine) -> dict:
                                  "confidence": ("medium" if verified else "preliminary"),
                                  "completed_depth": before["completed_depth"]}
         analyses.append(after)
-    return {"analyses": analyses, "calibration": "reversible-search-v1",
-            "search_version": SEARCH_VERSION, "evaluation_version": EVALUATION_VERSION}
+    return analyses
