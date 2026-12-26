@@ -488,3 +488,14 @@ def test_responses_never_reveal_the_opponents_cartel_boss(client):
     assert offered["game_state"]["black_cartel_boss"] is None
     assert _view(game, "white")["game_state"]["black_cartel_boss"] is None
     assert _view(game, "black")["game_state"]["black_cartel_boss"] == "b7"
+
+
+def test_a_new_premove_replaces_the_queued_one(client):
+    game = Game(client, white="USA", black="GERMANY")
+    assert _premove(game, "black", "a7", "a6").status_code == 200
+    replaced = _premove(game, "black", "h7", "h6").json()["premoves"]
+    assert [(p["from"], p["to"]) for p in replaced] == [("h7", "h6")]
+    src, dst = game.first_pawn_push()
+    state = game.move(src, dst).json()
+    black = {p["position"] for p in state["pieces"] if p["color"] == "black"}
+    assert "h6" in black and "a6" not in black
