@@ -5,6 +5,7 @@ import '../views/App.css';
 import { GameSession } from '../models/game';
 import { User, FriendsData } from '../models/user';
 import { gameAPI } from '../services/api';
+import { withFullHistory } from '../models/history';
 import { lazyScreen } from '../services/freshness';
 import { authApi } from '../services/authApi';
 import { friendsApi } from '../services/friendsApi';
@@ -29,6 +30,9 @@ const EMPTY_FRIENDS: FriendsData = { friends: [], incoming_requests: [], outgoin
 const App: React.FC = () => {
   const [screen, setScreen] = useState<AppScreen>('lobby');
   const [session, setSession] = useState<GameSession | null>(null);
+  // The latest session, for merging stream updates between renders.
+  const latestSessionRef = useRef<GameSession | null>(null);
+  latestSessionRef.current = session;
 
   // Guest ID — persisted in localStorage, used when not logged in
   const [guestId] = useState<string>(() => {
@@ -283,8 +287,18 @@ const App: React.FC = () => {
         if (cancelled) return;
         retries = 0;
         setConnectionState('live');
-        const updated: GameSession = JSON.parse(e.data);
-        setSession(updated);
+        const received: GameSession = JSON.parse(e.data);
+        // Updates leave out board snapshots already sent; restore them.
+        const updated = withFullHistory(received, latestSessionRef.current);
+        if (updated) {
+          latestSessionRef.current = updated;
+          setSession(updated);
+        } else {
+          gameAPI.getSession(sessionId, effectivePlayerId)
+            .then(full => { if (!cancelled) setSession(full); })
+            .catch(() => {});
+        }
+        if (!updated) return;
         if (updated.rematch_session_id && !isSpectator) {
           es?.close();
           await handleJoinSession(updated.rematch_session_id, undefined, false, sessionId);

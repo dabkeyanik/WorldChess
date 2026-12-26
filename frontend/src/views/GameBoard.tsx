@@ -16,6 +16,7 @@ function _g2project(r: number, rd: number, rOpp: number, rdOpp: number, score: n
 }
 import { GameSession, GameState, GamePiece, HistoryEntry, Premove } from '../models/game';
 import GameClock from './GameClock';
+import AbandonmentWarning from './AbandonmentWarning';
 import { gameAPI } from '../services/api';
 import { notationToCoordinates, coordinatesToNotation, BLACK_PAWN } from '../models/chess';
 import { COUNTRY_DESCRIPTIONS } from '../models/countryDescriptions';
@@ -66,7 +67,6 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   const [bossBannerMsg, setBossBannerMsg] = useState<string | null>(null);
   const [resignConfirming, setResignConfirming] = useState(false);
   const [botThinking, setBotThinking] = useState(false);
-  const [presenceNow, setPresenceNow] = useState(() => Date.now() / 1000);
   const botThinkingRef = useRef(false);
   const botRetryCountRef = useRef(0);
   const [botRetryNonce, setBotRetryNonce] = useState(0);
@@ -133,10 +133,6 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     positionRevisionRef.current = session.game_state?.move_count ?? 0;
   }, [session.game_state?.move_count]);
 
-  useEffect(() => {
-    const id = setInterval(() => setPresenceNow(Date.now() / 1000), 1000);
-    return () => clearInterval(id);
-  }, []);
 
   // Trigger bot move when it's the bot's turn
   useEffect(() => {
@@ -428,6 +424,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
         current_player: movingPiece.color === 'white' ? 'black' : 'white',
         move_count: gameState.move_count + 1,
         legal_moves: {},
+        premove_moves: {},
       };
       setGameState(shown);
       setSelectedSquare(null);
@@ -542,6 +539,11 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   };
   cancelPremovesRef.current = cancelPremoves;
 
+  // Where the piece could go in the current position: a guide only. Other
+  // squares can still be premoved (a capture may become possible once the
+  // opponent moves); the server checks the premove when it plays it.
+  const premoveTargets = (square: string): string[] => gameState?.premove_moves?.[square] ?? [];
+
   const handlePremoveClick = (square: string) => {
     // Touching the board with a premove queued takes it back first, so the
     // next one is planned from the real position.
@@ -552,7 +554,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       setSelectedSquare(null);
     } else if (ownPiece) {
       setSelectedSquare(square);
-      setLegalMoves([]);
+      setLegalMoves(premoveTargets(square));
     } else if (selectedSquare) {
       void queuePremove(selectedSquare, square);
     }
@@ -688,7 +690,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     if (canPremove()) {
       // No destinations to show: a premove is checked when it is played.
       setSelectedSquare(dragStart.from);
-      setLegalMoves([]);
+      setLegalMoves(premoveTargets(dragStart.from));
       dragMovesRef.current = Promise.resolve([]);
       return;
     }
@@ -1041,9 +1043,6 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
 
   const isCurrentPlayer = playerColor === gameState.current_player;
   const opponentLastActive = playerColor === 'white' ? session.black_last_active : session.white_last_active;
-  const opponentAwayFor = opponentLastActive ? Math.max(0, presenceNow - opponentLastActive) : 0;
-  const abandonmentRemaining = Math.max(0, 300 - opponentAwayFor);
-  const abandonmentClock = `${Math.floor(abandonmentRemaining / 60)}:${Math.floor(abandonmentRemaining % 60).toString().padStart(2, '0')}`;
   const endingLabel: Record<string, string> = {
     royal_capture: 'The losing side’s royal piece was captured.',
     royal_destroyed: 'The losing side’s royal piece was destroyed by a country ability.',
@@ -1294,14 +1293,11 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
             <p className="waiting">Waiting for opponent...</p>
           )}
           {error && <p className="error">{error}</p>}
-          {!isSpectator && !botColor && !gameState.game_over && opponentAwayFor >= 45 && (
-            <div className="abandonment-warning" role="status">
-              <span className="abandonment-warning-dot" />
-              <div>
-                <strong>Opponent disconnected</strong>
-                <span>Game forfeits in {abandonmentClock} unless they return.</span>
-              </div>
-            </div>
+          {premoves.length > 0 && !gameState.game_over && (
+            <p className="premove-hint" role="status">Premove set · right-click or press Esc to cancel</p>
+          )}
+          {!isSpectator && !botColor && !gameState.game_over && (
+            <AbandonmentWarning opponentLastActive={opponentLastActive} />
           )}
           {!isSpectator && !gameState.game_over && (
             <div className="in-game-actions">
