@@ -191,12 +191,21 @@ class GameAPI {
       return response.data;
     } catch (err: any) {
       // 409 "already processing" means the server never applied the move (it
-      // could not take the game lock), so a single retry is safe.
-      const detail = err?.response?.data?.detail;
-      if (err?.response?.status !== 409 || typeof detail !== 'string' || !detail.startsWith('Another game action')) throw err;
-      await new Promise(resolve => setTimeout(resolve, 400));
-      const response = await this.api.post(`/session/${sessionId}/move`, body);
-      return response.data;
+      // could not take the game lock), so retrying is safe. Retry quietly a
+      // few times before showing the player anything.
+      let lastError = err;
+      for (const wait of [150, 400, 900]) {
+        const detail = lastError?.response?.data?.detail;
+        if (lastError?.response?.status !== 409 || typeof detail !== 'string' || !detail.startsWith('Another game action')) throw lastError;
+        await new Promise(resolve => setTimeout(resolve, wait));
+        try {
+          const response = await this.api.post(`/session/${sessionId}/move`, body);
+          return response.data;
+        } catch (retryError) {
+          lastError = retryError;
+        }
+      }
+      throw lastError;
     }
   }
 
