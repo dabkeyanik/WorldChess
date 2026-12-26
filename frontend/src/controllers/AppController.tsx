@@ -5,6 +5,7 @@ import '../views/App.css';
 import { GameSession } from '../models/game';
 import { User, FriendsData } from '../models/user';
 import { gameAPI } from '../services/api';
+import { lazyScreen } from '../services/freshness';
 import { authApi } from '../services/authApi';
 import { friendsApi } from '../services/friendsApi';
 import { supabase } from '../services/supabase';
@@ -14,12 +15,12 @@ import AuthScreen from '../views/AuthScreen';
 import UsernameScreen from '../views/UsernameScreen';
 import ProfilePage from '../views/ProfilePage';
 import { BotLevel, DEFAULT_BOT_LEVEL } from '../botLevels';
-const FriendsPanel = React.lazy(() => import('../views/FriendsPanel'));
-const CountryCodex = React.lazy(() => import('../views/CountryCodex'));
-const Leaderboard = React.lazy(() => import('../views/Leaderboard'));
-const GameBoard = React.lazy(() => import('../views/GameBoard'));
-const BanPhase = React.lazy(() => import('../views/BanPhase'));
-const AnalysisLab = React.lazy(() => import('../views/AnalysisLab'));
+const FriendsPanel = lazyScreen(() => import('../views/FriendsPanel'));
+const CountryCodex = lazyScreen(() => import('../views/CountryCodex'));
+const Leaderboard = lazyScreen(() => import('../views/Leaderboard'));
+const GameBoard = lazyScreen(() => import('../views/GameBoard'));
+const BanPhase = lazyScreen(() => import('../views/BanPhase'));
+const AnalysisLab = lazyScreen(() => import('../views/AnalysisLab'));
 
 type AppScreen = 'lobby' | 'game';
 
