@@ -10,6 +10,10 @@ services:
         value: '0'
       - key: WORKERS
         value: '1'
+      # Rust core for Game Review, Position Studio and the evaluation bar (the
+      # image's default). "python" switches it off; "all" adds the bots.
+      - key: ENGINE_CORE
+        value: judge
       - key: DATABASE_URL
         sync: false
       # Optional: a session-mode connection string for the event listener.
