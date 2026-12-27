@@ -521,7 +521,7 @@ class NdongoRules(CountryRules):
 
 class RussiaRules(CountryRules):
     """RUSSIA: Pawns can retreat any number of squares.
-    Nesting doll queen: when the queen is captured it respawns near your base as a rook; capture
+    Nesting doll queen: when the queen is captured it respawns on d1/d8 (or the nearest empty square) as a rook; capture
     that rook and it respawns as a bishop; then knight; then pawn."""
 
     _NESTING_CHAIN = [PieceType.ROOK, PieceType.BISHOP, PieceType.KNIGHT, PieceType.PAWN]
@@ -548,22 +548,28 @@ class RussiaRules(CountryRules):
 
         return moves
 
-    def _nearest_base_square(self, board: ChessBoard) -> Optional[Position]:
-        """Return the closest empty square to this player's back rank."""
-        ranks = range(0, 8) if self.color == Color.WHITE else range(7, -1, -1)
-        for rank in ranks:
-            for file in range(8):
-                pos = Position(file, rank)
-                if not board.get_piece(pos):
-                    return pos
-        return None
+    def _rebirth_square(self, board: ChessBoard) -> Optional[Position]:
+        """The queen's starting square (d1/d8) if it's empty; otherwise the nearest empty square to it.
+
+        Nearest means fewest king steps from d1/d8. Ties go to the square nearer
+        Russia's own back rank, then the one nearer the d-file, then the queenside.
+        """
+        home_rank = 0 if self.color == Color.WHITE else 7
+        home = Position(3, home_rank)
+        if not board.get_piece(home):
+            return home
+        empty = [Position(f, r) for r in range(8) for f in range(8) if not board.get_piece(Position(f, r))]
+        if not empty:
+            return None
+        return min(empty, key=lambda p: (max(abs(p.file - 3), abs(p.rank - home_rank)),
+                                         abs(p.rank - home_rank), abs(p.file - 3), p.file))
 
     def _spawn_nesting_piece(self, board: ChessBoard) -> None:
         if self._nesting_index >= len(self._NESTING_CHAIN):
             return
         piece_type = self._NESTING_CHAIN[self._nesting_index]
         self._nesting_index += 1
-        spawn_pos = self._nearest_base_square(board)
+        spawn_pos = self._rebirth_square(board)
         if spawn_pos:
             new_piece = Piece(piece_type, self.color, spawn_pos, has_moved=True, id="nesting_doll")
             board.place_piece(new_piece)
