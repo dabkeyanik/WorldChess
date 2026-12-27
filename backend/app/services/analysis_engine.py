@@ -197,6 +197,8 @@ def _apply_search_move(engine: GameEngine, move: Move) -> None:
     if moved and moved.type == PieceType.PAWN and abs(move.to_pos.rank - move.from_pos.rank) == 2:
         engine.board.en_passant_target = Position(move.to_pos.file, (move.to_pos.rank + move.from_pos.rank) // 2)
     opponent.on_opponent_move(move, engine.board, result)
+    rules.after_move(engine.board)
+    opponent.after_move(engine.board)
     other = Color.BLACK if mover == Color.WHITE else Color.WHITE
     if opponent.find_royal_piece(engine.board) is None:
         engine.game_over, engine.winner, engine.termination_reason = True, mover, "royal_capture"

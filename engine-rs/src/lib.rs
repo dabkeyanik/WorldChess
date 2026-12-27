@@ -762,6 +762,14 @@ impl Position {
             self.ep = Some(at(file_of(to), (rank_of(to) + rank_of(from)) / 2) as u8);
         }
         self.react(m, &caps);
+        // after_move: a boss that has left the board is dead, whichever side moved.
+        for side in 0..2 {
+            let boss = self.state[side].boss;
+            if self.countries[side] == Country::Colombia && boss != 0 && self.square_of(boss).is_none() {
+                self.state[side].boss_dead = true;
+                self.state[side].boss = 0;
+            }
+        }
         self.note_boss_squares();
         if !self.has_royal(!black) { self.over = Some(Some(black)) }
         else if !self.has_royal(black) { self.over = Some(Some(!black)) }

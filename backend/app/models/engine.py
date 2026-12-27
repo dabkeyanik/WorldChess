@@ -235,8 +235,14 @@ class GameEngine:
                 rules.target_square = (Position.from_notation(state["target_square"])
                                        if state.get("target_square") else None)
             if hasattr(rules, "cartel_boss"):
-                rules.cartel_boss = (engine.board.get_piece(Position.from_notation(state["cartel_boss"]))
-                                     if state.get("cartel_boss") else None)
+                boss = (engine.board.get_piece(Position.from_notation(state["cartel_boss"]))
+                        if state.get("cartel_boss") else None)
+                if state.get("cartel_boss") and (boss is None or boss.color != rules.color):
+                    # Saved before boss deaths were noticed on Colombia's own move:
+                    # the boss had already left the board.
+                    boss = None
+                    rules.cartel_boss_dead = True
+                rules.cartel_boss = boss
             if hasattr(rules, "poisoned"):
                 rules.poisoned = []
                 for entry in state.get("poisoned", []):
@@ -419,6 +425,8 @@ class GameEngine:
 
         # Notify the opponent's rules about this move (e.g. France en passant tracking)
         opponent_rules.on_opponent_move(matched, self.board, result)
+        rules.after_move(self.board)
+        opponent_rules.after_move(self.board)
 
         # Check win condition (king captured, not checkmate)
         opponent_color = Color.BLACK if self.current_player == Color.WHITE else Color.WHITE

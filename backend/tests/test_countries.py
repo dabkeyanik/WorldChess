@@ -720,6 +720,33 @@ class TestColombia:
         assert piece_at_target is not None, "A piece should be at the target"
         assert piece_at_target.type == PieceType.QUEEN, "Boss must become a queen on reaching target"
 
+    def test_boss_lost_on_own_move_is_dead_at_once(self):
+        """A boss lost on Colombia's own move (Australian poison runs out as Colombia
+        moves) is marked dead straight away, and stays dead through a save and reload."""
+        eng = engine(Country.AUSTRALIA, Country.COLOMBIA)
+        boss = eng.board.get_piece(pos("b8"))
+        eng.black_rules.set_cartel_boss(boss)
+        aus = eng.white_rules
+        aus.poisoned.append({"piece": boss, "expiry": aus.half_move_clock + 2,
+                             "cure_rank": 0, "left_home": True})   # not cured where it stands
+        apply(eng, "g1", "f3")
+        assert eng.board.get_piece(pos("b8")) is boss
+        apply(eng, "h7", "h6")                     # Colombia moves; the poison runs out
+        assert eng.board.get_piece(pos("b8")) is None, "the poisoned boss should die"
+        assert eng.black_rules.cartel_boss is None and eng.black_rules.cartel_boss_dead
+        restored = GameEngine.from_persistence_dict(eng.to_persistence_dict())
+        assert restored.black_rules.cartel_boss is None and restored.black_rules.cartel_boss_dead
+
+    def test_old_save_with_lost_boss_never_adopts_an_enemy(self):
+        """Saves from before this fix can name a square the boss has left; whatever
+        stands there now (here an enemy) must not become the boss."""
+        eng = engine(Country.COLOMBIA, Country.UK)
+        data = eng.to_persistence_dict()
+        rules = data["white_rules"]
+        rules["cartel_boss"], rules["cartel_boss_selected"], rules["cartel_boss_dead"] = "e7", True, False
+        restored = GameEngine.from_persistence_dict(data)
+        assert restored.white_rules.cartel_boss is None and restored.white_rules.cartel_boss_dead
+
     def test_boss_captured_marks_dead(self):
         """When the boss is captured, cartel_boss_dead is set."""
         eng = engine(Country.COLOMBIA, Country.UK)
