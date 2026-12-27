@@ -63,16 +63,59 @@ from the refit; every other country keeps its v3 values.
 A dash keeps the standard value. Both armies' constants moved toward zero, as the
 setup changes made them less weak.
 
+## Refit on the current setups (variant-eval-v5)
+
+Every country was refitted on 4,200 new Medium-vs-Medium games: every ordered pairing,
+20 games each, all on the current setups (Jeff's rooks, Ndongo's knights, the opening
+book off). Same method as above: about 140,000 positions, λ = 5, 20% of games held out.
+
+| | Pawn | Knight | Bishop | Rook | Queen | King | Army |
+|---|---|---|---|---|---|---|---|
+| USA | 223 | — | 348 | 666 | 911 | — | −10 |
+| UK | 196 | 289 | 367 | 782 | — | — | +912 |
+| France | 121 | 149 | 246 | 636 | 665 | — | +614 |
+| Germany | — | 338 | 299 | 544 | 917 | — | −33 |
+| Russia | — | 358 | 355 | 303 | 1133 | — | −211 |
+| India | 118 | 451 | — | 443 | 942 | — | −177 |
+| Vatican City | 221 | — | 165 | 623 | 947 | — | +463 |
+| Saudi Arabia | 74 | 358 | 459 | — | 995 | — | −139 |
+| Jeff | — | 371 | 304 | — | 969 | — | −208 |
+| Japan | 160 | — | 321 | — | 967 | — | −249 |
+| Ndongo | 130 | — | 276 | 370 | 831 | −199 | −246 |
+| Australia | — | 273 | 360 | 543 | 1009 | — | −18 |
+| Mexico | 34 | 357 | 406 | 607 | 1126 | — | −178 |
+| Colombia | 129 | 252 | 238 | 383 | 963 | — | −110 |
+
+Held-out log-loss: 0.645 with standard values, 0.516 with the v4 values, 0.509 refitted.
+
+### Winning chance
+
+The same games fixed the curve that turns an evaluation into a winning chance. The old
+curve, `.5 + .5·tanh(score/600)`, was far too sure of itself: positions it called 0–5%
+were still won about 25% of the time, and 10% ones about 36%. The fitted curve is
+`.5 + .5·tanh(score/1250)` (`WIN_SCALE_CP`), and it is what players see: the
+evaluation bar in Position Studio, the chances in Game Review, and the Learn page.
+
+Predicting each pairing's result from the starting position, the average error was
+24 points with the v4 values and the old curve, 17 with the new curve alone, and 16 with
+both.
+
+Move grades (Best to Blunder, Brilliant, Great) still measure regret on the old, steeper
+curve (`GRADE_SCALE_CP` = 600). On the flatter curve every drop is about half as large, so
+a lost rook would no longer count as a blunder; the grading thresholds were tuned on the
+steeper scale and stay with it.
+
 ## Known limits
 
-- Germany is still underrated (it wins 69%; the fitted start predicts 42%): its knights'
-  danger is a threat, which no single value per piece captures.
-- Some values partly stand in for a country's overall strength; UK pawns at 345 are the
-  clearest case.
+- Germany is still underrated (from the start, its results beat the prediction by about
+  36 points on average) and Japan by 20: their exploding pieces' danger is a threat,
+  which no single value per piece captures.
+- Some values partly stand in for a country's overall strength; the UK's army constant
+  (+9 pawns) and USA and Vatican pawns at over 2 pawns each are the clearest cases.
+- The opening book was searched with the v4 values; the Learn page's evaluations come
+  from it until the book is rebuilt.
 - Everything was fitted on the engine's own Medium-level play. Human games, once there
   are enough of them, would be a better target.
-- Review's win chance (`.5 + .5·tanh(score/600)`) is steeper than these games support:
-  the fitted scale suggests roughly `tanh(score/1400)` at this level of play.
 
 ## Changing the values
 
