@@ -81,7 +81,7 @@ async def analyze(request: Request):
     async with SLOTS:
         return await asyncio.to_thread(
             analysis_engine.analyze_position, engine, body.depth,
-            min(max(body.budget, .05), 8.0), None, body.multipv
+            min(max(body.budget, .05), 8.0), None, body.multipv, judge=True
         )
 
 
