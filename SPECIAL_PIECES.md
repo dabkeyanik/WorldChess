@@ -79,7 +79,6 @@
 | Piece | Replaces | Special Behaviour |
 |-------|----------|-------------------|
 | **Queen** | — | Can only move in **straight lines** (up, down, left, right) — no diagonal movement. **Explodes on capture** — the queen is sacrificed and every piece (both sides) in the surrounding **5×5 area** is destroyed |
-| **Bishop** (×2) | Rook | Placed at a1/h1 (replacing rooks); moves like a standard bishop |
 
 ---
 
@@ -98,7 +97,6 @@
 | Piece | Replaces | Special Behaviour |
 |-------|----------|-------------------|
 | **Second Queen** | King | Starts with 2 queens; **both** must be captured to win — the game does not end when only one is taken |
-| **Pawn** (×2) | Knight | Extra pawns placed at b1/g1 (replacing knights) |
 | *(conversion)* | — | When the first queen is captured, the surviving queen **converts to a king** (moves 1 square in any direction) |
 
 ---

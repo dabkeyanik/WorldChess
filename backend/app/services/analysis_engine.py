@@ -30,9 +30,9 @@ NULL_MOVE = True
 LATE_MOVE_REDUCTION = True
 MAX_PLY = 64
 SEARCH_VERSION = "pvs-lmr-null-v3"
-EVALUATION_VERSION = "variant-eval-v3"
+EVALUATION_VERSION = "variant-eval-v4"
 # Bumped whenever Game Review's grading changes, so cached reviews are redone.
-REVIEW_VERSION = 4
+REVIEW_VERSION = 5
 # Game Review grades a move only once every reply to it has been searched two
 # half-moves deep. Measured over 555 moves from 12 country pairings, that took
 # at most ~8,000 positions (median ~2,200), so this budget completes it, and a
@@ -638,9 +638,9 @@ JUDGE_VALUES: Dict[Country, Dict[PieceType, int]] = {
     Country.INDIA: {PieceType.KNIGHT: 444, PieceType.ROOK: 549},
     Country.VATICAN_CITY: {PieceType.PAWN: 206, PieceType.BISHOP: 264, PieceType.ROOK: 692, PieceType.QUEEN: 969},
     Country.SAUDI_ARABIA: {PieceType.PAWN: 129, PieceType.KNIGHT: 339, PieceType.BISHOP: 289, PieceType.QUEEN: 1024},
-    Country.JEFF: {PieceType.PAWN: 73, PieceType.BISHOP: 384, PieceType.QUEEN: 971},
+    Country.JEFF: {PieceType.PAWN: 110, PieceType.BISHOP: 260, PieceType.ROOK: 495},
     Country.JAPAN: {PieceType.PAWN: 115, PieceType.BISHOP: 450, PieceType.QUEEN: 857},
-    Country.NDONGO: {PieceType.PAWN: 88, PieceType.ROOK: 418, PieceType.QUEEN: 891, PieceType.KING: -143},
+    Country.NDONGO: {PieceType.PAWN: 49, PieceType.KNIGHT: 346, PieceType.ROOK: 479, PieceType.QUEEN: 897, PieceType.KING: -17},
     Country.AUSTRALIA: {PieceType.KNIGHT: 282, PieceType.BISHOP: 396, PieceType.ROOK: 554, PieceType.QUEEN: 1002},
     Country.MEXICO: {PieceType.PAWN: 73, PieceType.KNIGHT: 405, PieceType.BISHOP: 462, PieceType.ROOK: 573, PieceType.QUEEN: 1005},
     Country.COLOMBIA: {PieceType.PAWN: 111, PieceType.KNIGHT: 195, PieceType.BISHOP: 442, PieceType.ROOK: 433, PieceType.QUEEN: 980},
@@ -654,9 +654,9 @@ JUDGE_BONUS: Dict[Country, int] = {
     Country.INDIA: -68,
     Country.VATICAN_CITY: 425,
     Country.SAUDI_ARABIA: -107,
-    Country.JEFF: -125,
+    Country.JEFF: -48,
     Country.JAPAN: -130,
-    Country.NDONGO: -169,
+    Country.NDONGO: -42,
     Country.AUSTRALIA: 55,
     Country.MEXICO: -252,
     Country.COLOMBIA: -52,
@@ -1039,8 +1039,7 @@ def analyze_position(engine: GameEngine, max_depth: int = 4, time_limit: float =
 def position_at_ply(engine: GameEngine, ply: int) -> GameEngine:
     if ply < 0 or ply > len(engine.move_history):
         raise ValueError("Move index is outside this game")
-    position = SearchPosition(GameEngine(engine.white_country, engine.black_country,
-                                         engine.initial_time_seconds, engine.increment_seconds))
+    position = SearchPosition(engine.fresh_replay())
     for recorded, _ in engine.move_history[:ply]:
         move = _match_recorded(position.moves(), recorded)
         if move is None: raise ValueError("Stored game cannot be replayed under its variant rules")
@@ -1062,8 +1061,7 @@ def review_moves(engine: GameEngine, start: int, stop: int) -> list:
     game yields one more analysis than it has moves. Callers can review a game
     a few moves at a time and join the lists.
     """
-    replay = GameEngine(engine.white_country, engine.black_country,
-                        engine.initial_time_seconds, engine.increment_seconds)
+    replay = engine.fresh_replay()
     for recorded, _ in engine.move_history[:start]:
         move = _match_recorded((m for p in replay.board.get_all_pieces(replay.current_player)
                                 for m in replay.get_effective_legal_moves(p)), recorded)

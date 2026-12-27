@@ -48,6 +48,21 @@ slides like a queen (+5.5 pawns), Napoleon (+5), the Pope (+4).
   improved predictions, but they lost in play: 41.8% alone and 44.2% together with
   refitted values. Rewarding royal-piece mobility seems to draw royal pieces into danger.
 
+## Refit after the Jeff and Ndongo setup change (variant-eval-v4)
+
+Jeff now keeps its rooks and Ndongo its knights. Their 540 tuning games (every pairing
+with either of them, 10 games each) were replayed under the new setups and replaced in
+the data set, and the same fit was run again. Only Jeff's and Ndongo's values were taken
+from the refit; every other country keeps its v3 values.
+
+| | Pawn | Knight | Bishop | Rook | Queen | King | Army |
+|---|---|---|---|---|---|---|---|
+| Jeff | 110 | — | 260 | 495 | — | — | −48 |
+| Ndongo | 49 | 346 | — | 479 | 897 | −17 | −42 |
+
+A dash keeps the standard value. Both armies' constants moved toward zero, as the
+setup changes made them less weak.
+
 ## Known limits
 
 - Germany is still underrated (it wins 69%; the fitted start predicts 42%): its knights'
