@@ -43,7 +43,7 @@
 | Piece | Replaces | Special Behaviour |
 |-------|----------|-------------------|
 | **Pawn** | — | Can **retreat** any number of squares along its file (cannot capture backward) |
-| **Queen** | — | **Nesting doll** — when captured it respawns near the back rank as a rook; capture that rook → respawns as a bishop → knight → pawn |
+| **Queen** | — | **Nesting doll** — when captured it respawns as a rook on d1/d8, or the nearest empty square to it (fewest king steps; ties go to the back rank, then the d-file side, then the queenside); capture that rook → respawns the same way as a bishop → knight → pawn |
 
 ---
 
