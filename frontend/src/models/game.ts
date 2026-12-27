@@ -12,6 +12,11 @@ export interface HistoryEntry {
   pieces: GamePiece[];
   move_number: number;
   player: 'white' | 'black' | null;
+  /** The move's squares (absent from older servers and the starting entry). */
+  from?: string;
+  to?: string;
+  /** Set when the move was an exploding capture: what the blast cleared. */
+  blast?: { center: string; radius: number; squares: string[] };
 }
 
 export interface GameState {
