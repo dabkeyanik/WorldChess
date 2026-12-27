@@ -71,3 +71,9 @@ jobs:
       - name: Rust and Python agree (random games, every pairing)
         run: python3 tools/compare.py check 3
         working-directory: engine-rs
+      - name: Same evaluations and repetition keys
+        run: python3 tools/compare.py evals 1
+        working-directory: engine-rs
+      - name: Same searches (scores, lines and every counter)
+        run: python3 tools/compare.py searches 21
+        working-directory: engine-rs
