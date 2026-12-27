@@ -130,12 +130,22 @@ const App: React.FC = () => {
         if (supaSession && (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED')) {
           const token = supaSession.access_token;
           setAuthToken(token);
-          try {
-            const user = await authApi.me(token);
-            setAuthUser(user);
-            setNeedsProfile(false);
-          } catch (err: any) {
-            if (err?.response?.status === 404) setNeedsProfile(true);
+          // The server may be waking up (free hosting) or briefly unable to
+          // check the token; retry before giving up, and say so if it fails.
+          for (let attempt = 0; attempt < 4; attempt++) {
+            try {
+              const user = await authApi.me(token);
+              setAuthUser(user);
+              setNeedsProfile(false);
+              break;
+            } catch (err: any) {
+              if (err?.response?.status === 404) { setNeedsProfile(true); break; }
+              if (attempt === 3) {
+                if (event !== 'TOKEN_REFRESHED') setError('Signed in with Google, but your account could not be loaded. Please reload the page to try again.');
+                break;
+              }
+              await new Promise(resolve => setTimeout(resolve, 1500 * (attempt + 1)));
+            }
           }
         } else if (!supaSession) {
           setAuthToken(null);
