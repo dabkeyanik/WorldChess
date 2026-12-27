@@ -18,7 +18,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 
 from ..models.engine import GameEngine
 from ..models.types import Color, Country, Move, Piece, PieceType, Position
-from . import opening_book
+from . import engine_core, opening_book
 
 
 INF = 1_000_000
@@ -964,6 +964,16 @@ def analyze_position(engine: GameEngine, max_depth: int = 4, time_limit: float =
         cached = _CACHE.get(cache_key)
     if cached:
         return {**cached, "cache_hit": True, "elapsed_ms": 0}
+    if engine_core.wanted(judge):
+        # The Rust core runs this same search much faster; None means it is
+        # unavailable and the Python search below runs instead.
+        result = engine_core.analyze(engine, requested, time_limit, line_count, exact_roots, max_nodes, judge)
+        if result is not None:
+            if result["completed_depth"] == requested:
+                with _CACHE_LOCK:
+                    if len(_CACHE) >= 512: _CACHE.pop(next(iter(_CACHE)))
+                    _CACHE[cache_key] = result
+            return result
     ctx = Context(started + max(.15, min(time_limit, 15.0)), cancel_event, profile.tt.new_search(),
                   node_limit=max_nodes)
     roots = position.moves()
