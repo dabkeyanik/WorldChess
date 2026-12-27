@@ -49,7 +49,7 @@ export const COUNTRY_DESCRIPTIONS: Record<string, CountryDescription> = {
     emoji: '🇷🇺',
     rules: [
       'Pawns can move backward along their file any number of squares (cannot capture backward)',
-      'Nesting doll queen: when your queen is captured it respawns near your back rank as a rook. Capture that rook and it respawns as a bishop, then a knight, then a pawn',
+      'Nesting doll queen: when your queen is captured it respawns as a rook on her starting square (d1/d8), or the nearest empty square if that one is taken. Capture that rook and it respawns the same way as a bishop, then a knight, then a pawn',
     ],
   },
   INDIA: {
