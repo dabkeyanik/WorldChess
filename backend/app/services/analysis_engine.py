@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from typing import Dict, Iterable, List, Optional, Tuple
 
 from ..models.engine import GameEngine
-from ..models.types import Color, Move, Piece, PieceType, Position
+from ..models.types import Color, Country, Move, Piece, PieceType, Position
 
 
 INF = 1_000_000
@@ -30,9 +30,9 @@ NULL_MOVE = True
 LATE_MOVE_REDUCTION = True
 MAX_PLY = 64
 SEARCH_VERSION = "pvs-lmr-null-v3"
-EVALUATION_VERSION = "variant-eval-v2"
+EVALUATION_VERSION = "variant-eval-v3"
 # Bumped whenever Game Review's grading changes, so cached reviews are redone.
-REVIEW_VERSION = 3
+REVIEW_VERSION = 4
 # Game Review grades a move only once every reply to it has been searched two
 # half-moves deep. Measured over 555 moves from 12 country pairings, that took
 # at most ~8,000 positions (median ~2,200), so this budget completes it, and a
@@ -257,7 +257,8 @@ def _is_reversible(board, move: Move) -> bool:
 class SearchPosition:
     """Mutable search position with exact journal-based make/unmake."""
 
-    def __init__(self, source: GameEngine):
+    def __init__(self, source: GameEngine, profile: Optional["EvalProfile"] = None):
+        self.profile = profile or PLAY
         # One boundary copy isolates analysis from gameplay. No recursive node
         # performs an engine deepcopy.
         self.engine = GameEngine.from_persistence_dict(source.to_persistence_dict())
@@ -457,7 +458,19 @@ class TranspositionTable:
             self.entries[index] = entry
 
 
-_TT = TranspositionTable()
+class EvalProfile:
+    """One way of evaluating positions, with its own transposition table so
+    scores from different evaluations never mix."""
+
+    def __init__(self, name: str, values=None, bonus=None):
+        self.name = name
+        self.values = values or {}
+        self.bonus = bonus or {}
+        self.tables = {country: {kind: _square_values(kind, self.values.get(country, {}).get(kind))
+                                 for kind in PieceType} for country in Country}
+        self.tt = TranspositionTable()
+
+
 _CACHE: Dict[Tuple[int, int, int], dict] = {}
 _CACHE_LOCK = threading.Lock()
 
@@ -601,14 +614,61 @@ def _endgame_terms(engine: GameEngine, phase: float) -> int:
     return total
 
 
-def _square_values(kind: PieceType) -> List[int]:
+def _square_values(kind: PieceType, value: Optional[int] = None) -> List[int]:
     """Material plus centralisation for ``kind`` on each square (rank * 8 + file)."""
     weight = 5 if kind in (PieceType.KNIGHT, PieceType.BISHOP) else 2
-    return [MATERIAL[kind] + int((7 - (abs(file - 3.5) + abs(rank - 3.5))) * weight)
+    value = MATERIAL[kind] if value is None else value
+    return [value + int((7 - (abs(file - 3.5) + abs(rank - 3.5))) * weight)
             for rank in range(8) for file in range(8)]
 
 
-_PIECE_SQUARE = {kind: _square_values(kind) for kind in PieceType}
+# Per-country evaluation, fitted to 2,100 Medium-vs-Medium games (Texel-style
+# logistic fit; see docs/EVALUATION_TUNING.md).
+# JUDGE_* drive the "judge" profile, used where the engine says how a position
+# stands (Game Review, Position Studio, the evaluation bar); bots choose moves
+# with the "play" profile. Values are centipawns per piece where a country's
+# rules make a piece worth more or less than the standard one; the army
+# constant is chiefly the worth of a royal piece that moves unusually.
+JUDGE_VALUES: Dict[Country, Dict[PieceType, int]] = {
+    Country.USA: {PieceType.PAWN: 217, PieceType.BISHOP: 407, PieceType.ROOK: 677, PieceType.QUEEN: 890},
+    Country.UK: {PieceType.PAWN: 345, PieceType.KNIGHT: 269, PieceType.ROOK: 664},
+    Country.FRANCE: {PieceType.PAWN: 160, PieceType.KNIGHT: 202, PieceType.BISHOP: 260, PieceType.ROOK: 631, PieceType.QUEEN: 735},
+    Country.GERMANY: {PieceType.PAWN: 153, PieceType.KNIGHT: 341, PieceType.BISHOP: 312, PieceType.ROOK: 446, PieceType.QUEEN: 864},
+    Country.RUSSIA: {PieceType.KNIGHT: 268, PieceType.BISHOP: 280, PieceType.ROOK: 454, PieceType.QUEEN: 1071},
+    Country.INDIA: {PieceType.KNIGHT: 444, PieceType.ROOK: 549},
+    Country.VATICAN_CITY: {PieceType.PAWN: 206, PieceType.BISHOP: 264, PieceType.ROOK: 692, PieceType.QUEEN: 969},
+    Country.SAUDI_ARABIA: {PieceType.PAWN: 129, PieceType.KNIGHT: 339, PieceType.BISHOP: 289, PieceType.QUEEN: 1024},
+    Country.JEFF: {PieceType.PAWN: 73, PieceType.BISHOP: 384, PieceType.QUEEN: 971},
+    Country.JAPAN: {PieceType.PAWN: 115, PieceType.BISHOP: 450, PieceType.QUEEN: 857},
+    Country.NDONGO: {PieceType.PAWN: 88, PieceType.ROOK: 418, PieceType.QUEEN: 891, PieceType.KING: -143},
+    Country.AUSTRALIA: {PieceType.KNIGHT: 282, PieceType.BISHOP: 396, PieceType.ROOK: 554, PieceType.QUEEN: 1002},
+    Country.MEXICO: {PieceType.PAWN: 73, PieceType.KNIGHT: 405, PieceType.BISHOP: 462, PieceType.ROOK: 573, PieceType.QUEEN: 1005},
+    Country.COLOMBIA: {PieceType.PAWN: 111, PieceType.KNIGHT: 195, PieceType.BISHOP: 442, PieceType.ROOK: 433, PieceType.QUEEN: 980},
+}
+JUDGE_BONUS: Dict[Country, int] = {
+    Country.USA: 15,
+    Country.UK: 551,
+    Country.FRANCE: 501,
+    Country.GERMANY: -79,
+    Country.RUSSIA: -138,
+    Country.INDIA: -68,
+    Country.VATICAN_CITY: 425,
+    Country.SAUDI_ARABIA: -107,
+    Country.JEFF: -125,
+    Country.JAPAN: -130,
+    Country.NDONGO: -169,
+    Country.AUSTRALIA: 55,
+    Country.MEXICO: -252,
+    Country.COLOMBIA: -52,
+}
+PLAY = EvalProfile("play")
+JUDGE = EvalProfile("judge", JUDGE_VALUES, JUDGE_BONUS)
+_TT = PLAY.tt
+
+
+def piece_value(country: Country, kind: PieceType, judge: bool = False) -> int:
+    """A piece's worth to the evaluation for its country, in centipawns."""
+    return (JUDGE_VALUES.get(country, {}) if judge else {}).get(kind, MATERIAL[kind])
 
 
 def _evaluate(position: SearchPosition) -> int:
@@ -622,12 +682,18 @@ def _evaluate(position: SearchPosition) -> int:
         phase = max(0.0, min(1.0, (OPENING_MATERIAL - non_pawn) / (OPENING_MATERIAL - ENDGAME_MATERIAL)))
         total += _endgame_terms(engine, phase)
     white = Color.WHITE
+    profile = position.profile
+    white_table = profile.tables[engine.white_country]
+    black_table = profile.tables[engine.black_country]
+    total += profile.bonus.get(engine.white_country, 0) - profile.bonus.get(engine.black_country, 0)
     for row in engine.board.board:
         for piece in row:
             if piece is not None:
                 position = piece.position
-                value = _PIECE_SQUARE[piece.type][position.rank * 8 + position.file]
-                total += value if piece.color is white else -value
+                if piece.color is white:
+                    total += white_table[piece.type][position.rank * 8 + position.file]
+                else:
+                    total -= black_table[piece.type][position.rank * 8 + position.file]
     for color, sign in ((Color.WHITE, 1), (Color.BLACK, -1)):
         rules = engine.white_rules if color == Color.WHITE else engine.black_rules
         # Variant liabilities/progress which ordinary material misses.
@@ -753,7 +819,7 @@ def _search(position: SearchPosition, depth: int, alpha: int, beta: int,
     if depth <= 0 or ply >= MAX_PLY:
         return _quiescence(position, alpha, beta, ctx, ply)
     original_alpha, original_beta = alpha, beta
-    entry = _TT.get(position.hash)
+    entry = position.profile.tt.get(position.hash)
     if entry and entry.depth >= depth:
         ctx.tt_hits += 1
         stored = _from_tt(entry.score, ply)
@@ -827,7 +893,7 @@ def _search(position: SearchPosition, depth: int, alpha: int, beta: int,
                 ctx.history[side] = ctx.history.get(side, 0) + depth * depth
             break
     bound = "upper" if best <= original_alpha else "lower" if best >= original_beta else "exact"
-    _TT.put(TTEntry(position.hash, depth, _to_tt(best, ply), bound,
+    position.profile.tt.put(TTEntry(position.hash, depth, _to_tt(best, ply), bound,
                     _move_key(best_move) if best_move else None, ctx.generation))
     return best, best_line
 
@@ -873,30 +939,34 @@ def _root_window(scored: List[Tuple[int, Move, List[Move], bool]], line_count: i
 
 def analyze_position(engine: GameEngine, max_depth: int = 4, time_limit: float = 3.0,
                      cancel_event: Optional[threading.Event] = None, multipv: int = 5,
-                     exact_roots: bool = False, max_nodes: Optional[int] = None) -> dict:
+                     exact_roots: bool = False, max_nodes: Optional[int] = None,
+                     judge: bool = False) -> dict:
     """Iterative-deepening MultiPV analysis; publishes completed iterations only.
 
     Root moves that cannot reach the top ``multipv`` lines are refuted with a
     narrow window and left out of ``root_scores``. ``exact_roots`` scores every
     root move exactly, for callers that grade moves outside the top lines.
     ``max_nodes`` caps the work as well as the time, so a bot plays the same
-    on a fast or a busy machine.
+    on a fast or a busy machine. ``judge`` evaluates with the fitted
+    per-country profile used to say how a position stands (Review, Studio);
+    bots leave it off.
     """
     started = time.monotonic()
-    position = SearchPosition(engine)
+    profile = JUDGE if judge else PLAY
+    position = SearchPosition(engine, profile)
     requested = max(1, min(max_depth, 10))
     line_count = max(1, min(multipv, 5))
     cache_key = (position.hash, _history_digest(position.engine), requested, line_count,
-                 exact_roots, max_nodes)
+                 exact_roots, max_nodes, profile.name)
     with _CACHE_LOCK:
         cached = _CACHE.get(cache_key)
     if cached:
         return {**cached, "cache_hit": True, "elapsed_ms": 0}
-    ctx = Context(started + max(.15, min(time_limit, 15.0)), cancel_event, _TT.new_search(),
+    ctx = Context(started + max(.15, min(time_limit, 15.0)), cancel_event, profile.tt.new_search(),
                   node_limit=max_nodes)
     roots = position.moves()
     maximizing = engine.current_player == Color.WHITE
-    tt = _TT.get(position.hash)
+    tt = profile.tt.get(position.hash)
     order = _ordered(position, roots, tt.best if tt else None)
     completed_depth = 0
     completed: List[Tuple[int, Move, List[Move]]] = []
@@ -1008,7 +1078,7 @@ def review_moves(engine: GameEngine, start: int, stop: int) -> list:
         if actual is None:
             if start == 0 and not analyses:
                 analyses.append(analyze_position(replay, 2, REVIEW_SECONDS, multipv=5,
-                                                 exact_roots=True, max_nodes=REVIEW_NODES))
+                                                 exact_roots=True, max_nodes=REVIEW_NODES, judge=True))
             break
         if previous is None and start > 0:
             previous = engine.move_history[start - 1][0]
@@ -1100,7 +1170,7 @@ def grade_move(replay: GameEngine, actual: Move, previous: Optional[Move] = None
     # A shallow result remains useful for navigation, but it is not
     # authoritative enough to call a tactical queen move "Best".
     before = analyze_position(replay, 2, REVIEW_SECONDS, multipv=5, exact_roots=True,
-                              max_nodes=REVIEW_NODES)
+                              max_nodes=REVIEW_NODES, judge=True)
     mover = replay.current_player
     before_engine = GameEngine.from_persistence_dict(replay.to_persistence_dict())
     expected_before = .5 + .5 * math.tanh(before["score"] / 600)
@@ -1117,7 +1187,7 @@ def grade_move(replay: GameEngine, actual: Move, previous: Optional[Move] = None
         # blunder label from evaluations at different horizons.
         actual_score = before["score"]
     _apply_search_move(replay, actual)
-    after = dict(analyze_position(replay, 1, REVIEW_SECONDS / 4, multipv=5, max_nodes=3_000))
+    after = dict(analyze_position(replay, 1, REVIEW_SECONDS / 4, multipv=5, max_nodes=3_000, judge=True))
     actual_expected = .5 + .5 * math.tanh(actual_score / 600)
     regret = max(0.0, (expected_before - actual_expected) if mover == Color.WHITE else (actual_expected - expected_before))
     verified = before["completed_depth"] >= 2 and actual_key in before.get("root_scores", {})
@@ -1128,9 +1198,9 @@ def grade_move(replay: GameEngine, actual: Move, previous: Optional[Move] = None
         # Two half-moves often end just after the material goes, before
         # what it bought. Look deeper before calling the move bad.
         best_deep = analyze_position(before_engine, DEEP_DEPTH, REVIEW_SECONDS, multipv=1,
-                                     max_nodes=DEEP_NODES)
+                                     max_nodes=DEEP_NODES, judge=True)
         actual_deep = analyze_position(replay, DEEP_DEPTH - 1, REVIEW_SECONDS, multipv=5,
-                                       max_nodes=DEEP_NODES)
+                                       max_nodes=DEEP_NODES, judge=True)
         if (best_deep["completed_depth"] == DEEP_DEPTH and
                 actual_deep["completed_depth"] == DEEP_DEPTH - 1):
             deep = True

@@ -103,7 +103,7 @@ async def analyze(engine: GameEngine, depth: int, budget: float, multipv: int = 
             # long-running public API request.
             log.warning("analysis_service_unavailable operation=analyze", exc_info=True)
             result = await asyncio.to_thread(analysis_engine.analyze_position, engine, 1,
-                                             min(budget, .18), cancel, multipv)
+                                             min(budget, .18), cancel, multipv, judge=True)
             result["fallback_used"] = True
             result["preliminary"] = True
     else:
@@ -111,7 +111,7 @@ async def analyze(engine: GameEngine, depth: int, budget: float, multipv: int = 
         # searches avoids multiple large trees exhausting the web container.
         async with _LOCAL_ANALYSIS_SLOT:
             result = await asyncio.to_thread(analysis_engine.analyze_position, engine, depth,
-                                             budget, cancel, multipv)
+                                             budget, cancel, multipv, judge=True)
     # Never let a temporary remote outage poison the deep-result cache with a
     # deliberately shallow emergency response.
     if not result.get("fallback_used"):
