@@ -280,6 +280,37 @@ class TestRussia:
         pawn = eng.board.get_piece(pos("e2"))
         assert pawn is not None and pawn.color == Color.WHITE and pawn.type == PieceType.PAWN
 
+    def test_captured_queen_is_reborn_on_its_starting_square(self):
+        """A captured queen comes back as a rook on d1 when d1 is empty."""
+        eng = engine(Country.RUSSIA, Country.NORMAL)
+        apply(eng, "e2", "e4")
+        apply(eng, "e7", "e5")
+        apply(eng, "d1", "h5")
+        apply(eng, "g8", "f6")
+        apply(eng, "a2", "a3")
+        apply(eng, "f6", "h5")   # Black takes the queen
+        reborn = eng.board.get_piece(pos("d1"))
+        assert reborn is not None and reborn.type == PieceType.ROOK and reborn.color == Color.WHITE
+
+    def test_rebirth_goes_to_the_nearest_empty_square_to_d1(self):
+        eng = engine(Country.RUSSIA, Country.NORMAL)
+        rules, board = eng.white_rules, eng.board
+        board.place_piece(Piece(PieceType.BISHOP, Color.WHITE, pos("d1")))
+        clear(board, "c1")
+        rules._spawn_nesting_piece(board)            # d1 taken: c1 is one step away, on the back rank
+        assert board.get_piece(pos("c1")).type == PieceType.ROOK
+        clear(board, "d2")
+        rules._spawn_nesting_piece(board)            # back rank full near d1: d2 is next
+        assert board.get_piece(pos("d2")).type == PieceType.BISHOP
+
+    def test_black_queen_is_reborn_near_d8(self):
+        eng = engine(Country.NORMAL, Country.RUSSIA)
+        rules, board = eng.black_rules, eng.board
+        clear(board, "d8")
+        rules._spawn_nesting_piece(board)
+        assert board.get_piece(pos("d8")).type == PieceType.ROOK
+        assert board.get_piece(pos("d8")).color == Color.BLACK
+
 
 # ── INDIA ────────────────────────────────────────────────────────────────────
 
