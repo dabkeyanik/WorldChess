@@ -18,6 +18,7 @@ import ProfilePage from '../views/ProfilePage';
 import { BotLevel, DEFAULT_BOT_LEVEL } from '../botLevels';
 const FriendsPanel = lazyScreen(() => import('../views/FriendsPanel'));
 const CountryCodex = lazyScreen(() => import('../views/CountryCodex'));
+const OpeningSchool = lazyScreen(() => import('../views/OpeningSchool'));
 const Leaderboard = lazyScreen(() => import('../views/Leaderboard'));
 const GameBoard = lazyScreen(() => import('../views/GameBoard'));
 const BanPhase = lazyScreen(() => import('../views/BanPhase'));
@@ -68,6 +69,7 @@ const App: React.FC = () => {
   const queueTimeRef = useRef({ timeSeconds: 900, incrementSeconds: 0 });
   const [showLeaderboard, setShowLeaderboard] = useState(() => window.location.pathname === '/leaderboard');
   const [showCodex, setShowCodex] = useState(() => window.location.pathname === '/codex');
+  const [showLearn, setShowLearn] = useState(() => window.location.pathname === '/learn');
   const [showAnalysisLab, setShowAnalysisLab] = useState(() => window.location.pathname === '/studio');
   const [profileUsername,setProfileUsername] = useState<string|null>(() => window.location.pathname.startsWith('/profile/') ? decodeURIComponent(window.location.pathname.slice(9)) : null);
   const [archivedReview,setArchivedReview] = useState<GameSession|null>(null);
@@ -93,6 +95,7 @@ const App: React.FC = () => {
       setFriendsView(path === '/friends/explore' ? 'explore' : 'network');
       setShowLeaderboard(path === '/leaderboard');
       setShowCodex(path === '/codex');
+      setShowLearn(path === '/learn');
     };
     window.addEventListener('popstate', syncStudioRoute);
     return () => window.removeEventListener('popstate', syncStudioRoute);
@@ -116,6 +119,8 @@ const App: React.FC = () => {
   const closeLeaderboard=()=>{window.history.pushState({},'','/');setShowLeaderboard(false)};
   const openCodex=()=>{window.history.pushState({},'','/codex');setShowCodex(true)};
   const closeCodex=()=>{window.history.pushState({},'','/');setShowCodex(false)};
+  const openLearn=()=>{window.history.pushState({},'','/learn');setShowLearn(true)};
+  const closeLearn=()=>{window.history.pushState({},'','/');setShowLearn(false)};
   const openArchivedReview=async(gameId:number)=>{try{const archived=await authApi.getArchivedGame(gameId);setArchivedReview(archived);setProfileUsername(null);window.history.pushState({},'','/studio');setShowAnalysisLab(true)}catch{setError('This older game does not have a permanent move archive.')}};
 
   // Auth init via Supabase — must complete before session rejoin runs
@@ -419,6 +424,7 @@ const App: React.FC = () => {
     setProfileUsername(null);
     setShowLeaderboard(false);
     setShowCodex(false);
+    setShowLearn(false);
     if (session?.status === 'waiting' && playerColor) {
       selfCancellingSessionRef.current = session.session_id;
       try {
@@ -836,6 +842,7 @@ const App: React.FC = () => {
         <div className="app-header-row">
           <button className="home-title-btn" onClick={handleGoHome}>World Chess</button>
           <div className="app-header-auth">
+            {screen !== 'game' && <button className="header-learn-btn" onClick={openLearn} title="Learn each country's openings"><UiIcon name="book" size={16} /> Learn</button>}
             {authUser ? (
               <>
                 <button
@@ -928,6 +935,7 @@ const App: React.FC = () => {
         <React.Suspense fallback={<div className="analysis-loading" role="status">Loading leaderboard…</div>}><Leaderboard currentUserId={authUser?.id} onClose={closeLeaderboard} /></React.Suspense>
       )}
 
+      {showLearn && <React.Suspense fallback={<div className="analysis-loading" role="status">Opening Learn…</div>}><OpeningSchool onClose={closeLearn} /></React.Suspense>}
       {showCodex && <React.Suspense fallback={<div className="analysis-loading" role="status">Opening World Codex…</div>}><CountryCodex onClose={closeCodex} /></React.Suspense>}
       {showAnalysisLab && <React.Suspense fallback={<div className="analysis-loading" role="status">Preparing Position Studio…</div>}><AnalysisLab session={archivedReview??session} onClose={closeStudio} /></React.Suspense>}
       {profileUsername&&<React.Suspense fallback={<div className="analysis-loading" role="status">Loading player profile…</div>}><ProfilePage username={profileUsername} isMine={profileUsername.toLowerCase()===authUser?.username.toLowerCase()} onClose={closeProfile} onExplore={()=>openFriends('explore')} onLogout={handleLogout} onAnalyze={openArchivedReview} onViewProfile={openProfile}/></React.Suspense>}
