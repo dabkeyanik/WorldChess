@@ -73,18 +73,20 @@ async def public_profile(username: str):
     user = user_db.get_user_by_username(username)
     if not user:
         raise HTTPException(404, 'Player not found')
-    games = user_db.get_game_history(user.id, limit=30)
-    wins = sum(game['outcome'] == 'win' for game in games)
-    draws = sum(game['outcome'] == 'draw' for game in games)
+    games = user_db.get_game_history(user.id, limit=50)
+    # The record counts games against people; bot games are listed but not counted.
+    human = [game for game in games if game['game_type'] != 'bot']
+    wins = sum(game['outcome'] == 'win' for game in human)
+    draws = sum(game['outcome'] == 'draw' for game in human)
     return {
         'username': user.username,
         'rating': round(user.glicko_rating),
         'rating_deviation': round(user.glicko_rd),
         'last_seen': user.last_seen,
-        'games_played': len(games),
+        'games_played': len(human),
         'wins': wins,
         'draws': draws,
-        'losses': len(games) - wins - draws,
+        'losses': len(human) - wins - draws,
         'games': games,
     }
 

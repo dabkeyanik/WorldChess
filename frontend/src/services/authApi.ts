@@ -80,7 +80,12 @@ export interface GameHistoryEntry {
   played_at: number;
   color: 'white' | 'black';
   session_id?: string | null;
-  game_type: 'ranked' | 'casual_random' | 'casual_choice';
+  game_type: 'ranked' | 'casual_random' | 'casual_choice' | 'bot';
+  /** This player's country and the opponent's, when the game's moves were saved. */
+  country?: string | null;
+  opponent_country?: string | null;
+  /** False for older games saved before their moves were kept. */
+  has_moves?: boolean;
 }
 
 export interface PublicProfile {
