@@ -16,14 +16,14 @@ pub const BISHOP: u8 = 3;
 pub const ROOK: u8 = 4;
 pub const QUEEN: u8 = 5;
 pub const KING: u8 = 6;
-const KIND: u8 = 7;
-const BLACK: u8 = 8;
-const MOVED: u8 = 16;
+pub(crate) const KIND: u8 = 7;
+pub(crate) const BLACK: u8 = 8;
+pub(crate) const MOVED: u8 = 16;
 /// Russia's nesting-doll pieces (Python: `id == "nesting_doll"`).
-const DOLL: u8 = 32;
+pub(crate) const DOLL: u8 = 32;
 
 /// A boss that is set but no longer on the board, not yet noticed by Colombia's rules.
-const GONE: u8 = 255;
+pub(crate) const GONE: u8 = 255;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Country {
@@ -94,6 +94,8 @@ pub struct SideState {
     pub poison_len: u8,
     // Colombia: the boss's id (0 none, GONE off the board), its target square
     pub boss: u8,
+    /// The boss's square, or its last square once it has left the board.
+    pub boss_square: u8,
     pub boss_dead: bool,
     pub boss_selected: bool,
     pub target: Option<u8>,
@@ -103,7 +105,7 @@ impl Default for SideState {
     fn default() -> Self {
         SideState { move_count: 0, queen_killed_at: 15, queen_removed: false, nesting_index: 0,
             nesting_started: false, bishop_count: 2, half_move_clock: 0,
-            poison: [Poison::default(); MAX_POISON], poison_len: 0, boss: 0, boss_dead: false,
+            poison: [Poison::default(); MAX_POISON], poison_len: 0, boss: 0, boss_square: 0, boss_dead: false,
             boss_selected: false, target: None }
     }
 }
@@ -121,8 +123,8 @@ pub struct Position {
     pub over: Option<Option<bool>>,
 }
 
-#[inline] fn color_of(p: u8) -> bool { p & BLACK != 0 }
-#[inline] fn kind_of(p: u8) -> u8 { p & KIND }
+#[inline] pub(crate) fn color_of(p: u8) -> bool { p & BLACK != 0 }
+#[inline] pub(crate) fn kind_of(p: u8) -> u8 { p & KIND }
 #[inline] fn file_of(s: usize) -> i8 { (s % 8) as i8 }
 #[inline] fn rank_of(s: usize) -> i8 { (s / 8) as i8 }
 #[inline] fn on_board(f: i8, r: i8) -> bool { (0..8).contains(&f) && (0..8).contains(&r) }
@@ -133,6 +135,8 @@ const KING_OFF: [(i8, i8); 8] = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1
 const STRAIGHT: [(i8, i8); 4] = [(0, 1), (0, -1), (1, 0), (-1, 0)];
 const DIAGONAL: [(i8, i8); 4] = [(1, 1), (1, -1), (-1, 1), (-1, -1)];
 const ALL_DIRS: [(i8, i8); 8] = [(1, 1), (1, -1), (-1, 1), (-1, -1), (0, 1), (0, -1), (1, 0), (-1, 0)];
+/// France's own order for Napoleon's knight jumps (rules.FranceRules._KNIGHT_OFFSETS).
+const FRANCE_KNIGHT_OFF: [(i8, i8); 8] = [(1, 2), (1, -2), (-1, 2), (-1, -2), (2, 1), (2, -1), (-2, 1), (-2, -1)];
 const NESTING_CHAIN: [u8; 4] = [ROOK, BISHOP, KNIGHT, PAWN];
 
 /// Pieces removed by one move, as Python's `result["captures"]`.
@@ -148,7 +152,7 @@ impl Position {
     // board|moved|dolls|side|ep|white country|black country|white state|black state
     // A side's state: move_count,queen_killed_at,queen_removed,nesting_index,
     // nesting_started,bishop_count,half_move_clock,boss,boss_dead,boss_selected,target,poison
-    // where boss and target are squares, `-` for none, `x` for a boss off the board, and
+    // where boss and target are squares, `-` for none, `x` and its last square for a boss off the board, and
     // poison is `square:expiry:cure_rank:left_home` entries joined by `;`, or `-`.
 
     pub fn parse(text: &str) -> Option<Position> {
@@ -184,7 +188,9 @@ impl Position {
         let mut st = SideState {
             move_count: num(f[0])?, queen_killed_at: num(f[1])?, queen_removed: flag(f[2]),
             nesting_index: num(f[3])? as u8, nesting_started: flag(f[4]), bishop_count: num(f[5])?,
-            half_move_clock: num(f[6])?, boss: match f[7] { "-" => 0, "x" => GONE, s => self.id[square(s)? as usize] },
+            half_move_clock: num(f[6])?,
+            boss: match f[7] { "-" => 0, s if s.starts_with('x') => GONE, s => self.id[square(s)? as usize] },
+            boss_square: f[7].trim_start_matches('x').parse().unwrap_or(0),
             boss_dead: flag(f[8]), boss_selected: flag(f[9]), target: square(f[10]),
             ..SideState::default()
         };
@@ -200,7 +206,7 @@ impl Position {
         Some(st)
     }
 
-    fn square_of(&self, id: u8) -> Option<usize> {
+    pub(crate) fn square_of(&self, id: u8) -> Option<usize> {
         if id == 0 || id == GONE { return None }
         (0..64).find(|&s| self.sq[s] != EMPTY && self.id[s] == id)
     }
@@ -216,7 +222,7 @@ impl Position {
         }
         let state = |st: &SideState| {
             let flag = |v: bool| if v { "1" } else { "0" };
-            let boss = match st.boss { 0 => "-".to_string(), id => self.square_of(id).map(|s| s.to_string()).unwrap_or("x".into()) };
+            let boss = match st.boss { 0 => "-".to_string(), id => self.square_of(id).map(|s| s.to_string()).unwrap_or(format!("x{}", st.boss_square)) };
             let poison: Vec<String> = st.poison[..st.poison_len as usize].iter().filter_map(|e| {
                 self.square_of(e.id).map(|s| format!("{}:{}:{}:{}", s, e.expiry, e.cure_rank, flag(e.left_home)))
             }).collect();
@@ -478,7 +484,7 @@ impl Position {
             KING => match c {
                 Uk => { self.slide(out, s, black, &STRAIGHT, 8); self.slide(out, s, black, &DIAGONAL, 8) }   // no castling
                 Vatican => self.pope(out, s, black),
-                France => { self.step(out, s, black, &KING_OFF); self.castling(out, s, black); self.step(out, s, black, &KNIGHT_OFF) }
+                France => { self.step(out, s, black, &KING_OFF); self.castling(out, s, black); self.step(out, s, black, &FRANCE_KNIGHT_OFF) }
                 _ => { self.step(out, s, black, &KING_OFF); self.castling(out, s, black) }
             },
             _ => {}
@@ -736,10 +742,19 @@ impl Position {
         self.has(black, KING) || (self.country(black) == Country::Ndongo && self.has(black, QUEEN))
     }
 
+    /// Python's rules keep the boss piece object, whose position stays where it
+    /// last stood after it leaves the board.
+    fn note_boss_squares(&mut self) {
+        for side in 0..2 {
+            if let Some(s) = self.square_of(self.state[side].boss) { self.state[side].boss_square = s as u8 }
+        }
+    }
+
     pub fn make(&mut self, m: Move) {
         let black = self.black_to_move;
         let mut caps = Captures::new();
         self.apply(m, &mut caps);
+        self.note_boss_squares();
         self.ep = None;
         let (from, to) = (m.from as usize, m.to as usize);
         let landed = self.sq[to];
@@ -747,6 +762,7 @@ impl Position {
             self.ep = Some(at(file_of(to), (rank_of(to) + rank_of(from)) / 2) as u8);
         }
         self.react(m, &caps);
+        self.note_boss_squares();
         if !self.has_royal(!black) { self.over = Some(Some(black)) }
         else if !self.has_royal(black) { self.over = Some(Some(!black)) }
         else { self.black_to_move = !black }
@@ -761,126 +777,6 @@ impl Position {
         n
     }
 
-    pub fn hash(&self) -> u64 {
-        let mut h: u64 = 0xcbf29ce484222325 ^ (self.black_to_move as u64) ^ ((self.ep.unwrap_or(64) as u64) << 8);
-        for (i, &p) in self.sq.iter().enumerate() {
-            if p != EMPTY { h ^= ((p as u64) << 6 | i as u64).wrapping_mul(0x9E3779B97F4A7C15).rotate_left((i as u32 * 7) % 64) }
-        }
-        h.wrapping_mul(0x100000001b3)
-    }
 }
 
-// ---- search (a simple stand-in until the Python search is ported) --------------------
-
-pub const MATE: i32 = 100_000;
-const VALUE: [i32; 7] = [0, 100, 320, 335, 510, 930, 0];
-
-fn evaluate(p: &Position) -> i32 {
-    let mut score = 0;
-    for (s, &x) in p.sq.iter().enumerate() {
-        if x == EMPTY { continue }
-        let (f, r) = ((s % 8) as i32, (s / 8) as i32);
-        let centre = 6 - ((2 * f - 7).abs() + (2 * r - 7).abs()) / 2;
-        let v = VALUE[kind_of(x) as usize] + if kind_of(x) == KING { 0 } else { 3 * centre };
-        score += if color_of(x) { -v } else { v };
-    }
-    if p.black_to_move { -score } else { score }
-}
-
-#[derive(Clone, Copy, Default)]
-struct Entry { key: u64, depth: i8, score: i32, flag: u8, best: u16 }
-
-pub struct Searcher { tt: Vec<Entry>, pub nodes: u64 }
-
-impl Default for Searcher { fn default() -> Self { Self::new() } }
-
-impl Searcher {
-    pub fn new() -> Searcher { Searcher { tt: vec![Entry::default(); 1 << 20], nodes: 0 } }
-
-    fn order(p: &Position, moves: &mut [Move], best: u16) {
-        moves.sort_by_key(|m| {
-            if ((m.from as u16) << 8 | m.to as u16) == best { return -1_000_000 }
-            if m.capture { -(10 * VALUE[kind_of(p.sq[m.to as usize]) as usize] - VALUE[kind_of(p.sq[m.from as usize]) as usize]) - 1000 } else { 0 }
-        });
-    }
-
-    fn terminal(p: &Position, ply: i32) -> i32 {
-        // After a winning move the side to move is not switched, so the winner is the mover.
-        match p.over { Some(Some(b)) if b == p.black_to_move => MATE - ply, Some(Some(_)) => -(MATE - ply), _ => 0 }
-    }
-
-    fn quiesce(&mut self, p: &Position, mut alpha: i32, beta: i32, ply: i32) -> i32 {
-        self.nodes += 1;
-        if p.over.is_some() { return Self::terminal(p, ply) }
-        let stand = evaluate(p);
-        if stand >= beta { return stand }
-        if stand > alpha { alpha = stand }
-        let mut moves = Vec::with_capacity(48);
-        p.moves(&mut moves);
-        moves.retain(|m| m.capture);
-        Self::order(p, &mut moves, 0);
-        for m in moves {
-            let mut n = *p; n.make(m);
-            let s = if n.over.is_some() { Self::terminal(&n, ply + 1) } else { -self.quiesce(&n, -beta, -alpha, ply + 1) };
-            if s >= beta { return s }
-            if s > alpha { alpha = s }
-        }
-        alpha
-    }
-
-    fn search(&mut self, p: &Position, depth: i32, mut alpha: i32, beta: i32, ply: i32) -> i32 {
-        if depth <= 0 { return self.quiesce(p, alpha, beta, ply) }
-        self.nodes += 1;
-        let key = p.hash();
-        let slot = (key as usize) & (self.tt.len() - 1);
-        let e = self.tt[slot];
-        let mut best_move = 0u16;
-        if e.key == key {
-            best_move = e.best;
-            if e.depth as i32 >= depth && (e.flag == 0 || (e.flag == 1 && e.score >= beta) || (e.flag == 2 && e.score <= alpha)) {
-                return e.score;
-            }
-        }
-        let mut moves = Vec::with_capacity(48);
-        p.moves(&mut moves);
-        if moves.is_empty() { return 0 }
-        Self::order(p, &mut moves, best_move);
-        let start_alpha = alpha;
-        let mut best = -MATE * 2;
-        for m in moves {
-            let mut n = *p; n.make(m);
-            let s = if n.over.is_some() { Self::terminal(&n, ply + 1) } else { -self.search(&n, depth - 1, -beta, -alpha, ply + 1) };
-            if s > best { best = s; best_move = (m.from as u16) << 8 | m.to as u16 }
-            if s > alpha { alpha = s }
-            if alpha >= beta { break }
-        }
-        let flag = if best >= beta { 1 } else if best <= start_alpha { 2 } else { 0 };
-        self.tt[slot] = Entry { key, depth: depth as i8, score: best, flag, best: best_move };
-        best
-    }
-
-    /// Iterative deepening to `depth`; returns (best move, score from the mover's side).
-    pub fn best(&mut self, p: &Position, depth: i32) -> (Option<Move>, i32) {
-        let mut moves = Vec::new();
-        p.moves(&mut moves);
-        let mut result = (None, 0);
-        for d in 1..=depth {
-            let (mut alpha, beta) = (-MATE * 2, MATE * 2);
-            let mut best = None;
-            let key = p.hash();
-            let e = self.tt[(key as usize) & (self.tt.len() - 1)];
-            Self::order(p, &mut moves, if e.key == key { e.best } else { 0 });
-            for &m in &moves {
-                let mut n = *p; n.make(m);
-                let s = if n.over.is_some() { Self::terminal(&n, 1) } else { -self.search(&n, d - 1, -beta, -alpha, 1) };
-                if s > alpha || best.is_none() { alpha = alpha.max(s); best = Some(m) }
-            }
-            if let Some(m) = best {
-                let slot = (key as usize) & (self.tt.len() - 1);
-                self.tt[slot] = Entry { key, depth: d as i8, score: alpha, flag: 0, best: (m.from as u16) << 8 | m.to as u16 };
-            }
-            result = (best, alpha);
-        }
-        result
-    }
-}
+pub mod search;
