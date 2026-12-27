@@ -119,3 +119,6 @@
    share a row ("1. e4 | 1… e5"), as in standard notation. */
 .analysis-ledger-panel .analysis-move-ledger>div:last-child>button.ledger-start{grid-column:1/-1}
 .analysis-ledger-panel .analysis-move-ledger>div:last-child{align-content:start}
+/* Phones: the evaluation bar sits inside the board's own gutter, not off the
+   left edge of the screen. */
+@media(max-width:900px){.analysis-board-stage{padding-left:18px}.analysis-eval{right:auto;left:0;width:10px}}
