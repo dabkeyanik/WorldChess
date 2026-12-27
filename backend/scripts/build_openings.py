@@ -260,9 +260,12 @@ def note(engine, move, piece, entry, country, before):
                 break
             f += df; r += dr
     if blast:
-        n = len(blast["squares"])
-        own = " — its own pieces too" if country == "JEFF" else ""
-        return f"The {name} captures on {to} and explodes, destroying {n} piece{'s' if n != 1 else ''} around it{own}."
+        lost = [f"the {piece_name(before[s][2], before[s][1])} on {s}" for s in sorted(blast["squares"]) if s in before and s != to]
+        hit = before.get(to)
+        first = f"the {piece_name(hit[2], hit[1])} on {to}" if hit else to
+        rest = f", wiping out {', '.join(lost[:-1]) + ' and ' + lost[-1] if len(lost) > 1 else lost[0]}" if lost else ""
+        own = " Jeff's queen destroys its own pieces in the blast too." if country == "JEFF" else ""
+        return f"The {name} captures {first} and explodes{rest}. The {name} is used up in the blast, so this trade is worth it only when the blast takes more than it costs.{own}"
     if captured is not None and captured[0] != piece.color.value:
         what = piece_name(captured[2], captured[1])
         if country == "USA" and piece.type == PieceType.PAWN and engine.board.get_piece(move.from_pos) is not None:
@@ -276,7 +279,7 @@ def note(engine, move, piece, entry, country, before):
             return f"The {frm[0]}-pawn steps back to {to}; Australian pawns march toward their own side."
         if back:
             return f"The pawn steps back to {to} — Russian pawns can retreat."
-        return f"The {frm[0]}-pawn moves to {to}, opening lines for the pieces behind it."
+        return f"The {frm[0]}-pawn moves to {to}."
     if piece.type == PieceType.KING:
         df, dr = abs(ord(to[0]) - ord(frm[0])), abs(int(to[1]) - int(frm[1]))
         if country == "FRANCE" and {df, dr} == {1, 2}:
@@ -307,12 +310,14 @@ def play_line(white, black, line, book_pairing):
         move = Move(Position.from_notation(uci[:2]), Position.from_notation(uci[2:4]),
                     promotion_to=PieceType(uci[4:]) if len(uci) > 4 else None)
         piece = engine.board.get_piece(move.from_pos)
+        snapshot = GameEngine.from_persistence_dict(engine.to_persistence_dict())
         alts_uci = [c[0] for c in choices if c[0] != uci]
         if not engine.make_move(move):
             raise RuntimeError(f"illegal {uci} in {white}|{black} {key}")
         entry = engine.move_log[-1]
         plies.append({"san": entry["notation"], "uci": uci, "eval": next(c[1] for c in choices if c[0] == uci),
-                      "board": board_string(engine), "note": note(engine, move, piece, entry, country, before),
+                      "board": board_string(engine), "note": " ".join([note(engine, move, piece, entry, country, before)] + opening_notes.reasons(
+                          snapshot, engine, move, lambda p: piece_name(white if p.color == Color.WHITE else black, p.type.value))),
                       "alts": alts_uci, "blast": bool(entry.get("blast"))})
         key = (key + " " + uci).strip()
         if engine.game_over:
@@ -332,6 +337,9 @@ def san_of(white, black, line, uci):
 
 def main():
     setup()
+    global opening_notes
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import opening_notes
     book = json.load(open(os.path.join(BACKEND, "app", "data", "opening_book.json")))["book"]
     families = collections.defaultdict(list)
     games_by_pairing = {}
