@@ -96,7 +96,7 @@ Required environment variables on Render:
 | Country | Rules |
 |---|---|
 | USA | No rooks; pawns attack without moving |
-| UK | No queen; pawns attack directly in front |
+| UK | No queen; king slides like a queen and cannot castle; pawns attack directly in front |
 | France | Pawns can en passant from anywhere; queen is removed at move 15 |
 | Germany | Sacrifice opposite-color bishop; knights explode on capture (1-tile radius) |
 | Russia | Pawns can retreat; nesting doll queen — respawns on d1/d8 (or the nearest empty square) as rook → bishop → knight → pawn |

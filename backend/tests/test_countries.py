@@ -110,6 +110,17 @@ class TestUK:
         king = eng.board.get_piece(pos("e4"))
         assert king is not None and king.type == PieceType.KING
 
+    def test_king_cannot_castle(self):
+        """A two-square king move is only a slide: the rook stays on h1."""
+        eng = engine(Country.UK, Country.NORMAL)
+        for square in ("f1", "g1"):
+            eng.board.remove_piece(pos(square))
+        king = eng.board.get_piece(pos("e1"))
+        moves = eng.get_effective_legal_moves(king)
+        assert not any(m.is_castle for m in moves)
+        assert eng.make_move(Move(pos("e1"), pos("g1")))
+        assert eng.board.get_piece(pos("h1")).type == PieceType.ROOK
+
     def test_pawn_captures_forward(self):
         """UK pawn can capture a piece directly in front of it."""
         eng = engine(Country.UK, Country.USA)

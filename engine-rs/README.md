@@ -22,11 +22,10 @@ alone fails the build. **Change a rule in both places.**
 ## What matches what
 
 The core copies the Python search's way of applying a move (`_apply_search_move`),
-which is the same rules code the game uses. One known difference between the game and
-the search sits in Python itself: the UK king slides like a queen, so its castling
-move and a plain slide join the same two squares. The game applies the first match,
-the slide, so the rook stays put; the search applies the castle. The check sends the
-Rust core the move the game actually applied.
+which is the same rules code the game uses. The check sends the Rust core the move the
+game actually applied: the game takes the first legal move between the two squares
+given, so two moves sharing both squares would make it differ from the search. (That
+once happened with the UK king's castle and its slide; the UK can no longer castle.)
 
 ## The plan
 

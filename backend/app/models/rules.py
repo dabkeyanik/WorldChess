@@ -167,7 +167,8 @@ class USARules(CountryRules):
 
 
 class UKRules(CountryRules):
-    """UK: No Queen, Pawns can attack directly in front of them"""
+    """UK: No Queen; the king slides like a queen and cannot castle; pawns can attack
+    directly in front of them"""
     
     def setup_pieces(self, board: ChessBoard) -> None:
         """Remove queen for this country only"""
@@ -178,10 +179,9 @@ class UKRules(CountryRules):
     
     def get_legal_moves(self, piece: Piece, board: ChessBoard) -> List[Move]:
         if piece.type == PieceType.KING:
-            # UK king slides like a queen in all 8 directions; also retains castling rights
-            sliding = board._get_straight_moves(piece) + board._get_diagonal_moves(piece)
-            castling = [m for m in board._get_king_moves(piece) if m.is_castle]
-            return sliding + castling
+            # UK king slides like a queen in all 8 directions. It cannot castle: a
+            # castle and a two-square slide would join the same squares.
+            return board._get_straight_moves(piece) + board._get_diagonal_moves(piece)
 
         moves = board.get_legal_moves(piece)
 
