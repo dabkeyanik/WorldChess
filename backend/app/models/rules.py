@@ -68,6 +68,10 @@ class CountryRules:
         """Called after the opponent makes a move. Override to track game state."""
         pass
 
+    def after_move(self, board: ChessBoard) -> None:
+        """Called for both sides after every move, once all its effects are done."""
+        pass
+
     def allows_capture_at(self, target_pos: Position, board: ChessBoard) -> bool:
         """Return False to veto the opponent capturing one of your pieces at target_pos.
         Override to impose special capture requirements (e.g. India's 2-attacker rule)."""
@@ -856,7 +860,9 @@ class ColombiaRules(CountryRules):
 
         return result
 
-    def on_opponent_move(self, move: Move, board: ChessBoard, result: Optional[Dict] = None) -> None:
+    def after_move(self, board: ChessBoard) -> None:
+        # The boss can be lost on either side's move (on Colombia's own move by,
+        # say, capturing an exploding piece), so this runs after every move.
         if self.cartel_boss is not None:
             at_pos = board.get_piece(self.cartel_boss.position)
             if at_pos is not self.cartel_boss:

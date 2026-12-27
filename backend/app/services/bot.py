@@ -209,6 +209,8 @@ def _apply_move_sim(engine: GameEngine, move: Move) -> None:
         engine.board.en_passant_target = Position(move.to_pos.file, ep_rank)
 
     opp_rules.on_opponent_move(move, engine.board, result)
+    rules.after_move(engine.board)
+    opp_rules.after_move(engine.board)
 
     opp_color = Color.BLACK if piece.color == Color.WHITE else Color.WHITE
     if opp_rules.find_royal_piece(engine.board) is None:
