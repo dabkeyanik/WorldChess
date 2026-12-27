@@ -9,11 +9,14 @@ choice at every ply), the positions along it, the book's other choices and a
 note on each move. Names and ideas are written by hand below; a family that
 has none (after a rebuild of the book) gets a plain name.
 """
-import collections, json, os, sys, types as _t
+import collections, json, math, os, sys, types as _t
 
 BACKEND = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(BACKEND, "..", "frontend", "src", "data", "openings.json")
 MIN_OPPONENTS = 2
+# Only teach a line against an opponent if the country still has at least this
+# winning chance (as Game Review shows it) when the line ends.
+MIN_END_CHANCE = 0.35
 
 # (country, side, first move) -> (name, the standard opening it resembles or None, idea)
 NAMES = {
@@ -335,6 +338,12 @@ def san_of(white, black, line, uci):
     return engine.move_log[-1]["notation"]
 
 
+def end_chance(game, side):
+    """The country's winning chance at the end of the line, as Game Review shows it."""
+    white = 0.5 + 0.5 * math.tanh(game["plies"][-1]["eval"] / 6)
+    return white if side == "white" else 1 - white
+
+
 def main():
     setup()
     global opening_notes
@@ -367,7 +376,12 @@ def main():
         name, resembles, idea = NAMES.get((country, side, first), (None, None, None))
         if name is None:
             print("unnamed:", country, side, first)
-        games.sort(key=lambda g: (g["black"] if side == "white" else g["white"]) != "NORMAL")
+        games = [g for g in games if end_chance(g, side) >= MIN_END_CHANCE]
+        if not games:
+            print("dropped (no opponent where it ends well):", country, side, first)
+            continue
+        # Lead with the opponent the line works best against.
+        games.sort(key=lambda g: -end_chance(g, side))
         openings.append({"id": f"{country}-{side}-{first}".lower().replace("+", ""), "country": country, "side": side,
                          "first": first, "name": name or f"{country.title()} {first}", "resembles": resembles,
                          "idea": idea or "", "games": [f"{g['white']}|{g['black']}" for g in games]})
