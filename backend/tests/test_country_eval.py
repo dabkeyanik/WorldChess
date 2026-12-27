@@ -30,7 +30,8 @@ def test_judging_and_playing_use_separate_evaluations(monkeypatch):
 
 
 def test_bots_search_with_the_play_profile(monkeypatch):
-    from app.services import bot
+    from app.services import bot, opening_book
+    monkeypatch.setattr(opening_book, "_book", lambda: {})   # search, not the book
     seen = []
     real = ae.analyze_position
     monkeypatch.setattr(ae, "analyze_position", lambda *a, **k: seen.append(k.get("judge", False)) or real(*a, **k))
