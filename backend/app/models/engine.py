@@ -407,12 +407,23 @@ class GameEngine:
 
         # Record move before any early return
         self.move_history.append((matched, result))
-        self.move_log.append({
+        entry = {
             "notation": san,
             "pieces": self._get_pieces_snapshot(),
             "move_number": move_num,
             "player": player_str,
-        })
+            "from": matched.from_pos.to_notation(),
+            "to": matched.to_pos.to_notation(),
+        }
+        destroyed = (result or {}).get("explosions") or []
+        if destroyed:
+            # An exploding capture: the board animates the blast from this.
+            entry["blast"] = {
+                "center": matched.to_pos.to_notation(),
+                "radius": 2 if rules.country == Country.JEFF else 1,
+                "squares": list(destroyed),
+            }
+        self.move_log.append(entry)
 
         mover = self.current_player  # capture before any switch
 
