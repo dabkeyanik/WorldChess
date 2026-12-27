@@ -30,7 +30,7 @@ const initialPieces = (): GamePiece[] => {
 const point=(square:string,flipped:boolean)=>{const f=square.charCodeAt(0)-97,r=Number(square[1])-1;return flipped?{x:7-f+.5,y:r+.5}:{x:f+.5,y:7-r+.5}};
 const positionIdentity=(pieces:GamePiece[],side:'white'|'black',whiteCountry:string,blackCountry:string)=>`${whiteCountry}|${blackCountry}|${side}|${JSON.stringify([...pieces].sort((a,b)=>a.position.localeCompare(b.position)))}`;
 
-export default function AnalysisLab({session,onClose}:{session:GameSession|null;onClose:()=>void}) {
+export default function AnalysisLab({session,onClose,initialTab}:{session:GameSession|null;onClose:()=>void;initialTab?:StudioTab}) {
   const source=session?.game_state;
   const [pieces,setPieces]=useState<GamePiece[]>(source?.pieces??initialPieces());
   const [whiteCountry,setWhiteCountry]=useState(source?.white_country??'USA');
@@ -39,7 +39,7 @@ export default function AnalysisLab({session,onClose}:{session:GameSession|null;
   const [countries,setCountries]=useState<string[]>([]),[tool,setTool]=useState<Tool>('white-pawn');
   const [result,setResult]=useState<Result|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
   const [depth,setDepth]=useState(3),[flipped,setFlipped]=useState(false),[custom,setCustom]=useState(!session);
-  const [studioTab,setStudioTab]=useState<StudioTab>(session?.game_state?.move_history?.length?'review':'studio'),[playing,setPlaying]=useState(false);
+  const [studioTab,setStudioTab]=useState<StudioTab>(initialTab??(session?.game_state?.move_history?.length?'review':'studio')),[playing,setPlaying]=useState(false);
   const [selectedLine,setSelectedLine]=useState(0);
   const setupMode=studioTab==='studio';
   const [playMode,setPlayMode]=useState(false),[selectedSquare,setSelectedSquare]=useState<string|null>(null);

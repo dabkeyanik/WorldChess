@@ -403,8 +403,8 @@ class UserDatabase:
     def record_game(self, white_id: str, black_id: str,
                     white_username: Optional[str], black_username: Optional[str],
                     result: str, game_type: str,
-                    white_before: float, black_before: float,
-                    white_after: float, black_after: float,
+                    white_before: Optional[float], black_before: Optional[float],
+                    white_after: Optional[float], black_after: Optional[float],
                     played_at: float, session_id: Optional[str] = None,
                     game_snapshot: Optional[dict] = None):
         with self._db() as cur:
@@ -421,7 +421,8 @@ class UserDatabase:
                 result, game_type,
                 white_before, black_before,
                 white_after, black_after,
-                white_after - white_before, black_after - black_before,
+                (white_after - white_before) if white_after is not None and white_before is not None else None,
+                (black_after - black_before) if black_after is not None and black_before is not None else None,
                 played_at, session_id, json.dumps(game_snapshot) if game_snapshot else None,
             ))
 
@@ -452,7 +453,7 @@ class UserDatabase:
         ]
 
     def get_game_history(self, uid: str, limit: int = 50) -> list:
-        """Return recent ranked and casual games for a user, newest first."""
+        """Return a user's recent games (ranked, casual and bot), newest first."""
         with self._db() as cur:
             cur.execute('''
                 SELECT
@@ -470,7 +471,10 @@ class UserDatabase:
                     g.white_id,
                     g.black_id,
                     COALESCE(g.white_username, wu.username, g.white_id) AS white_username,
-                    COALESCE(g.black_username, bu.username, g.black_id) AS black_username
+                    COALESCE(g.black_username, bu.username, g.black_id) AS black_username,
+                    g.game_snapshot->'session'->'game_state'->>'white_country' AS white_country,
+                    g.game_snapshot->'session'->'game_state'->>'black_country' AS black_country,
+                    (g.game_snapshot ? 'engine_state') AS has_moves
                 FROM wc_games g
                 LEFT JOIN wc_users wu ON wu.id = g.white_id
                 LEFT JOIN wc_users bu ON bu.id = g.black_id
@@ -505,6 +509,9 @@ class UserDatabase:
                 'session_id':    r['session_id'],
                 'game_type':     r['game_type'],
                 'color':         'white' if is_white else 'black',
+                'country':       r.get('white_country') if is_white else r.get('black_country'),
+                'opponent_country': r.get('black_country') if is_white else r.get('white_country'),
+                'has_moves':     bool(r.get('has_moves')),
             })
         return results
 
