@@ -167,8 +167,8 @@ def check(per_pair, seed=1, only=None):
                 SEEN["en passant"] += move.is_en_passant
                 SEEN["promotion"] += promoting and landed is not None and landed.type != PieceType.PAWN
                 SEEN["boss crowned"] += "boss_reached_target" in done
-                # The game applies the first legal move between the same squares, which is not
-                # always the one picked: the UK king's castle loses to its plain slide.
+                # The game applies the first legal move between the same squares, which need
+                # not be the one picked if two moves share both squares.
                 applied = e.move_history[-1][0]
                 SEEN["castle"] += applied.is_castle
                 reply = rust.ask(f"play {before} {tagged(applied)}")
