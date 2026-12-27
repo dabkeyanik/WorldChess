@@ -406,17 +406,10 @@ class IndiaRules(CountryRules):
 
 
 class JeffRules(CountryRules):
-    """JEFF: Rooks → bishops; queen moves like a rook; queen explodes (2-tile radius) on capture."""
+    """JEFF: Standard army; queen moves like a rook; queen explodes (2-tile radius) on capture.
 
-    def setup_pieces(self, board: ChessBoard) -> None:
-        if self.color == Color.WHITE:
-            for file in (0, 7):                          # a1, h1
-                board.remove_piece(Position(file, 0))
-                board.place_piece(Piece(PieceType.BISHOP, Color.WHITE, Position(file, 0)))
-        elif self.color == Color.BLACK:
-            for file in (0, 7):                          # a8, h8
-                board.remove_piece(Position(file, 7))
-                board.place_piece(Piece(PieceType.BISHOP, Color.BLACK, Position(file, 7)))
+    Jeff used to start with bishops in place of its rooks; it keeps its rooks since
+    the balance test (Jeff scored 23% with bishops, 46% with rooks)."""
 
     def get_legal_moves(self, piece: Piece, board: ChessBoard) -> List[Move]:
         if piece.type == PieceType.QUEEN:
@@ -497,24 +490,16 @@ class JapanRules(CountryRules):
 
 
 class NdongoRules(CountryRules):
-    """NDONGO: King → second queen; knights → back-rank pawns (b2/g2 pawns removed).
-    When one queen dies the other becomes a king."""
+    """NDONGO: King → second queen; otherwise the standard army.
+    When one queen dies the other becomes a king.
+
+    Ndongo used to start with back-rank pawns in place of its knights; it keeps its
+    knights since the balance test (Ndongo scored 32% without them, 59% with them)."""
 
     def setup_pieces(self, board: ChessBoard) -> None:
-        if self.color == Color.WHITE:
-            board.remove_piece(Position(4, 0))   # e1: replace king with queen
-            board.place_piece(Piece(PieceType.QUEEN, Color.WHITE, Position(4, 0)))
-            for file in (1, 6):                  # b1, g1: knights → pawns
-                board.remove_piece(Position(file, 0))
-                board.place_piece(Piece(PieceType.PAWN, Color.WHITE, Position(file, 0)))
-                board.remove_piece(Position(file, 1))  # clear b2/g2 so pawn can move
-        elif self.color == Color.BLACK:
-            board.remove_piece(Position(4, 7))   # e8
-            board.place_piece(Piece(PieceType.QUEEN, Color.BLACK, Position(4, 7)))
-            for file in (1, 6):
-                board.remove_piece(Position(file, 7))
-                board.place_piece(Piece(PieceType.PAWN, Color.BLACK, Position(file, 7)))
-                board.remove_piece(Position(file, 6))  # clear b7/g7 so pawn can move
+        rank = 0 if self.color == Color.WHITE else 7
+        board.remove_piece(Position(4, rank))    # e1 / e8: the king becomes a second queen
+        board.place_piece(Piece(PieceType.QUEEN, self.color, Position(4, rank)))
 
     def find_royal_piece(self, board: ChessBoard) -> Optional[Piece]:
         # After conversion the surviving queen becomes a king piece; fall back to any queen.

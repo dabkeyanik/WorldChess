@@ -80,7 +80,6 @@ export const COUNTRY_DESCRIPTIONS: Record<string, CountryDescription> = {
     name: 'Jeff',
     emoji: '👨',
     rules: [
-      'Rooks replaced with bishops',
       'Queen can only move in straight lines (up, down, left, right) — it cannot move diagonally',
       'When the queen captures a piece: the queen is sacrificed and every piece in the surrounding 5×5 area is destroyed — both yours AND the opponent\'s (nuclear bomb)',
     ],
@@ -89,7 +88,7 @@ export const COUNTRY_DESCRIPTIONS: Record<string, CountryDescription> = {
     name: 'Ndongo',
     emoji: '👑',
     rules: [
-      'King replaced with a second queen; knights replaced with pawns that start on the back rank (the pawns in front of them are removed, so you still have 8 pawns)',
+      'King replaced with a second queen; the rest of the army is standard',
       'The game does not end when one queen is captured — both must be taken to win',
       'When your first queen is captured, your second queen converts into a king (moves 1 square in any direction); protect both',
     ],
