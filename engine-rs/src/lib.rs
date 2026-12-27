@@ -476,7 +476,7 @@ impl Position {
                 _ => { self.slide(out, s, black, &STRAIGHT, 8); self.slide(out, s, black, &DIAGONAL, 8) }
             },
             KING => match c {
-                Uk => { self.slide(out, s, black, &STRAIGHT, 8); self.slide(out, s, black, &DIAGONAL, 8); self.castling(out, s, black) }
+                Uk => { self.slide(out, s, black, &STRAIGHT, 8); self.slide(out, s, black, &DIAGONAL, 8) }   // no castling
                 Vatican => self.pope(out, s, black),
                 France => { self.step(out, s, black, &KING_OFF); self.castling(out, s, black); self.step(out, s, black, &KNIGHT_OFF) }
                 _ => { self.step(out, s, black, &KING_OFF); self.castling(out, s, black) }

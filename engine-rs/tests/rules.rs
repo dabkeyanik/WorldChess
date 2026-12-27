@@ -32,6 +32,16 @@ fn perft_matches_python() {
 }
 
 #[test]
+fn uk_king_cannot_castle() {
+    // e1 king and h1 rook unmoved, f1 and g1 empty: g1 is only a slide.
+    let p = start("RNB.K..RPPPPPPPP................................pppppppprnbqkbnr", "UK", "NORMAL");
+    let mut moves = Vec::new();
+    p.moves(&mut moves);
+    assert!(moves.iter().any(|m| m.uci() == "e1g1" && !m.castle));
+    assert!(!moves.iter().any(|m| m.castle));
+}
+
+#[test]
 fn text_form_round_trips() {
     let text = format!("{STANDARD}|{NONE}|{NONE}|w|-|RUSSIA|JEFF|{STATE}|{STATE}");
     assert_eq!(Position::parse(&text).unwrap().encode(), text);
