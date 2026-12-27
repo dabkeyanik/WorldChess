@@ -621,6 +621,19 @@
 
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 
+/* Result card: closes to show the final position; "Show result" reopens it. */
+.game-end-content.result-modal { position: relative; }
+.result-close {
+  position: absolute; top: 14px; right: 14px; z-index: 1;
+  display: grid; place-items: center; width: 38px; height: 38px;
+  border: 1px solid rgba(214,188,121,.35); border-radius: 50%;
+  background: rgba(6,14,28,.72); color: #e7edf3; cursor: pointer;
+}
+.result-close:hover { border-color: #79dca2; color: #79dca2; }
+.result-close:focus-visible { outline: 2px solid #79dca2; outline-offset: 2px; }
+.game-over-status { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 6px 0; }
+.game-over-status span { color: #f2e7cc; font: 600 15px Inter, system-ui, sans-serif; }
+
 .game-end-content {
   background: #1a1c2c;
   border: 3px solid #5b6fff;
