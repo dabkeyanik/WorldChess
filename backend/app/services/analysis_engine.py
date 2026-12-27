@@ -18,6 +18,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 
 from ..models.engine import GameEngine
 from ..models.types import Color, Country, Move, Piece, PieceType, Position
+from . import opening_book
 
 
 INF = 1_000_000
@@ -32,7 +33,7 @@ MAX_PLY = 64
 SEARCH_VERSION = "pvs-lmr-null-v3"
 EVALUATION_VERSION = "variant-eval-v4"
 # Bumped whenever Game Review's grading changes, so cached reviews are redone.
-REVIEW_VERSION = 5
+REVIEW_VERSION = 6
 # Game Review grades a move only once every reply to it has been searched two
 # half-moves deep. Measured over 555 moves from 12 country pairings, that took
 # at most ~8,000 positions (median ~2,200), so this budget completes it, and a
@@ -1171,6 +1172,7 @@ def grade_move(replay: GameEngine, actual: Move, previous: Optional[Move] = None
                               max_nodes=REVIEW_NODES, judge=True)
     mover = replay.current_player
     before_engine = GameEngine.from_persistence_dict(replay.to_persistence_dict())
+    in_book = opening_book.is_book_move(replay, actual)
     expected_before = .5 + .5 * math.tanh(before["score"] / 600)
     best = before.get("best_move")
     same = bool(best and best["from"] == actual.from_pos.to_notation() and best["to"] == actual.to_pos.to_notation())
@@ -1222,6 +1224,10 @@ def grade_move(replay: GameEngine, actual: Move, previous: Optional[Move] = None
     elif classification == "best" and _only_good_move(before, mover, mine_before, actual,
                                                      previous, before_engine):
         classification = "great"
+    if in_book:
+        # A move from the opening book was searched far deeper than Review
+        # can afford; its label says so instead of a shallower verdict.
+        classification = "book"
     # Recommendation belongs to the position before the played move; the
     # displayed evaluation belongs to the resulting position.
     after["best_move"] = before.get("best_move")
