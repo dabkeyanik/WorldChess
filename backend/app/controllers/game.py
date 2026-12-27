@@ -1476,17 +1476,50 @@ def _glicko2_update(r: float, rd: float, sigma: float,
     )
 
 
+def _archive_bot_game(session) -> None:
+    """Keep a signed-in player's finished bot game in their history (unrated)."""
+    human_color = "black" if session.bot_color == "white" else "white"
+    human_uid = session.white_player_id if human_color == "white" else session.black_player_id
+    try:
+        from ..state import user_db as _udb
+        human = _udb.get_user_by_id(human_uid) if human_uid else None
+        if not human:
+            session.elo_applied = True
+            return  # a guest's game has no history to go to
+        winner = session.engine.get_game_state().get('winner')
+        rating = human.glicko_rating
+        _udb.record_game(
+            white_id=session.white_player_id, black_id=session.black_player_id,
+            white_username=getattr(session, 'white_username', None),
+            black_username=getattr(session, 'black_username', None),
+            result=winner or 'draw', game_type='bot',
+            white_before=rating if human_color == "white" else None,
+            black_before=rating if human_color == "black" else None,
+            white_after=rating if human_color == "white" else None,
+            black_after=rating if human_color == "black" else None,
+            played_at=time.time(), session_id=session.session_id,
+            game_snapshot={"session": session.to_dict(),
+                           "engine_state": session.engine.to_persistence_dict()},
+        )
+        session.white_elo_change = 0
+        session.black_elo_change = 0
+        session.elo_applied = True
+    except Exception:
+        log.exception("Failed to archive bot game %s", session.session_id)
+
+
 def _apply_glicko2(session) -> None:
     """Archive every human game; update ratings only for ranked games."""
     if getattr(session, 'elo_applied', False):
         return
     if not session.engine or not session.engine.game_over:
         return
-    if session.bot_color:
-        return
     white_uid = session.white_player_id
     black_uid = session.black_player_id
     if not white_uid or not black_uid:
+        return
+    if session.bot_color:
+        _archive_bot_game(session)
         return
     try:
         from ..state import user_db as _udb
