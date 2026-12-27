@@ -56,6 +56,11 @@ jobs:
             echo "$out"
             echo "$out" | grep -q 'Rust core'
           done
+
+  # The Rust search core must agree with the Python rules move for move.
+  engine-core:
+    runs-on: ubuntu-latest
+    steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
