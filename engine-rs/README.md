@@ -1,8 +1,26 @@
 # World Chess core in Rust
 
 The search core for all 15 countries: legal moves and move effects (`src/lib.rs`) and
-the analysis search (`src/search.rs`). Phases 1 and 2 of the port (see the plan below).
-It isn't used by the game yet.
+the analysis search (`src/search.rs`). Phases 1–3 of the port (see the plan below).
+The server can use it, but doesn't unless it's switched on.
+
+## Using it from the server
+
+`backend/app/services/engine_core.py` runs the core as a helper program (the
+`worldchess-core` binary) and talks to it over a pipe, one line per request. The
+`ENGINE_CORE` setting decides which searches go to it:
+
+| `ENGINE_CORE` | Rust core used for |
+|---|---|
+| `python` (default) | nothing |
+| `judge` | Game Review, Position Studio, the evaluation bar |
+| `all` | those, and the bots |
+
+If the core is missing, crashes or answers wrongly, that search runs in Python
+instead, and the core isn't tried again for a minute. The Docker image builds the
+core in its own stage and puts it at `/app/engine-rs/worldchess-core`; locally,
+`cargo build --release` puts it where the server looks. `ENGINE_CORE_BIN` names
+another path.
 
 The Python engine in `backend/app/models` stays the authority. The Rust core copies its
 rules exactly, odd behaviour included, and `tools/compare.py` holds the two together:
@@ -45,9 +63,10 @@ once happened with the UK king's castle and its slide; the UK can no longer cast
 
 1. **Rules for all 15 countries.** Done.
 2. **Evaluation and search, ported exactly.** Done: same scores, lines and node counts.
-3. A Python module (PyO3), behind `ENGINE_CORE=rust|python`, off by default.
-4. Review and Studio on the Rust core.
-5. Bots on the Rust core; keep or raise their strength.
+3. **Connected to the server, switched off.** Done, as a helper program (see above)
+   rather than a PyO3 module: no new libraries, and the same under PyPy.
+4. Review and Studio on the Rust core (`ENGINE_CORE=judge`).
+5. Bots on the Rust core (`ENGINE_CORE=all`); keep or raise their strength.
 6. Optional: Review and Studio in the browser (WebAssembly).
 
 Not ported: the endgame terms, which are switched off in Python (`ENDGAME_TERMS`); the

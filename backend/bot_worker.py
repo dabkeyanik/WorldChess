@@ -69,8 +69,12 @@ def self_test() -> None:
     review = handle({"op": "review", "engine_state": engine.to_persistence_dict(),
                      "start": 0, "stop": 1})["analyses"]
     assert len(review) == 2 and review[1]["move_quality"]["classification"] != "pending", review
+    core = {}
+    if os.environ.get("ENGINE_CORE", "python") != "python":
+        # The Rust core must work from this interpreter too (it is used here when switched on).
+        core = importlib.import_module("app.services.engine_core").self_test()
     print(json.dumps({"python": platform.python_implementation(), **reply,
-                      "review": review[1]["move_quality"]["classification"]}))
+                      "review": review[1]["move_quality"]["classification"], "core": core}))
 
 
 if __name__ == "__main__":

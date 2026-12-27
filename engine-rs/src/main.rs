@@ -7,10 +7,10 @@
 //!                                COUNTRY:pawn,knight,bishop,rook,queen,king:bonus
 //!   history <count>              the next <count> lines are the game's repetition keys
 //!   eval <profile> <position>    the evaluation (White's side) and the repetition key
-//!   analyze <profile> <depth> <lines> <exact roots 0|1> <max nodes|-> <exact|fixed> <position>
+//!   analyze <profile> <depth> <lines> <exact roots 0|1> <max nodes|-> <exact|fixed> <position> [ms]
 //!                                depth, score, counters, top lines and exactly scored root
 //!                                moves; `exact` uses a fresh whole-position table, `fixed`
-//!                                the profile's lasting slot table
+//!                                the profile's lasting slot table; ms caps the time
 use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, Write};
 use std::time::Instant;
@@ -81,7 +81,9 @@ fn main() {
             },
             "analyze" => match (profiles.get(parts[1]), Position::parse(parts[7])) {
                 (Some(prof), Some(p)) => {
-                    let limits = Limits { nodes: parts[5].parse().ok(), deadline: None };
+                    let deadline = parts.get(8).and_then(|ms| ms.parse::<u64>().ok())
+                        .map(|ms| started + std::time::Duration::from_millis(ms));
+                    let limits = Limits { nodes: parts[5].parse().ok(), deadline };
                     let mut fresh = Table::exact();
                     let table = if parts[6] == "exact" { &mut fresh }
                                 else { tables.entry(parts[1].to_string()).or_insert_with(|| Table::new(1 << 17)) };
