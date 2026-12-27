@@ -51,9 +51,10 @@ ENV WORKERS=1
 ENV BOT_WORKER=process
 # Falls back to this image's own Python if PyPy cannot start.
 ENV BOT_WORKER_PYTHON=/opt/pypy/bin/pypy3
-# Searches stay in Python unless this is "judge" (Review, Studio, the evaluation
-# bar) or "all" (bots too); any failure of the Rust core falls back to Python.
-ENV ENGINE_CORE=python
+# Which searches use the Rust core: "python" (none), "judge" (Game Review,
+# Position Studio, the evaluation bar) or "all" (bots too). Any failure of the
+# Rust core falls back to Python. Override in the host's settings to roll back.
+ENV ENGINE_CORE=judge
 ENV ALLOWED_ORIGINS=*
 # Required at runtime (set in Render / Railway / Fly.io dashboard):
 #   DATABASE_URL        — Supabase Postgres connection string
