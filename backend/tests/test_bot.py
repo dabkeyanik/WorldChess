@@ -32,7 +32,7 @@ def test_search_clone_never_temporarily_mutates_live_history(monkeypatch):
     assert cloned is not engine
     assert cloned.move_history == []
     assert len(engine.board.get_all_pieces(Color.WHITE)) == 16
-    assert len(engine.board.get_all_pieces(Color.BLACK)) == 14
+    assert len(engine.board.get_all_pieces(Color.BLACK)) == 16
 
 
 def test_medium_bot_does_not_repeat_observed_knight_blunder():

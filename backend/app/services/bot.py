@@ -918,9 +918,7 @@ def position_at_ply(engine: GameEngine, ply: int) -> GameEngine:
     """Rebuild a historical variant position by replaying authoritative moves."""
     if ply < 0 or ply > len(engine.move_history):
         raise ValueError("Move index is outside this game")
-    replay = GameEngine(engine.white_country, engine.black_country,
-                        getattr(engine, "initial_time_seconds", 900),
-                        getattr(engine, "increment_seconds", 0))
+    replay = engine.fresh_replay()
     for recorded, _ in engine.move_history[:ply]:
         legal = next((candidate
                       for piece in replay.board.get_all_pieces(replay.current_player)
@@ -945,9 +943,7 @@ def review_game(engine: GameEngine) -> dict:
     """
     import math
 
-    replay = GameEngine(engine.white_country, engine.black_country,
-                        getattr(engine, "initial_time_seconds", 900),
-                        getattr(engine, "increment_seconds", 0))
+    replay = engine.fresh_replay()
     # A complete review must always return promptly on a small production
     # worker. After this budget, remaining plies receive the fast static pass
     # and are explicitly marked preliminary instead of hanging at 0/N.

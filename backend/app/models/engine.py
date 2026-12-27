@@ -250,6 +250,26 @@ class GameEngine:
             engine.position_counts[engine._repetition_key()] = 1
         return engine
 
+    def fresh_replay(self) -> "GameEngine":
+        """A new engine at this game's starting position, for replaying its moves.
+
+        It starts from the stored starting pieces, not from today's setup, so a
+        game played before a country's setup changed still replays correctly.
+        """
+        replay = GameEngine(self.white_country, self.black_country,
+                            getattr(self, "initial_time_seconds", 900),
+                            getattr(self, "increment_seconds", 0))
+        start = getattr(self, "_initial_snapshot", None)
+        if start and start != replay._initial_snapshot:
+            replay.board.board = [[None for _ in range(8)] for _ in range(8)]
+            for item in start:
+                replay.board.place_piece(Piece(
+                    PieceType(item["type"]), Color(item["color"]),
+                    Position.from_notation(item["position"]),
+                    has_moved=bool(item.get("has_moved"))))
+            replay._initial_snapshot = replay._get_pieces_snapshot()
+        return replay
+
     def _get_pieces_snapshot(self) -> List[Dict]:
         pieces = []
         for rank in self.board.board:
