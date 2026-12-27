@@ -67,7 +67,7 @@ Your piece art will replace these.
 ### In-Game State Indicators
 Overlaid on specific pieces to convey their special state
 
-    💥  Exploding piece (Germany Knights / Saudi & Japan & Jeff Bishops)
+    💥  Exploding piece (Germany Knights / Saudi & Japan Bishops / Jeff Queen)
     👑  Colombia Cartel Boss marker (on the designated piece)
     🛡  USA Tank (replaces Rook visual)
     ☠   Australia Poison Bishop

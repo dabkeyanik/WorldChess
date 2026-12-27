@@ -76,6 +76,8 @@
 
 ## 👨 Jeff
 
+Starts with the standard army (rooks, knights and bishops); only the queen is special.
+
 | Piece | Replaces | Special Behaviour |
 |-------|----------|-------------------|
 | **Queen** | — | Can only move in **straight lines** (up, down, left, right) — no diagonal movement. **Explodes on capture** — the queen is sacrificed and every piece (both sides) in the surrounding **5×5 area** is destroyed |
@@ -93,6 +95,8 @@
 ---
 
 ## 👑 Ndongo
+
+Starts with the standard army (rooks, knights, bishops, 8 pawns) except the king.
 
 | Piece | Replaces | Special Behaviour |
 |-------|----------|-------------------|
