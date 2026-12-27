@@ -1,7 +1,8 @@
 # World Chess core in Rust
 
-The search core for all 15 countries: legal moves and move effects. Phase 1 of the
-port (see the plan below). It isn't used by the game yet.
+The search core for all 15 countries: legal moves and move effects (`src/lib.rs`) and
+the analysis search (`src/search.rs`). Phases 1 and 2 of the port (see the plan below).
+It isn't used by the game yet.
 
 The Python engine in `backend/app/models` stays the authority. The Rust core copies its
 rules exactly, odd behaviour included, and `tools/compare.py` holds the two together:
@@ -13,10 +14,23 @@ Australia's poison, Colombia's boss) and the same result.
     cargo build --release && cargo test --release
     python3 tools/compare.py check 3            # 3 games per pairing, all 210 pairings
     python3 tools/compare.py check 20 RUSSIA    # only one country's pairings
+    python3 tools/compare.py evals 1            # evaluations and repetition keys agree
+    python3 tools/compare.py searches 40        # whole searches agree exactly
     python3 tools/compare.py perft 3            # move generation speed vs Python
-    python3 tools/compare.py search 4           # search speed per node
+    python3 tools/compare.py search 4           # search speed vs Python
 
-CI runs `cargo test` and `check 3` on every pull request, so a rule changed in Python
+`searches` runs Python's `analyze_position` and the Rust `analyze` on positions from
+random games, with bot, Review and Studio settings, and requires the same completed
+depth, score, top lines, root scores and counters (positions, quiescence positions,
+table hits, cut-offs, selective depth). Both use a transposition table keyed by the
+whole position for this: Python's slot table is indexed by Python's own randomised
+hash, so its exact counts vary from one process to the next. In use, the Rust core
+has the same kind of slot table.
+
+The piece values and army constants are not copied into Rust: the caller passes them
+(`profile` command, `search::Profile`), so a refit in Python reaches both engines.
+
+CI runs `cargo test`, `check 3`, `evals 1` and `searches 21` on every pull request, so a rule changed in Python
 alone fails the build. **Change a rule in both places.**
 
 ## What matches what
@@ -29,13 +43,12 @@ once happened with the UK king's castle and its slide; the UK can no longer cast
 
 ## The plan
 
-1. **Rules for all 15 countries** (this). 
-2. Evaluation and search, ported exactly: same scores to the centipawn and the same
-   node counts at fixed depth.
+1. **Rules for all 15 countries.** Done.
+2. **Evaluation and search, ported exactly.** Done: same scores, lines and node counts.
 3. A Python module (PyO3), behind `ENGINE_CORE=rust|python`, off by default.
 4. Review and Studio on the Rust core.
 5. Bots on the Rust core; keep or raise their strength.
 6. Optional: Review and Studio in the browser (WebAssembly).
 
-The search in `src/lib.rs` is still a simple stand-in (material and centre only) used
-for timing; phase 2 replaces it.
+Not ported: the endgame terms, which are switched off in Python (`ENDGAME_TERMS`); the
+check refuses to run if they are switched on.

@@ -62,3 +62,18 @@ fn russian_queen_is_reborn_on_d1_as_a_rook() {
     assert_eq!(&text[3..4], "R", "a rook is reborn on d1: {text}");
     assert_eq!(text.as_bytes()[2 * 65 + 3], b'1', "and marked as a nesting doll");
 }
+
+#[test]
+fn search_takes_the_king() {
+    // White to move can capture the black king with the rook on e1: the search must find it
+    // and score it as a win.
+    use std::collections::HashSet;
+    use worldchess_core::search::{analyze, Limits, Profile, Table, MATE_BOUND};
+    let mut board = vec![b'.'; 64];
+    board[0] = b'K'; board[4] = b'R'; board[60] = b'k'; board[48] = b'p';
+    let p = Position::parse(&format!("{}|{NONE}|{NONE}|w|-|NORMAL|UK|{STATE}|{STATE}",
+        String::from_utf8(board).unwrap())).unwrap();
+    let a = analyze(&p, &Profile::standard(), &mut Table::exact(), &HashSet::new(), 3, 2, false, Limits::default());
+    assert_eq!(a.lines[0].1[0].uci(), "e1e8");
+    assert!(a.score >= MATE_BOUND, "score {}", a.score);
+}
