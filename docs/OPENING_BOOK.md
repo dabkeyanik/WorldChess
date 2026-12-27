@@ -56,3 +56,21 @@ A pairing takes about 9 minutes on one core under PyPy (median; 20 seconds to
 18 minutes) and about twice that under CPython; the full 210 pairings ran
 overnight on 8 cores. Two builds are not identical: the search's time check makes the choice between moves within the
 0.30 margin vary slightly from run to run, but the best move rarely changes.
+
+## The Learn page
+
+The Learn screen (`/learn`) teaches each country's openings from this book.
+`backend/scripts/build_openings.py` groups the book's main lines by a country's
+first move as White or first reply as Black (a family needs at least two
+opponents), replays them to record the positions and a note on each move, and
+writes `frontend/src/data/openings.json`. The names and ideas are written by hand
+in that script. After a rebuild of the book, run it again:
+
+```
+cd backend
+python3 scripts/build_openings.py
+```
+
+A family with no name yet is listed by the script and gets a plain one until
+someone writes it; `tests/test_learn_openings.py` checks every opening has an
+idea and that the lessons still follow the book.
