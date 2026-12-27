@@ -1,4 +1,5 @@
 """Per-country evaluation: the judge profile for Review and Studio, the play profile for bots."""
+import random
 from app.models.engine import GameEngine
 from app.models.types import Color, Country, PieceType, Position
 from app.services import analysis_engine as ae
@@ -33,7 +34,7 @@ def test_bots_search_with_the_play_profile(monkeypatch):
     seen = []
     real = ae.analyze_position
     monkeypatch.setattr(ae, "analyze_position", lambda *a, **k: seen.append(k.get("judge", False)) or real(*a, **k))
-    bot.choose_move(GameEngine(Country.NORMAL, Country.USA), Color.WHITE, "easy")
+    bot.choose_move(GameEngine(Country.NORMAL, Country.USA), Color.WHITE, "medium", random.Random(0))
     assert seen and not any(seen)
 
 
