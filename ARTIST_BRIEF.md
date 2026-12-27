@@ -26,9 +26,9 @@ actions, red for danger. The primary emotion should be "I'm about to do somethin
 | 6 | India          | 🇮🇳   | Knights need 2 attackers simultaneously to capture; extra Pawns replace Bishops                        |
 | 7 | Vatican City   | 🇻🇦   | King (Pope) moves 1–2 squares any direction; extra Bishops replace Knights                             |
 | 8 | Saudi Arabia   | 🇸🇦   | Rooks replaced by Knights; Bishops explode on capture (3×3 blast)                                     |
-| 9 | Jeff           | 👨    | Queen moves straight only (no diagonals), explodes on capture (5×5 blast); Bishops replace Rooks      |
+| 9 | Jeff           | 👨    | Queen moves straight only (no diagonals), explodes on capture (5×5 blast)                         |
 |10 | Japan          | 🇯🇵   | All Rooks+Knights replaced by 4 Bishops; every Bishop explodes on capture; Pawns promote one rank early, only to Bishop |
-|11 | Ndongo         | 👑    | Two Queens (both must be captured to lose); Pawns replace Knights; surviving Queen converts to King    |
+|11 | Ndongo         | 👑    | Two Queens (both must be captured to lose); surviving Queen converts to King                           |
 |12 | Australia      | 🇦🇺   | Pawns start rank 5, move backward, promote at own back rank; Bishops are poisoned (capturer dies in 2 turns) |
 |13 | Mexico         | 🇲🇽   | Major pieces slide through own Pawns; Pawns can never promote; rank-4 Pawns form an impassable wall   |
 |14 | Colombia       | 🇨🇴   | Cartel Boss — one piece has a secret target square; if it reaches it, it becomes a Queen instantly     |
@@ -67,7 +67,7 @@ Your piece art will replace these.
 ### In-Game State Indicators
 Overlaid on specific pieces to convey their special state
 
-    💥  Exploding piece (Germany Knights / Saudi & Japan & Jeff Bishops)
+    💥  Exploding piece (Germany Knights / Saudi & Japan Bishops / Jeff Queen)
     👑  Colombia Cartel Boss marker (on the designated piece)
     🛡  USA Tank (replaces Rook visual)
     ☠   Australia Poison Bishop

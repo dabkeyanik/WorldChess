@@ -387,10 +387,11 @@ class TestSaudiArabia:
 # ── JEFF ─────────────────────────────────────────────────────────────────────
 
 class TestJeff:
-    def test_rooks_replaced_with_bishops(self):
+    def test_keeps_standard_army(self):
         eng = engine(Country.JEFF, Country.UK)
-        assert eng.board.get_piece(pos("a1")).type == PieceType.BISHOP
-        assert eng.board.get_piece(pos("h1")).type == PieceType.BISHOP
+        assert eng.board.get_piece(pos("a1")).type == PieceType.ROOK
+        assert eng.board.get_piece(pos("h1")).type == PieceType.ROOK
+        assert eng.board.get_piece(pos("c1")).type == PieceType.BISHOP
 
     def test_queen_cannot_move_diagonally(self):
         """Jeff queen cannot move diagonally."""
@@ -479,10 +480,15 @@ class TestNdongo:
         eng = engine(Country.NDONGO, Country.UK)
         assert eng.board.get_piece(pos("e1")).type == PieceType.QUEEN
 
-    def test_knights_replaced_with_pawns(self):
+    def test_keeps_knights_and_pawns(self):
         eng = engine(Country.NDONGO, Country.UK)
-        assert eng.board.get_piece(pos("b1")).type == PieceType.PAWN
-        assert eng.board.get_piece(pos("g1")).type == PieceType.PAWN
+        assert eng.board.get_piece(pos("b1")).type == PieceType.KNIGHT
+        assert eng.board.get_piece(pos("g1")).type == PieceType.KNIGHT
+        assert eng.board.get_piece(pos("b2")).type == PieceType.PAWN
+        assert eng.board.get_piece(pos("g2")).type == PieceType.PAWN
+        black = engine(Country.UK, Country.NDONGO)
+        assert black.board.get_piece(pos("e8")).type == PieceType.QUEEN
+        assert black.board.get_piece(pos("g8")).type == PieceType.KNIGHT
 
     def test_surviving_queen_becomes_king_after_first_captured(self):
         """When Ndongo's first queen is captured, the surviving one becomes a king."""
@@ -751,3 +757,30 @@ class TestMexico:
         apply(eng, "g8", "f6")   # f6 is rank 5, from rank 7: min=5, max=7, wall=4 → 5<4<7 false
         knight = eng.board.get_piece(pos("f6"))
         assert knight is not None and knight.type == PieceType.KNIGHT
+
+
+class TestOldSetups:
+    """Games saved before a country's setup changed replay from their own start."""
+
+    def _old_jeff_game(self):
+        eng = engine(Country.JEFF, Country.UK)
+        for sq in ("a1", "h1"):   # Jeff's old setup: bishops in the corners
+            eng.board.remove_piece(pos(sq))
+            eng.board.place_piece(Piece(PieceType.BISHOP, Color.WHITE, pos(sq)))
+        eng._initial_snapshot = eng._get_pieces_snapshot()
+        apply(eng, "b2", "b3")
+        apply(eng, "e7", "e5")
+        apply(eng, "a1", "b2")    # the corner bishop: illegal from today's setup
+        return eng
+
+    def test_replay_uses_the_stored_start(self):
+        from app.services import analysis_engine, bot
+        eng = self._old_jeff_game()
+        for at_ply in (analysis_engine.position_at_ply, bot.position_at_ply):
+            later = at_ply(eng, 3)
+            assert later.board.get_piece(pos("b2")).type == PieceType.BISHOP
+            assert later.board.get_piece(pos("a1")) is None
+
+    def test_new_games_still_use_todays_setup(self):
+        eng = engine(Country.JEFF, Country.UK)
+        assert eng.fresh_replay().board.get_piece(pos("a1")).type == PieceType.ROOK
