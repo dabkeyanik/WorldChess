@@ -10,3 +10,4 @@ frontend/.env.local
 frontend/.env.*.local
 .git/
 *.md
+engine-rs/target/

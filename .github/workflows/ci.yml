@@ -49,7 +49,13 @@ jobs:
           out=$(docker run --rm worldchess:ci sh -c 'cd /app/backend && "$BOT_WORKER_PYTHON" bot_worker.py --self-test')
           echo "$out"
           echo "$out" | grep -q '"python": "PyPy"'
-
+      - name: Rust core runs in the image (web server's Python and the bot worker's PyPy)
+        run: |
+          for interpreter in python '"$BOT_WORKER_PYTHON"'; do
+            out=$(docker run --rm -e ENGINE_CORE=all worldchess:ci sh -c "cd /app/backend && $interpreter bot_worker.py --self-test")
+            echo "$out"
+            echo "$out" | grep -q 'Rust core'
+          done
 
   # The Rust search core must agree with the Python rules move for move.
   engine-core:
@@ -76,4 +82,7 @@ jobs:
         working-directory: engine-rs
       - name: Same searches (scores, lines and every counter)
         run: python3 tools/compare.py searches 21
+        working-directory: engine-rs
+      - name: Same results through the server module
+        run: python3 tools/compare.py service 14
         working-directory: engine-rs
