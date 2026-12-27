@@ -26,7 +26,7 @@ from app.services import analysis_engine as ae
 
 LETTER = {"pawn": "p", "knight": "n", "bishop": "b", "rook": "r", "queen": "q", "king": "k"}
 
-from app.services.engine_core import encode, profile_spec   # the server's own copy
+from app.services.engine_core import encode, profile_spec, search_view   # the server's own copy
 
 def uci(m): return m.from_pos.to_notation() + m.to_pos.to_notation()
 def tagged(m): return uci(m) + ("x" if m.is_capture else "") + ("e" if m.is_en_passant else "") + ("o" if m.is_castle else "")
@@ -182,9 +182,10 @@ def evals(per_pair, seed=1):
             for _ in range(per_pair):
                 e = new_game(w, b, rng)
                 while not e.game_over and len(e.move_history) < 200:
-                    text = encode(e)
+                    view = search_view(e)   # what Python's search starts from
+                    text = encode(view)
                     for name, profile in (("play", ae.PLAY), ("judge", ae.JUDGE)):
-                        mine = (str(ae._evaluate(ae.SearchPosition(e, profile))), e._repetition_key())
+                        mine = (str(ae._evaluate(ae.SearchPosition(e, profile))), view._repetition_key())
                         theirs = tuple(rust.ask(f"eval {name} {text}"))
                         positions += 1
                         if mine != theirs:
@@ -224,7 +225,7 @@ def _py_search(e, judge, depth, lines, exact_roots, nodes):
 
 def _rust_search(rust, e, judge, depth, lines, exact_roots, nodes, table="exact"):
     rust.history(e.position_counts.keys())
-    out = rust.ask(f"analyze {'judge' if judge else 'play'} {depth} {lines} {int(exact_roots)} {nodes or '-'} {table} {encode(e)}")
+    out = rust.ask(f"analyze {'judge' if judge else 'play'} {depth} {lines} {int(exact_roots)} {nodes or '-'} {table} {encode(search_view(e))}")
     fields = dict(zip(out[0::2], out[1::2]))
     return fields
 
