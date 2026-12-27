@@ -50,3 +50,24 @@ jobs:
           echo "$out"
           echo "$out" | grep -q '"python": "PyPy"'
 
+
+  # The Rust search core must agree with the Python rules move for move.
+  engine-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            engine-rs/target
+          key: engine-core-${{ hashFiles('engine-rs/Cargo.toml', 'engine-rs/src/**') }}
+          restore-keys: engine-core-
+      - run: cargo build --release && cargo test --release
+        working-directory: engine-rs
+      - name: Rust and Python agree (random games, every pairing)
+        run: python3 tools/compare.py check 3
+        working-directory: engine-rs
