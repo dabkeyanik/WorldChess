@@ -1001,3 +1001,7 @@ code {
 :where(button,a,input,select,[tabindex]):focus-visible{outline:2px solid #79dca2;outline-offset:3px}
 :where(button,a,input,select,[tabindex]):focus:not(:focus-visible){outline:none}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto!important}*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+
+/* Learn: opens the openings screen from the header. */
+.header-learn-btn{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:4px 12px;border:1px solid rgba(214,188,121,.4);border-radius:8px;background:#0c1830;color:#efd896;font:600 14px Inter,system-ui,sans-serif;cursor:pointer}
+.header-learn-btn:hover,.header-learn-btn:focus-visible{border-color:#efd896;background:#14243f}
