@@ -1426,3 +1426,22 @@
 @media(max-width:760px){.board-col{--sq:min(11vw,58px)}}
 
 .premove-hint{margin:6px 0 0;color:#e3a3ae;font:500 12px/1.4 Inter,system-ui,sans-serif;letter-spacing:.01em}
+
+/* ── Exploding captures (boardExplosion.ts) ─────────────────────────────── */
+.blast-layer { position: absolute; inset: 0; pointer-events: none; z-index: 5; overflow: visible; }
+.blast-layer > div { position: absolute; }
+.blast-ghost { display: flex; align-items: center; justify-content: center; will-change: transform, opacity; }
+.blast-ghost img { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
+.blast-flash {
+  border-radius: 50%;
+  background: radial-gradient(circle, #fffbe6 0%, #ffe27a 22%, rgba(255,150,40,.85) 45%, rgba(220,60,30,.45) 65%, rgba(220,60,30,0) 72%);
+  mix-blend-mode: screen;
+  will-change: transform, opacity;
+}
+.blast-zone { background: rgba(255, 120, 40, .28); box-shadow: inset 0 0 0 2px rgba(255, 190, 90, .7); }
+.blast-ring {
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px rgba(255, 236, 190, .9), 0 0 18px 6px rgba(255, 150, 60, .55), inset 0 0 14px 4px rgba(255, 200, 120, .5);
+  will-change: transform, opacity;
+}
+.blast-spark { will-change: transform, opacity; }

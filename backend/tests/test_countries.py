@@ -255,6 +255,18 @@ class TestGermany:
         assert eng.board.get_piece(pos("b8")) is None, "b8 knight in blast radius"
         assert eng.board.get_piece(pos("d8")) is None, "d8 queen in blast radius"
 
+    def test_history_records_the_blast(self):
+        """The move's history entry names the blast so the board can animate it."""
+        eng = engine(Country.GERMANY, Country.UK)
+        for frm, to in (("b1", "c3"), ("a7", "a6"), ("c3", "d5"), ("h7", "h6"), ("d5", "c7")):
+            apply(eng, frm, to)
+        entry = eng.move_log[-1]
+        assert entry["from"] == "d5" and entry["to"] == "c7"
+        assert entry["blast"]["center"] == "c7" and entry["blast"]["radius"] == 1
+        assert {"c7", "b8"} <= set(entry["blast"]["squares"])
+        assert "blast" not in eng.move_log[0]
+        assert eng.get_game_state()["move_history"][-1]["blast"]["center"] == "c7"
+
 
 # ── RUSSIA ───────────────────────────────────────────────────────────────────
 

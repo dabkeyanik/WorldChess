@@ -23,6 +23,7 @@ import { COUNTRY_DESCRIPTIONS } from '../models/countryDescriptions';
 import UiIcon from './UiIcon';
 import useEscapeToClose from './useEscapeToClose';
 import { piecesThatTravelled, slidePieces } from './boardMotion';
+import { afterBlast, Blast, BlastGhost, playExplosion, predictBlast } from './boardExplosion';
 import BoardMarks, { BoardMark, markColor, toggleMark } from './BoardMarks';
 import { isSoundMuted, playBoardSound, setSoundMuted } from '../services/boardSounds';
 import './GameBoard.css';
@@ -108,6 +109,9 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   // A piece the player just dropped is already where it belongs: no slide.
   const droppedOnRef = useRef<string | null>(null);
   const soundedMoveRef = useRef(session.game_state?.move_count ?? 0);
+  // The last move whose explosion (if any) has been shown, and the move last viewed in history.
+  const blastShownRef = useRef(session.game_state?.move_count ?? 0);
+  const viewedRef = useRef<number | null>(null);
   const [soundMuted, setSoundMutedState] = useState(isSoundMuted);
   // Right-click arrows and highlights (this browser only).
   const [marks, setMarks] = useState<BoardMark[]>([]);
@@ -425,6 +429,24 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     }
   };
 
+  /**
+   * Show an exploding capture: the destroyed pieces (from the position before
+   * the move) fly apart over the board, with the explosion's sound.
+   */
+  const showBlast = (blast: Blast, piecesBefore: GamePiece[], from: string | undefined,
+                     travelFrom: string | undefined, withSound = true) => {
+    const ghosts: BlastGhost[] = [];
+    const mover = from ? piecesBefore.find(p => p.position === from) : undefined;
+    if (mover) ghosts.push({ square: blast.center, src: getPieceImage(mover) });
+    for (const square of blast.squares) {
+      const piece = piecesBefore.find(p => p.position === square);
+      if (piece) ghosts.push({ square, src: getPieceImage(piece) });
+    }
+    const travel = mover && travelFrom ? travelFrom : undefined;
+    playExplosion(boardRef.current, blast, ghosts, playerColor === 'black', travel);
+    if (withSound) playBoardSound(blast.radius > 1 ? 'big-explosion' : 'explosion', travel ? 0.11 : 0);
+  };
+
   const commitMove = async (from: string, to: string, optimistic = false) => {
     if (!gameState) return;
     const stateBeforeMove = gameState;
@@ -460,12 +482,16 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     let shown: GameState | null = null;
     if (optimistic && movingPiece && !isPromotion && !mexicanInPlaceCapture) {
       positionRevisionRef.current = gameState.move_count + 1;
+      // An exploding capture clears its blast at once, instead of after the
+      // server answers; the server's position then confirms (or corrects) it.
+      const moverCountry = movingPiece.color === 'white' ? gameState.white_country : gameState.black_country;
+      const blast = predictBlast(gameState.pieces, movingPiece, to, moverCountry);
       // Every move passes the turn, so show it passed: further touches become
       // premoves, and the position counts as one move newer, so a late update
       // from before this move cannot replace it.
       shown = {
         ...gameState,
-        pieces: [
+        pieces: blast ? afterBlast(gameState.pieces, from, blast) : [
           ...gameState.pieces.filter(piece => piece.position !== from && piece.position !== to),
           { ...movingPiece, position: to, has_moved: true },
         ],
@@ -479,7 +505,13 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       setLegalMoves([]);
       legalMoveRequestsRef.current.clear();
       soundedMoveRef.current = gameState.move_count + 1;
-      playBoardSound(targetPiece ? 'capture' : 'move');
+      blastShownRef.current = gameState.move_count + 1;
+      if (blast) {
+        const dropped = droppedOnRef.current === to;
+        showBlast(blast, gameState.pieces, from, dropped ? undefined : from);
+      } else {
+        playBoardSound(targetPiece ? 'capture' : 'move');
+      }
     }
 
     try {
@@ -905,14 +937,42 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   useLayoutEffect(() => {
     const before = placementRef.current;
     placementRef.current = placement;
+    const viewedBefore = viewedRef.current;
+    viewedRef.current = viewingIndex;
     if (!before || !gameState) return;
     const dropped = droppedOnRef.current;
     droppedOnRef.current = null;
     const travels = piecesThatTravelled(before, placement).filter(t => t.to !== dropped);
     slidePieces(boardRef.current, travels, playerColor === 'black');
+    // An explosion in a move that just arrived (the opponent's, a bot's, a
+    // premove's), or one stepped onto in the move list.
+    let exploded = false;
+    const history = gameState.move_history ?? [];
+    if (viewingIndex === null && gameState.move_count > blastShownRef.current) {
+      const fresh = gameState.move_count - blastShownRef.current;
+      blastShownRef.current = gameState.move_count;
+      if (fresh <= 2) {   // a longer jump is a resync, not moves to watch
+        for (let i = gameState.move_count; i > gameState.move_count - fresh; i--) {
+          const entry = history[i];
+          if (entry?.blast && history[i - 1]) {
+            showBlast(entry.blast, history[i - 1].pieces, entry.from, entry.from, gameState.move_count > soundedMoveRef.current);
+            exploded = true;
+            break;
+          }
+        }
+      }
+    } else if (viewingIndex !== null && viewedBefore !== null && viewingIndex === viewedBefore + 1) {
+      const entry = history[viewingIndex];
+      if (entry?.blast && history[viewingIndex - 1]) {
+        showBlast(entry.blast, history[viewingIndex - 1].pieces, entry.from, entry.from, false);
+      }
+    }
     if (viewingIndex === null && gameState.move_count > soundedMoveRef.current) {
       soundedMoveRef.current = gameState.move_count;
-      playBoardSound(gameState.game_over ? 'end' : placement.length < before.length ? 'capture' : 'move');
+      if (!exploded || gameState.game_over) {
+        playBoardSound(gameState.game_over ? 'end' : placement.length < before.length ? 'capture' : 'move',
+                       exploded ? 0.45 : 0);
+      }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [placementKey]);
