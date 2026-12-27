@@ -5,6 +5,7 @@
   python3 tools/compare.py perft DEPTH       perft counts and speed from each starting position
   python3 tools/compare.py evals [games]     evaluations and repetition keys agree (both profiles)
   python3 tools/compare.py searches [count]  whole searches agree exactly: scores, lines, counters
+  python3 tools/compare.py service [count]   the server module's results equal analyze_position's
   python3 tools/compare.py search DEPTH      timing: Python's analysis search vs the Rust one
 Runs under CPython or PyPy.
 """
@@ -25,47 +26,10 @@ from app.services import analysis_engine as ae
 
 LETTER = {"pawn": "p", "knight": "n", "bishop": "b", "rook": "r", "queen": "q", "king": "k"}
 
-def _square(pos): return str(pos.rank * 8 + pos.file)
-
-def _on_board(e, piece): return piece is not None and e.board.get_piece(piece.position) is piece
-
-def _state(e, rules):
-    flag = lambda v: "1" if v else "0"
-    boss = getattr(rules, "cartel_boss", None)
-    boss_text = "-" if boss is None else _square(boss.position) if _on_board(e, boss) else "x" + _square(boss.position)
-    target = getattr(rules, "target_square", None)
-    poison = [f"{_square(x['piece'].position)}:{x['expiry']}:{x['cure_rank']}:{flag(x.get('left_home', True))}"
-              for x in getattr(rules, "poisoned", []) if _on_board(e, x["piece"])]
-    return ",".join([str(getattr(rules, "move_count", 0)), str(getattr(rules, "queen_killed_at_move", 15)),
-                     flag(getattr(rules, "queen_removed", False)), str(getattr(rules, "_nesting_index", 0)),
-                     flag(getattr(rules, "_nesting_started", False)), str(getattr(rules, "_bishop_count", 2)),
-                     str(getattr(rules, "half_move_clock", 0)), boss_text,
-                     flag(getattr(rules, "cartel_boss_dead", False)), flag(getattr(rules, "cartel_boss_selected", False)),
-                     _square(target) if target is not None else "-", ";".join(poison) or "-"])
-
-def encode(e):
-    """The position in the Rust core's text form (Position::parse)."""
-    pieces, moved, dolls = [], [], []
-    for s in range(64):
-        p = e.board.board[s >> 3][s & 7]
-        if p is None: pieces.append("."); moved.append("0"); dolls.append("0"); continue
-        c = LETTER[p.type.value]
-        pieces.append(c.upper() if p.color == Color.WHITE else c)
-        moved.append("1" if p.has_moved else "0"); dolls.append("1" if p.id == "nesting_doll" else "0")
-    ep = e.board.en_passant_target
-    return "|".join(["".join(pieces), "".join(moved), "".join(dolls), e.current_player.value[0],
-                     str(ep.rank * 8 + ep.file) if ep else "-", e.white_country.value, e.black_country.value,
-                     _state(e, e.white_rules), _state(e, e.black_rules)])
+from app.services.engine_core import encode, profile_spec   # the server's own copy
 
 def uci(m): return m.from_pos.to_notation() + m.to_pos.to_notation()
 def tagged(m): return uci(m) + ("x" if m.is_capture else "") + ("e" if m.is_en_passant else "") + ("o" if m.is_castle else "")
-
-KINDS = [PieceType.PAWN, PieceType.KNIGHT, PieceType.BISHOP, PieceType.ROOK, PieceType.QUEEN, PieceType.KING]
-
-def profile_spec(profile):
-    """The profile's values as the Rust core reads them (`profile` command)."""
-    return ";".join(f"{c.value}:{','.join(str(profile.values.get(c, {}).get(k, ae.MATERIAL[k])) for k in KINDS)}:"
-                    f"{profile.bonus.get(c, 0)}" for c in Country)
 
 class Rust:
     def __init__(self):
@@ -316,6 +280,37 @@ def searches(count, seed=1):
     print(f"{done} searches, {problems} disagreements; python {py_seconds:.1f}s, rust {rust_seconds:.2f}s")
     return problems
 
+TIMING_FIELDS = {"elapsed_ms", "nodes_per_second", "engine", "engine_clones", "cache_hit"}
+
+def service(count, seed=1):
+    """The server's module (app.services.engine_core) end to end: the result it builds from
+    the Rust core equals analyze_position's own, field for field (timings aside)."""
+    from app.services import engine_core
+    os.environ["ENGINE_CORE_BIN"] = BIN
+    rng = random.Random(seed)
+    countries = [c.value for c in Country]
+    done = problems = 0
+    while done < count:
+        w, b = rng.sample(countries, 2)
+        e = new_game(w, b, rng)
+        for _ in range(rng.randrange(0, 50)):
+            moves = py_moves(e)
+            if e.game_over or not moves: break
+            e.make_move(_pick(e, moves, rng))
+        if e.game_over or not py_moves(e): continue
+        judge, depth, lines, exact_roots, nodes = SEARCH_SETTINGS[done % len(SEARCH_SETTINGS)]
+        mine, _ = _py_search(e, judge, depth, lines, exact_roots, nodes)
+        theirs = engine_core.analyze(e, depth, 600, lines, exact_roots, nodes, judge, table="exact")
+        done += 1
+        assert theirs is not None, "the Rust core did not answer"
+        diff = sorted(k for k in set(mine) | set(theirs) if k not in TIMING_FIELDS and mine.get(k) != theirs.get(k))
+        if diff:
+            problems += 1
+            if problems <= 3:
+                print(f"SERVICE {w}-{b} ply {len(e.move_history)}: " + "; ".join(f"{k}: {mine.get(k)!r} vs {theirs.get(k)!r}" for k in diff)[:1500])
+    print(f"{done} results through the server module, {problems} disagreements")
+    return problems
+
 def py_perft(pos, d):
     if d == 0 or pos.engine.game_over: return 1
     n = 0
@@ -351,4 +346,5 @@ if __name__ == "__main__":
                                           only=sys.argv[3] if len(sys.argv) > 3 else None) else 0),
      "evals": lambda: sys.exit(1 if evals(int(sys.argv[2]) if len(sys.argv) > 2 else 1) else 0),
      "searches": lambda: sys.exit(1 if searches(int(sys.argv[2]) if len(sys.argv) > 2 else 40) else 0),
+     "service": lambda: sys.exit(1 if service(int(sys.argv[2]) if len(sys.argv) > 2 else 14) else 0),
      "perft": lambda: perft(int(sys.argv[2])), "search": lambda: search(int(sys.argv[2]))}[sys.argv[1]]()

@@ -6,6 +6,15 @@ RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
+# ── The Rust search core (engine-rs) ──────────────────────────────────────────
+# An exact port of the Python search, run as a helper process. It is used only
+# when ENGINE_CORE asks for it (see backend/app/services/engine_core.py).
+FROM rust:1-slim-bookworm AS core-builder
+WORKDIR /build
+COPY engine-rs/Cargo.toml ./
+COPY engine-rs/src ./src
+RUN cargo build --release
+
 # ── PyPy for the bot worker ───────────────────────────────────────────────────
 # Bot searches run in a separate process (backend/bot_worker.py) that needs
 # only the pure-Python engine; PyPy runs it about twice as fast as CPython.
@@ -27,6 +36,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copy backend source
 COPY backend/ ./
 
+# The Rust core's program, where engine_core.binary() looks for it
+COPY --from=core-builder /build/target/release/worldchess-core /app/engine-rs/worldchess-core
+
 # Copy built frontend two levels up (same relative position as local dev)
 COPY --from=frontend-builder /app/frontend/dist /app/frontend/dist
 
@@ -39,6 +51,9 @@ ENV WORKERS=1
 ENV BOT_WORKER=process
 # Falls back to this image's own Python if PyPy cannot start.
 ENV BOT_WORKER_PYTHON=/opt/pypy/bin/pypy3
+# Searches stay in Python unless this is "judge" (Review, Studio, the evaluation
+# bar) or "all" (bots too); any failure of the Rust core falls back to Python.
+ENV ENGINE_CORE=python
 ENV ALLOWED_ORIGINS=*
 # Required at runtime (set in Render / Railway / Fly.io dashboard):
 #   DATABASE_URL        — Supabase Postgres connection string
