@@ -126,6 +126,8 @@ def test_bot_searches_in_a_low_priority_worker_process(monkeypatch):
     import subprocess
     monkeypatch.setenv("BOT_WORKER", "process")
     engine = GameEngine(Country.NORMAL, Country.GERMANY)
+    for uci in ("a2a3", "h7h6"):   # out of the opening book, so the worker has to search
+        engine.make_move(Move(Position.from_notation(uci[:2]), Position.from_notation(uci[2:])))
 
     async def run():
         first = await bot.pick_move(engine, Color.WHITE, level="medium",

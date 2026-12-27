@@ -31,7 +31,7 @@ from typing import List, Optional, Tuple
 from ..models.types import Color, PieceType, Position, Move
 from ..models.engine import GameEngine
 from .. import telemetry as _telemetry
-from . import analysis_engine
+from . import analysis_engine, opening_book
 
 DEFAULT_DEPTH = 3
 _TIME_LIMIT = 7.0          # seconds — hard cap for all difficulties
@@ -1200,7 +1200,14 @@ def choose_move(engine: GameEngine, bot_color: Color, level=None,
             return winning
         avoid = frozenset(_winning_moves(engine, bot_color))
 
-    # Layer 2 — analysis-engine search.
+    # Layer 2 — the opening book, for the stronger levels.
+    if level in opening_book.BOOK_LEVELS:
+        book_move = opening_book.choose_book_move(engine, rng)
+        if book_move:
+            return (book_move.from_pos.to_notation(), book_move.to_pos.to_notation(),
+                    book_move.promotion_to)
+
+    # Layer 3 — analysis-engine search.
     best_move = _run_search(engine, bot_color, rng=rng, level=level, avoid=avoid,
                             max_seconds=max_seconds)
     if best_move:
@@ -1212,7 +1219,7 @@ def choose_move(engine: GameEngine, bot_color: Color, level=None,
     if winning:
         return winning
 
-    # Layer 3 — random fallback (almost never reached)
+    # Layer 4 — random fallback (almost never reached)
     return _random_move(engine, bot_color)
 
 
