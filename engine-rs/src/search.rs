@@ -1,0 +1,503 @@
+//! The analysis search, ported line for line from backend/app/services/analysis_engine.py:
+//! evaluation, transposition table, repetition, quiescence, principal-variation search
+//! with late-move reductions and null-move pruning, killer and history ordering, and the
+//! MultiPV root. Scores are from White's side (White maximises), as in Python.
+//!
+//! Piece values and army bonuses are not built in: callers pass them (`Profile`), so the
+//! values fitted in Python stay the only copy.
+
+use crate::{color_of, kind_of, square_name, Country, Move, Position, BISHOP, DOLL, EMPTY, KING, KIND,
+            KNIGHT, MOVED, PAWN, QUEEN, ROOK};
+use std::collections::{HashMap, HashSet};
+use std::time::Instant;
+
+pub const INF: i32 = 1_000_000;
+pub const MATE: i32 = 100_000;
+pub const MATE_BOUND: i32 = MATE - 1000;
+const MAX_QPLY: i32 = 4;
+const MAX_PLY: i32 = 64;
+/// Move ordering values (PIECE_VALUE): the king counts as 20,000.
+const PIECE_VALUE: [i32; 7] = [0, 100, 320, 335, 510, 930, 20_000];
+/// Material for the evaluation (MATERIAL): the king counts as nothing.
+pub const MATERIAL: [i32; 7] = [0, 100, 320, 335, 510, 930, 0];
+const COUNTRIES: usize = 15;
+
+// ---- evaluation -------------------------------------------------------------------
+
+/// One evaluation profile: per country, the value of each piece type (index 1..=6 for
+/// pawn, knight, bishop, rook, queen, king) and the army constant.
+#[derive(Clone)]
+pub struct Profile {
+    tables: Box<[[[i32; 64]; 7]; COUNTRIES]>,
+    bonus: [i32; COUNTRIES],
+}
+
+impl Profile {
+    pub fn new(values: &[[i32; 7]; COUNTRIES], bonus: [i32; COUNTRIES]) -> Profile {
+        let mut tables = Box::new([[[0; 64]; 7]; COUNTRIES]);
+        for c in 0..COUNTRIES {
+            for kind in 1..7 {
+                let weight = if kind == KNIGHT as usize || kind == BISHOP as usize { 5.0 } else { 2.0 };
+                for s in 0..64 {
+                    let (f, r) = ((s % 8) as f64, (s / 8) as f64);
+                    // _square_values: int() truncates toward zero
+                    tables[c][kind][s] = values[c][kind] + ((7.0 - ((f - 3.5).abs() + (r - 3.5).abs())) * weight) as i32;
+                }
+            }
+        }
+        Profile { tables, bonus }
+    }
+
+    /// The standard values for every country (the bots' "play" profile).
+    pub fn standard() -> Profile { Profile::new(&[MATERIAL; COUNTRIES], [0; COUNTRIES]) }
+}
+
+/// `_evaluate`: from White's side.
+pub fn evaluate(p: &Position, prof: &Profile) -> i32 {
+    if let Some(winner) = p.over {
+        return match winner { Some(false) => MATE, Some(true) => -MATE, None => 0 };
+    }
+    let mut total = if p.black_to_move { -10 } else { 10 };
+    let (wc, bc) = (p.countries[0] as usize, p.countries[1] as usize);
+    total += prof.bonus[wc] - prof.bonus[bc];
+    for s in 0..64 {
+        let x = p.sq[s];
+        if x == EMPTY { continue }
+        if color_of(x) { total -= prof.tables[bc][kind_of(x) as usize][s] } else { total += prof.tables[wc][kind_of(x) as usize][s] }
+    }
+    for side in 0..2 {
+        let sign = if side == 0 { 1 } else { -1 };
+        let st = &p.state[side];
+        match p.countries[side] {
+            Country::Australia => total -= sign * 90 * st.poison_len as i32,
+            Country::Colombia if st.boss != 0 => {
+                let distance = match st.target { Some(t) => ((st.boss_square / 8) as i32 - (t / 8) as i32).abs(), None => 7 };
+                total += sign * (180 - distance * 18);
+            }
+            Country::France if !st.queen_removed => {
+                let remaining = (st.queen_killed_at - st.move_count).max(0);
+                total -= sign * (180 - remaining * 12).max(0);
+            }
+            _ => {}
+        }
+    }
+    total
+}
+
+fn terminal_score(p: &Position, prof: &Profile, ply: i32) -> i32 {
+    let mut score = evaluate(p, prof);
+    if score.abs() >= MATE { score += if score > 0 { -ply } else { ply } }
+    score
+}
+
+// ---- position identity ------------------------------------------------------------
+
+#[inline]
+fn mix(h: u64, v: u64) -> u64 {
+    // splitmix64 over the running value: order-dependent and well spread.
+    let mut z = h ^ v.wrapping_add(0x9E37_79B9_7F4A_7C15).wrapping_add(h << 6).wrapping_add(h >> 2);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+impl Position {
+    /// The search identity (Python's `SearchPosition.hash`): pieces with their moved and
+    /// nesting-doll flags, side to move, en passant, countries and every rule counter.
+    pub fn key(&self) -> u64 {
+        let mut h = 0x5EA7_C4u64;
+        for s in 0..64 {
+            let x = self.sq[s];
+            if x != EMPTY { h = mix(h, ((s as u64) << 8) | (x & (KIND | crate::BLACK | MOVED | DOLL)) as u64) }
+        }
+        h = mix(h, 1000 + self.black_to_move as u64);
+        h = mix(h, 2000 + self.ep.map(|e| e as u64).unwrap_or(99));
+        h = mix(h, 3000 + (self.countries[0] as u64) * 16 + self.countries[1] as u64);
+        for st in &self.state {
+            for v in [st.move_count as i64, st.queen_killed_at as i64, st.queen_removed as i64, st.nesting_index as i64,
+                      st.nesting_started as i64, st.bishop_count as i64, st.half_move_clock as i64,
+                      if st.boss == 0 { -1 } else { st.boss_square as i64 }, st.boss_dead as i64,
+                      st.boss_selected as i64, st.target.map(|t| t as i64).unwrap_or(-1), st.poison_len as i64] {
+                h = mix(h, v as u64);
+            }
+            for e in &st.poison[..st.poison_len as usize] {
+                let at = self.square_of(e.id).map(|s| s as u64).unwrap_or(99);
+                h = mix(h, (at << 40) ^ ((e.expiry as u32 as u64) << 8) ^ ((e.cure_rank as u64) << 1) ^ e.left_home as u64);
+            }
+        }
+        h
+    }
+
+    /// `GameEngine._repetition_key`, character for character.
+    pub fn repetition_key(&self) -> String {
+        const NAMES: [&str; 7] = ["", "pawn", "knight", "bishop", "rook", "queen", "king"];
+        let mut pieces: Vec<(&str, &str, String, bool)> = (0..64).filter(|&s| self.sq[s] != EMPTY).map(|s| {
+            let x = self.sq[s];
+            (if color_of(x) { "black" } else { "white" }, NAMES[kind_of(x) as usize], square_name(s as u8), x & MOVED != 0)
+        }).collect();
+        pieces.sort();
+        let piece_list: Vec<String> = pieces.iter().map(|(c, k, s, m)| format!("[\"{c}\",\"{k}\",\"{s}\",{m}]")).collect();
+        let name = |s: Option<u8>| s.map(|s| format!("\"{}\"", square_name(s))).unwrap_or("null".into());
+        let rules: Vec<String> = (0..2).map(|side| {
+            let st = &self.state[side];
+            match self.countries[side] {
+                Country::France if st.queen_removed => format!("{{\"queen_killed_at_move\":{},\"queen_removed\":true}}", st.queen_killed_at),
+                Country::France => format!("{{\"moves_until_queen_removal\":{},\"queen_killed_at_move\":{},\"queen_removed\":false}}",
+                                           (st.queen_killed_at - st.move_count).max(0), st.queen_killed_at),
+                Country::Russia => format!("{{\"_nesting_index\":{},\"_nesting_started\":{}}}", st.nesting_index, st.nesting_started),
+                Country::Australia => {
+                    let entries: Vec<String> = st.poison[..st.poison_len as usize].iter().filter_map(|e| {
+                        self.square_of(e.id).map(|at| format!("{{\"cure_rank\":{},\"expiry\":{},\"left_home\":{},\"position\":\"{}\"}}",
+                            e.cure_rank, (e.expiry - st.half_move_clock).max(0), e.left_home, square_name(at as u8)))
+                    }).collect();
+                    format!("{{\"_bishop_count\":{},\"poisoned\":[{}]}}", st.bishop_count, entries.join(","))
+                }
+                Country::Colombia => format!("{{\"cartel_boss\":{},\"cartel_boss_dead\":{},\"cartel_boss_selected\":{},\"target_square\":{}}}",
+                    if st.boss == 0 { "null".to_string() } else { name(Some(st.boss_square)) }, st.boss_dead, st.boss_selected, name(st.target)),
+                _ => "{}".to_string(),
+            }
+        }).collect();
+        format!("{{\"en_passant\":{},\"pieces\":[{}],\"rules\":[{}],\"turn\":\"{}\"}}", name(self.ep), piece_list.join(","),
+                rules.join(","), if self.black_to_move { "black" } else { "white" })
+    }
+}
+
+// ---- transposition table ----------------------------------------------------------
+
+#[derive(Clone, Copy, Debug)]
+pub struct Entry { pub key: u64, pub depth: i32, pub score: i32, pub bound: Bound, pub best: Option<(u8, u8)>, pub generation: u32 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bound { Exact, Lower, Upper }
+
+/// Python's TranspositionTable: one entry per slot, kept unless the newcomer searched at
+/// least as deep or belongs to a newer search. `exact` keys slots by the whole position
+/// instead, so results never depend on which positions share a slot (used to compare
+/// with Python run the same way).
+pub struct Table { slots: Vec<Option<Entry>>, exact: Option<HashMap<u64, Entry>>, pub generation: u32 }
+
+impl Table {
+    pub fn new(size: usize) -> Table { Table { slots: vec![None; size], exact: None, generation: 0 } }
+    pub fn exact() -> Table { Table { slots: Vec::new(), exact: Some(HashMap::new()), generation: 0 } }
+    pub fn new_search(&mut self) -> u32 { self.generation += 1; self.generation }
+    pub fn get(&self, key: u64) -> Option<Entry> {
+        match &self.exact {
+            Some(map) => map.get(&key).copied(),
+            None => self.slots[(key % self.slots.len() as u64) as usize].filter(|e| e.key == key),
+        }
+    }
+    pub fn put(&mut self, e: Entry) {
+        let keep = |old: Option<&Entry>| match old { None => true, Some(o) => e.depth >= o.depth || e.generation > o.generation };
+        match &mut self.exact {
+            Some(map) => if keep(map.get(&e.key)) { map.insert(e.key, e); },
+            None => {
+                let i = (e.key % self.slots.len() as u64) as usize;
+                if keep(self.slots[i].as_ref()) { self.slots[i] = Some(e) }
+            }
+        }
+    }
+}
+
+// ---- search -----------------------------------------------------------------------
+
+pub struct Expired;
+
+#[derive(Clone, Copy, Default)]
+pub struct Limits { pub nodes: Option<u64>, pub deadline: Option<Instant> }
+
+type Key = (u8, u8);
+#[inline] fn key_of(m: &Move) -> Key { (m.from, m.to) }
+
+struct Ctx<'a> {
+    prof: &'a Profile,
+    tt: &'a mut Table,
+    history_keys: &'a HashSet<String>,
+    generation: u32,
+    limits: Limits,
+    nodes: u64, qnodes: u64, tt_hits: u64, cutoffs: u64, seldepth: i32,
+    killers: Vec<[Option<Key>; 2]>,
+    history: HashMap<(bool, u8, u8), i32>,
+    /// (identity before the move, whether the move was reversible), root first.
+    line: Vec<(u64, bool)>,
+}
+
+impl Ctx<'_> {
+    fn tick(&mut self, ply: i32) -> Result<(), Expired> {
+        self.nodes += 1;
+        self.seldepth = self.seldepth.max(ply);
+        if self.nodes & 255 == 0 {
+            let late = self.limits.deadline.map(|d| Instant::now() >= d).unwrap_or(false);
+            let spent = self.limits.nodes.map(|n| self.nodes >= n).unwrap_or(false);
+            if late || spent { return Err(Expired) }
+        }
+        Ok(())
+    }
+
+    fn is_repetition(&self, p: &Position, hash: u64) -> bool {
+        let mut i = self.line.len() as isize - 1;
+        while i >= 0 && self.line[i as usize].1 {
+            if self.line[i as usize].0 == hash { return true }
+            i -= 1;
+        }
+        if i < 0 && !self.line.is_empty() { return self.history_keys.contains(&p.repetition_key()) }
+        false
+    }
+}
+
+fn is_reversible(p: &Position, m: &Move) -> bool {
+    let piece = p.sq[m.from as usize];
+    piece != EMPTY && piece & MOVED != 0 && kind_of(piece) != PAWN && p.sq[m.to as usize] == EMPTY
+        && !(m.capture || m.ep || m.castle)
+}
+
+fn is_quiet(p: &Position, m: &Move) -> bool { !(m.capture || m.ep || m.castle || p.sq[m.to as usize] != EMPTY) }
+
+fn can_pass(p: &Position) -> bool {
+    let black = p.black_to_move;
+    p.sq.iter().any(|&x| x != EMPTY && color_of(x) == black && kind_of(x) != PAWN && kind_of(x) != KING)
+}
+
+fn to_tt(score: i32, ply: i32) -> i32 { if score >= MATE_BOUND { score + ply } else if score <= -MATE_BOUND { score - ply } else { score } }
+fn from_tt(score: i32, ply: i32) -> i32 { if score >= MATE_BOUND { score - ply } else if score <= -MATE_BOUND { score + ply } else { score } }
+
+/// `_ordered`: highest priority first; a stable sort, so ties keep generation order.
+fn ordered(p: &Position, moves: &mut Vec<Move>, tt_best: Option<Key>, killers: Option<&[Option<Key>; 2]>,
+           history: Option<&HashMap<(bool, u8, u8), i32>>) {
+    let white = !p.black_to_move;
+    let priority = |m: &Move| -> i32 {
+        let key = key_of(m);
+        if tt_best == Some(key) { return 1_000_000 }
+        let (attacker, victim) = (p.sq[m.from as usize], p.sq[m.to as usize]);
+        let mut score = 0;
+        if attacker != EMPTY && victim != EMPTY {
+            score += 20_000 + PIECE_VALUE[kind_of(victim) as usize] * 12 - PIECE_VALUE[kind_of(attacker) as usize];
+        }
+        if m.castle { score += 700 }
+        if score < 17_000 {
+            if let Some(k) = killers.filter(|k| k.contains(&Some(key))) {
+                score += if k[0] == Some(key) { 16_000 } else { 15_000 };
+            } else if let Some(h) = history {
+                score += (*h.get(&(white, m.from, m.to)).unwrap_or(&0)).min(14_000);
+            }
+        }
+        score
+    };
+    let mut keyed: Vec<(i32, Move)> = moves.iter().map(|m| (priority(m), *m)).collect();
+    keyed.sort_by_key(|(k, _)| std::cmp::Reverse(*k));
+    moves.clear();
+    moves.extend(keyed.into_iter().map(|(_, m)| m));
+}
+
+type Scored = Result<(i32, Vec<Move>), Expired>;
+
+fn child(p: &Position, m: Move) -> Position { let mut c = *p; c.make(m); c }
+
+fn quiescence(ctx: &mut Ctx, p: &Position, mut alpha: i32, mut beta: i32, ply: i32, qply: i32) -> Scored {
+    ctx.tick(ply)?;
+    ctx.qnodes += 1;
+    if p.over.is_some() { return Ok((terminal_score(p, ctx.prof, ply), vec![])) }
+    let stand = evaluate(p, ctx.prof);
+    let maximizing = !p.black_to_move;
+    if maximizing {
+        if stand >= beta { return Ok((stand, vec![])) }
+        alpha = alpha.max(stand);
+    } else {
+        if stand <= alpha { return Ok((stand, vec![])) }
+        beta = beta.min(stand);
+    }
+    if qply >= MAX_QPLY { return Ok((stand, vec![])) }
+    let mut all = Vec::with_capacity(48);
+    p.moves(&mut all);
+    let mut noisy: Vec<Move> = all.into_iter().filter(|m| {
+        if !(m.capture || m.ep) { return false }
+        let (attacker, victim) = (p.sq[m.from as usize], p.sq[m.to as usize]);
+        m.ep || (attacker != EMPTY && victim != EMPTY && (kind_of(victim) == KING
+            || PIECE_VALUE[kind_of(victim) as usize] + 100 >= PIECE_VALUE[kind_of(attacker) as usize]))
+    }).collect();
+    ordered(p, &mut noisy, None, None, None);
+    noisy.truncate(8);
+    let (mut best_score, mut best_line) = (stand, vec![]);
+    for m in noisy {
+        let (score, line) = quiescence(ctx, &child(p, m), alpha, beta, ply + 1, qply + 1)?;
+        if (maximizing && score > best_score) || (!maximizing && score < best_score) {
+            best_score = score;
+            best_line = std::iter::once(m).chain(line).collect();
+        }
+        if maximizing { alpha = alpha.max(best_score) } else { beta = beta.min(best_score) }
+        if alpha >= beta { ctx.cutoffs += 1; break }
+    }
+    Ok((best_score, best_line))
+}
+
+/// Search the child after `m`, with the move on the line for repetition checks.
+fn search_child(ctx: &mut Ctx, p: &Position, hash: u64, m: Move, depth: i32, alpha: i32, beta: i32, ply: i32) -> Scored {
+    ctx.line.push((hash, is_reversible(p, &m)));
+    let result = search(ctx, &child(p, m), depth, alpha, beta, ply, true);
+    ctx.line.pop();
+    result
+}
+
+fn search(ctx: &mut Ctx, p: &Position, depth: i32, mut alpha: i32, mut beta: i32, ply: i32, allow_null: bool) -> Scored {
+    ctx.tick(ply)?;
+    if p.over.is_some() { return Ok((terminal_score(p, ctx.prof, ply), vec![])) }
+    let hash = p.key();
+    if ply > 0 && ctx.is_repetition(p, hash) { return Ok((0, vec![])) }
+    if depth <= 0 || ply >= MAX_PLY { return quiescence(ctx, p, alpha, beta, ply, 0) }
+    let (original_alpha, original_beta) = (alpha, beta);
+    let entry = ctx.tt.get(hash);
+    if let Some(e) = entry.filter(|e| e.depth >= depth) {
+        ctx.tt_hits += 1;
+        let stored = from_tt(e.score, ply);
+        match e.bound {
+            Bound::Exact => return Ok((stored, vec![])),
+            Bound::Lower => alpha = alpha.max(stored),
+            Bound::Upper => beta = beta.min(stored),
+        }
+        if alpha >= beta { return Ok((stored, vec![])) }
+    }
+    let maximizing = !p.black_to_move;
+
+    if allow_null && ply > 0 && depth >= 3 && -MATE_BOUND < alpha && beta < MATE_BOUND && can_pass(p) {
+        let stat = evaluate(p, ctx.prof);
+        if if maximizing { stat >= beta } else { stat <= alpha } {
+            let reduction = if depth >= 6 { 3 } else { 2 };
+            let mut passed = *p;
+            passed.ep = None;
+            passed.black_to_move = !p.black_to_move;
+            ctx.line.push((hash, false));
+            let result = if maximizing {
+                search(ctx, &passed, depth - 1 - reduction, beta - 1, beta, ply + 1, false)
+            } else {
+                search(ctx, &passed, depth - 1 - reduction, alpha, alpha + 1, ply + 1, false)
+            };
+            ctx.line.pop();
+            let (score, _) = result?;
+            if maximizing && score >= beta { return Ok((beta, vec![])) }
+            if !maximizing && score <= alpha { return Ok((alpha, vec![])) }
+        }
+    }
+
+    let killers = ctx.killers[ply as usize];
+    let mut moves = Vec::with_capacity(48);
+    p.moves(&mut moves);
+    ordered(p, &mut moves, entry.and_then(|e| e.best), Some(&killers), Some(&ctx.history));
+    if moves.is_empty() { return Ok((0, vec![])) }   // no legal moves: a draw
+    let mut best = if maximizing { -INF } else { INF };
+    let (mut best_move, mut best_line): (Option<Move>, Vec<Move>) = (None, vec![]);
+    for (index, &m) in moves.iter().enumerate() {
+        let quiet = is_quiet(p, &m);
+        let (score, line) = if index == 0 {
+            search_child(ctx, p, hash, m, depth - 1, alpha, beta, ply + 1)?
+        } else {
+            let mut reduction = 0;
+            if depth >= 3 && index >= 3 && quiet && !killers.contains(&Some(key_of(&m))) {
+                reduction = if index < 8 || depth < 5 { 1 } else { 2 };
+            }
+            let (a, b) = if maximizing { (alpha, alpha + 1) } else { (beta - 1, beta) };
+            let (mut score, mut line) = search_child(ctx, p, hash, m, depth - 1 - reduction, a, b, ply + 1)?;
+            let improves = if maximizing { score > alpha } else { score < beta };
+            let beyond = if maximizing { score >= beta } else { score <= alpha };
+            if improves && (reduction > 0 || !beyond) {
+                (score, line) = search_child(ctx, p, hash, m, depth - 1, alpha, beta, ply + 1)?;
+            }
+            (score, line)
+        };
+        if (maximizing && score > best) || (!maximizing && score < best) {
+            best = score;
+            best_move = Some(m);
+            best_line = std::iter::once(m).chain(line).collect();
+        }
+        if maximizing { alpha = alpha.max(best) } else { beta = beta.min(best) }
+        if alpha >= beta {
+            ctx.cutoffs += 1;
+            if quiet {
+                let key = key_of(&m);
+                let k = &mut ctx.killers[ply as usize];
+                if Some(key) != k[0] { k[1] = k[0]; k[0] = Some(key) }
+                *ctx.history.entry((maximizing, key.0, key.1)).or_insert(0) += depth * depth;
+            }
+            break;
+        }
+    }
+    let bound = if best <= original_alpha { Bound::Upper } else if best >= original_beta { Bound::Lower } else { Bound::Exact };
+    let generation = ctx.generation;
+    ctx.tt.put(Entry { key: hash, depth, score: to_tt(best, ply), bound, best: best_move.map(|m| key_of(&m)), generation });
+    Ok((best, best_line))
+}
+
+/// The result of `analyze`, matching the fields of Python's analyze_position.
+#[derive(Debug, Clone)]
+pub struct Analysis {
+    pub completed_depth: i32,
+    pub score: i32,
+    /// The top lines: score and principal variation (the first move is the root move).
+    pub lines: Vec<(i32, Vec<Move>)>,
+    /// Exactly scored root moves.
+    pub root_scores: Vec<(Move, i32)>,
+    pub nodes: u64, pub qnodes: u64, pub tt_hits: u64, pub cutoffs: u64, pub seldepth: i32,
+}
+
+fn root_window(scored: &[(i32, Move, Vec<Move>, bool)], line_count: usize, maximizing: bool) -> (i32, i32) {
+    let mut exact: Vec<i32> = scored.iter().filter(|s| s.3).map(|s| s.0).collect();
+    if exact.len() < line_count { return (-INF, INF) }
+    exact.sort();
+    if maximizing { exact.reverse() }
+    let kth = exact[line_count - 1];
+    if maximizing { (kth, INF) } else { (-INF, kth) }
+}
+
+/// Iterative-deepening MultiPV analysis (`analyze_position`); only completed iterations count.
+pub fn analyze(p: &Position, prof: &Profile, tt: &mut Table, history_keys: &HashSet<String>, max_depth: i32,
+               multipv: usize, exact_roots: bool, limits: Limits) -> Analysis {
+    let requested = max_depth.clamp(1, 10);
+    let line_count = multipv.clamp(1, 5);
+    let generation = tt.new_search();
+    let mut ctx = Ctx { prof, tt, history_keys, generation, limits, nodes: 0, qnodes: 0, tt_hits: 0, cutoffs: 0,
+                        seldepth: 0, killers: vec![[None; 2]; MAX_PLY as usize + 1], history: HashMap::new(), line: vec![] };
+    let mut roots = Vec::new();
+    p.moves(&mut roots);
+    let maximizing = !p.black_to_move;
+    let hash = p.key();
+    let mut order = roots.clone();
+    ordered(p, &mut order, ctx.tt.get(hash).and_then(|e| e.best), None, None);
+    let mut completed_depth = 0;
+    let mut completed: Vec<(i32, Move, Vec<Move>)> = vec![];
+    let mut completed_all: Vec<(i32, Move, Vec<Move>, bool)> = vec![];
+    'deepening: for depth in 1..=requested {
+        let mut iteration: Vec<(i32, Move, Vec<Move>, bool)> = vec![];
+        for &m in &order {
+            let (alpha, beta) = if exact_roots { (-INF, INF) } else { root_window(&iteration, line_count, maximizing) };
+            match search_child(&mut ctx, p, hash, m, depth - 1, alpha, beta, 1) {
+                Ok((score, line)) => iteration.push((score, m, std::iter::once(m).chain(line).collect(), alpha < score && score < beta)),
+                Err(Expired) => break 'deepening,
+            }
+        }
+        // Exact scores first among equals (a stable sort, best first).
+        iteration.sort_by_key(|s| std::cmp::Reverse((if maximizing { s.0 } else { -s.0 }, s.3)));
+        completed_depth = depth;
+        completed = iteration.iter().take(line_count).map(|s| (s.0, s.1, s.2.clone())).collect();
+        order = iteration.iter().map(|s| s.1).collect();
+        completed_all = iteration;
+    }
+    if completed.is_empty() {
+        let mut fallback = roots.clone();
+        ordered(p, &mut fallback, None, None, None);
+        for &m in fallback.iter().take(line_count) {
+            completed.push((evaluate(&child(p, m), prof), m, vec![m]));
+        }
+    }
+    let score = completed.first().map(|c| c.0).unwrap_or_else(|| evaluate(p, prof));
+    let root_scores = if !completed_all.is_empty() {
+        completed_all.iter().filter(|s| s.3).map(|s| (s.1, s.0)).collect()
+    } else {
+        completed.iter().map(|s| (s.1, s.0)).collect()
+    };
+    Analysis {
+        completed_depth, score, lines: completed.into_iter().map(|(s, _, line)| (s, line)).collect(), root_scores,
+        nodes: ctx.nodes, qnodes: ctx.qnodes, tt_hits: ctx.tt_hits, cutoffs: ctx.cutoffs, seldepth: ctx.seldepth,
+    }
+}
+
+/// Unused piece kinds kept for completeness of the table layout.
+#[allow(dead_code)]
+const _KINDS: [u8; 6] = [PAWN, KNIGHT, BISHOP, ROOK, QUEEN, KING];
