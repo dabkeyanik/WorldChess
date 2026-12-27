@@ -103,8 +103,8 @@ Required environment variables on Render:
 | India | Knights need 2+ attackers to capture; can't move two turns in a row; bishops replaced by pawns |
 | Vatican City | Knights replaced by bishops; king (pope) moves 1–2 squares any direction; no pawns in front of bishops |
 | Saudi Arabia | Bishops explode on capture; rooks replaced by knights |
-| Jeff | Queen moves like a rook; explodes in 2-tile radius on capture |
-| Ndongo | King replaced by second queen; when one dies the other becomes king |
+| Jeff | Standard army; queen moves like a rook and explodes in a 2-tile radius on capture |
+| Ndongo | Standard army, but the king is replaced by a second queen; when one dies the other becomes king |
 | Japan | Rooks and knights replaced by bishops; all bishops die on capture and explode; pawns promote one rank early (bishops only) |
 | Australia | Pawns start on the 5th rank and move toward rank 1; promote at rank 1; any piece that captures an Australian bishop is poisoned and dies unless it returns home |
 | Mexico | Rooks, bishops, and queen can slide through friendly pawns; pawns cannot promote; pawns on the 4th rank wall block enemy pieces from jumping over |
