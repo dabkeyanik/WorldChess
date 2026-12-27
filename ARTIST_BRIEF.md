@@ -22,7 +22,7 @@ actions, red for danger. The primary emotion should be "I'm about to do somethin
 | 2 | UK             | 🇬🇧   | No Queen; King slides any distance like a Queen; Pawns can also capture the piece directly in front    |
 | 3 | France         | 🇫🇷   | King (Napoléon) moves as King + can knight-leap; perpetual en passant; Queen auto-removed after move 15|
 | 4 | Germany        | 🇩🇪   | Knights explode on capture — 3×3 blast radius destroys all surrounding enemy pieces; one Bishop removed|
-| 5 | Russia         | 🇷🇺   | Pawns can retreat; Queen is a Nesting Doll (respawns as Rook → Bishop → Knight → Pawn)                 |
+| 5 | Russia         | 🇷🇺   | Pawns can retreat; Queen is a Nesting Doll (respawns on d1/d8 as Rook → Bishop → Knight → Pawn)       |
 | 6 | India          | 🇮🇳   | Knights need 2 attackers simultaneously to capture; extra Pawns replace Bishops                        |
 | 7 | Vatican City   | 🇻🇦   | King (Pope) moves 1–2 squares any direction; extra Bishops replace Knights                             |
 | 8 | Saudi Arabia   | 🇸🇦   | Rooks replaced by Knights; Bishops explode on capture (3×3 blast)                                     |
