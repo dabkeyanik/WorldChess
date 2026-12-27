@@ -113,6 +113,13 @@ def encode(engine: GameEngine) -> str:
                      _rule_state(engine, engine.black_rules)])
 
 
+def search_view(engine: GameEngine) -> GameEngine:
+    """The position as Python's search sees it: ``SearchPosition`` starts from a saved and
+    reloaded copy of the game, and the core must start from the same state. (They can
+    differ: a Colombian boss that has just left the board is restored from its square.)"""
+    return GameEngine.from_persistence_dict(engine.to_persistence_dict())
+
+
 def profile_spec(profile) -> str:
     """An evaluation profile's values as the core reads them (its ``profile`` command)."""
     from .analysis_engine import MATERIAL
@@ -207,7 +214,7 @@ def analyze(engine: GameEngine, max_depth: int, time_limit: float, multipv: int,
     line_count = max(1, min(multipv, 5))
     budget_ms = max(.15, min(time_limit, 15.0)) * 1000
     command = (f"analyze {'judge' if judge else 'play'} {requested} {line_count} {int(exact_roots)} "
-               f"{max_nodes or '-'} {table} {encode(engine)} {budget_ms:.0f}")
+               f"{max_nodes or '-'} {table} {encode(search_view(engine))} {budget_ms:.0f}")
     try:
         reply = _HELPER.request(list(getattr(engine, "position_counts", {}) or ()), command)
     except CoreError as exc:
