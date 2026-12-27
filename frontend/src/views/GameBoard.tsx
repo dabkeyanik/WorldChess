@@ -21,10 +21,26 @@ import { gameAPI } from '../services/api';
 import { notationToCoordinates, coordinatesToNotation, BLACK_PAWN } from '../models/chess';
 import { COUNTRY_DESCRIPTIONS } from '../models/countryDescriptions';
 import UiIcon from './UiIcon';
+import useEscapeToClose from './useEscapeToClose';
 import { piecesThatTravelled, slidePieces } from './boardMotion';
 import BoardMarks, { BoardMark, markColor, toggleMark } from './BoardMarks';
 import { isSoundMuted, playBoardSound, setSoundMuted } from '../services/boardSounds';
 import './GameBoard.css';
+
+/** How long the result waits after a game ends by a move, so the move can be seen. */
+const END_REVEAL_MS = 1500;
+
+/** The result overlay: closes on Escape or a click outside the card. */
+function EndModalFrame({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
+  useEscapeToClose(onClose);
+  return (
+    <div className="game-end-modal" onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
+      <div className="game-end-content result-modal" role="dialog" aria-modal="true" aria-label="Game result">
+        {children}
+      </div>
+    </div>
+  );
+}
 
 /** The board as it will be once the player's queued premoves are played. */
 function withPremoves(pieces: GamePiece[], premoves: Premove[], color: 'white' | 'black' | null): GamePiece[] {
@@ -70,7 +86,11 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   const botThinkingRef = useRef(false);
   const botRetryCountRef = useRef(0);
   const [botRetryNonce, setBotRetryNonce] = useState(0);
-  const [showEndModal, setShowEndModal] = useState(true);
+  // The result appears a moment after the game ends, so the final move can be
+  // seen; it can be closed to study the board and opened again.
+  const [showEndModal, setShowEndModal] = useState(false);
+  const endRevealRef = useRef<'waiting' | 'shown' | null>(null);
+  const endedOnArrivalRef = useRef(session.game_state?.game_over ?? false);
   const [showRules, setShowRules] = useState(false);
   const [draggingSquare, setDraggingSquare] = useState<string | null>(null);
   const [dragGhost, setDragGhost] = useState<{ src: string; size: number; x: number; y: number } | null>(null);
@@ -122,9 +142,37 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
           ? session.game_state
           : previous
       ));
-      if (session.game_state.game_over) { setGameEnded(true); setShowEndModal(true); }
+      if (session.game_state.game_over) setGameEnded(true);
     }
   }, [session.game_state]);
+
+  const isOver = gameEnded || !!gameState?.game_over;
+  const endedBy = gameState?.termination_reason;
+  useEffect(() => {
+    if (!isOver) {
+      // A rematch on this board: the next result waits for its own ending.
+      endRevealRef.current = null;
+      endedOnArrivalRef.current = false;
+      setShowEndModal(false);
+      return;
+    }
+    if (endRevealRef.current) return;
+    endRevealRef.current = 'waiting';
+    // A game already over when the page opened shows its result at once. One
+    // that just ended by a move waits long enough to see that move (and any
+    // explosion); a resignation, timeout or agreed draw needs only a moment.
+    const byMove = !endedBy || ['royal_capture', 'royal_destroyed', 'self_destruction',
+      'draw_repetition', 'no_legal_moves'].includes(endedBy);
+    const wait = endedOnArrivalRef.current ? 0 : byMove ? END_REVEAL_MS : 450;
+    const timer = window.setTimeout(() => {
+      endRevealRef.current = 'shown';
+      setShowEndModal(true);
+    }, wait);
+    return () => {
+      window.clearTimeout(timer);
+      if (endRevealRef.current === 'waiting') endRevealRef.current = null;
+    };
+  }, [isOver, endedBy]);
 
   useEffect(() => {
     // Legal moves are immutable for one board revision. Discard them only
@@ -155,7 +203,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
           game_state: updated,
         });
         setError('');
-        if (updated.game_over) { setGameEnded(true); setShowEndModal(true); }
+        if (updated.game_over) setGameEnded(true);
       })
       .catch(async err => {
         if (cancelled) return;
@@ -843,7 +891,6 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       if (updated.game_state?.game_over) {
         setGameState(updated.game_state);
         setGameEnded(true);
-        setShowEndModal(true);
       }
     } catch (err) {
       setError('Draw action failed');
@@ -1140,9 +1187,12 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
         </div>
       )}
 
-      {showEndModal && (gameEnded || gameState?.game_over) && gameState && (
-        <div className="game-end-modal">
-          <div className="game-end-content result-modal">
+      {showEndModal && isOver && gameState && (
+        <EndModalFrame onClose={() => setShowEndModal(false)}>
+            <button type="button" className="result-close" onClick={() => setShowEndModal(false)}
+                    aria-label="Close and view the board" title="View the board (Esc)">
+              <UiIcon name="close" size={18} />
+            </button>
             <span className="modal-eyebrow">Final position</span>
             <h2>Game complete</h2>
             {gameState.winner ? (
@@ -1204,14 +1254,20 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
               <UiIcon name="search" size={17} /> Open in Position Studio
             </button>
             <button
+              className="play-again-btn"
+              style={{ marginTop: '8px' }}
+              onClick={() => setShowEndModal(false)}
+            >
+              <UiIcon name="eye" size={17} /> View board
+            </button>
+            <button
               onClick={onGoHome}
               className="play-again-btn"
               style={{ marginTop: '8px' }}
             >
               New Game
             </button>
-          </div>
-        </div>
+        </EndModalFrame>
       )}
       <div className="game-info">
         <div className="game-status">
@@ -1271,12 +1327,24 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
               </span>
               {gameState.game_over ? (
                 <button className="live-btn" onClick={() => setShowEndModal(true)}>
-                  ✕ Results
+                  Show result
                 </button>
               ) : (
                 <button className="live-btn" onClick={() => setViewingIndex(null)}>
                   ▶ Live
                 </button>
+              )}
+            </div>
+          ) : gameState.game_over ? (
+            <div className="game-over-status" role="status">
+              <span>
+                {!gameState.winner ? 'Draw'
+                  : playerColor === gameState.winner ? 'You won'
+                  : playerColor ? 'You lost'
+                  : `${gameState.winner === 'white' ? 'White' : 'Black'} won`}
+              </span>
+              {!showEndModal && endRevealRef.current === 'shown' && (
+                <button className="live-btn" onClick={() => setShowEndModal(true)}>Show result</button>
               )}
             </div>
           ) : isSpectator ? (
