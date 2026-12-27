@@ -23,7 +23,7 @@ export const COUNTRY_DESCRIPTIONS: Record<string, CountryDescription> = {
     emoji: '🇬🇧',
     rules: [
       'Starts with no queen',
-      'King slides any distance in all 8 directions (like a queen)',
+      'King slides any distance in all 8 directions (like a queen), but cannot castle',
       'Pawns can also capture the piece directly in front of them, not just diagonally',
     ],
   },

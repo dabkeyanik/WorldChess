@@ -13,7 +13,7 @@
 
 | Piece | Replaces | Special Behaviour |
 |-------|----------|-------------------|
-| **King** | — | Slides any distance in all 8 directions like a queen (retains castling rights) |
+| **King** | — | Slides any distance in all 8 directions like a queen; cannot castle |
 | **Pawn** | — | Can also capture the piece **directly in front** of it, not just diagonally |
 | *(no queen)* | Queen | Queen is removed at game start |
 
