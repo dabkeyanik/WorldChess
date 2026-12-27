@@ -340,7 +340,7 @@ def san_of(white, black, line, uci):
 
 def end_chance(game, side):
     """The country's winning chance at the end of the line, as Game Review shows it."""
-    white = 0.5 + 0.5 * math.tanh(game["plies"][-1]["eval"] / 6)
+    white = 0.5 + 0.5 * math.tanh(game["plies"][-1]["eval"] / 12.5)
     return white if side == "white" else 1 - white
 
 

@@ -31,9 +31,9 @@ NULL_MOVE = True
 LATE_MOVE_REDUCTION = True
 MAX_PLY = 64
 SEARCH_VERSION = "pvs-lmr-null-v3"
-EVALUATION_VERSION = "variant-eval-v4"
+EVALUATION_VERSION = "variant-eval-v5"
 # Bumped whenever Game Review's grading changes, so cached reviews are redone.
-REVIEW_VERSION = 6
+REVIEW_VERSION = 7
 # Game Review grades a move only once every reply to it has been searched two
 # half-moves deep. Measured over 555 moves from 12 country pairings, that took
 # at most ~8,000 positions (median ~2,200), so this budget completes it, and a
@@ -623,44 +623,45 @@ def _square_values(kind: PieceType, value: Optional[int] = None) -> List[int]:
             for rank in range(8) for file in range(8)]
 
 
-# Per-country evaluation, fitted to 2,100 Medium-vs-Medium games (Texel-style
-# logistic fit; see docs/EVALUATION_TUNING.md).
+# Per-country evaluation, fitted to 4,200 Medium-vs-Medium games on the current
+# setups (every ordered pairing, 20 each; Texel-style logistic fit; see
+# docs/EVALUATION_TUNING.md).
 # JUDGE_* drive the "judge" profile, used where the engine says how a position
 # stands (Game Review, Position Studio, the evaluation bar); bots choose moves
 # with the "play" profile. Values are centipawns per piece where a country's
 # rules make a piece worth more or less than the standard one; the army
 # constant is chiefly the worth of a royal piece that moves unusually.
 JUDGE_VALUES: Dict[Country, Dict[PieceType, int]] = {
-    Country.USA: {PieceType.PAWN: 217, PieceType.BISHOP: 407, PieceType.ROOK: 677, PieceType.QUEEN: 890},
-    Country.UK: {PieceType.PAWN: 345, PieceType.KNIGHT: 269, PieceType.ROOK: 664},
-    Country.FRANCE: {PieceType.PAWN: 160, PieceType.KNIGHT: 202, PieceType.BISHOP: 260, PieceType.ROOK: 631, PieceType.QUEEN: 735},
-    Country.GERMANY: {PieceType.PAWN: 153, PieceType.KNIGHT: 341, PieceType.BISHOP: 312, PieceType.ROOK: 446, PieceType.QUEEN: 864},
-    Country.RUSSIA: {PieceType.KNIGHT: 268, PieceType.BISHOP: 280, PieceType.ROOK: 454, PieceType.QUEEN: 1071},
-    Country.INDIA: {PieceType.KNIGHT: 444, PieceType.ROOK: 549},
-    Country.VATICAN_CITY: {PieceType.PAWN: 206, PieceType.BISHOP: 264, PieceType.ROOK: 692, PieceType.QUEEN: 969},
-    Country.SAUDI_ARABIA: {PieceType.PAWN: 129, PieceType.KNIGHT: 339, PieceType.BISHOP: 289, PieceType.QUEEN: 1024},
-    Country.JEFF: {PieceType.PAWN: 110, PieceType.BISHOP: 260, PieceType.ROOK: 495},
-    Country.JAPAN: {PieceType.PAWN: 115, PieceType.BISHOP: 450, PieceType.QUEEN: 857},
-    Country.NDONGO: {PieceType.PAWN: 49, PieceType.KNIGHT: 346, PieceType.ROOK: 479, PieceType.QUEEN: 897, PieceType.KING: -17},
-    Country.AUSTRALIA: {PieceType.KNIGHT: 282, PieceType.BISHOP: 396, PieceType.ROOK: 554, PieceType.QUEEN: 1002},
-    Country.MEXICO: {PieceType.PAWN: 73, PieceType.KNIGHT: 405, PieceType.BISHOP: 462, PieceType.ROOK: 573, PieceType.QUEEN: 1005},
-    Country.COLOMBIA: {PieceType.PAWN: 111, PieceType.KNIGHT: 195, PieceType.BISHOP: 442, PieceType.ROOK: 433, PieceType.QUEEN: 980},
+    Country.USA: {PieceType.PAWN: 223, PieceType.BISHOP: 348, PieceType.ROOK: 666, PieceType.QUEEN: 911},
+    Country.UK: {PieceType.PAWN: 196, PieceType.KNIGHT: 289, PieceType.BISHOP: 367, PieceType.ROOK: 782},
+    Country.FRANCE: {PieceType.PAWN: 121, PieceType.KNIGHT: 149, PieceType.BISHOP: 246, PieceType.ROOK: 636, PieceType.QUEEN: 665},
+    Country.GERMANY: {PieceType.KNIGHT: 338, PieceType.BISHOP: 299, PieceType.ROOK: 544, PieceType.QUEEN: 917},
+    Country.RUSSIA: {PieceType.KNIGHT: 358, PieceType.BISHOP: 355, PieceType.ROOK: 303, PieceType.QUEEN: 1133},
+    Country.INDIA: {PieceType.PAWN: 118, PieceType.KNIGHT: 451, PieceType.ROOK: 443, PieceType.QUEEN: 942},
+    Country.VATICAN_CITY: {PieceType.PAWN: 221, PieceType.BISHOP: 165, PieceType.ROOK: 623, PieceType.QUEEN: 947},
+    Country.SAUDI_ARABIA: {PieceType.PAWN: 74, PieceType.KNIGHT: 358, PieceType.BISHOP: 459, PieceType.QUEEN: 995},
+    Country.JEFF: {PieceType.KNIGHT: 371, PieceType.BISHOP: 304, PieceType.QUEEN: 969},
+    Country.JAPAN: {PieceType.PAWN: 160, PieceType.BISHOP: 321, PieceType.QUEEN: 967},
+    Country.NDONGO: {PieceType.PAWN: 130, PieceType.BISHOP: 276, PieceType.ROOK: 370, PieceType.QUEEN: 831, PieceType.KING: -199},
+    Country.AUSTRALIA: {PieceType.KNIGHT: 273, PieceType.BISHOP: 360, PieceType.ROOK: 543, PieceType.QUEEN: 1009},
+    Country.MEXICO: {PieceType.PAWN: 34, PieceType.KNIGHT: 357, PieceType.BISHOP: 406, PieceType.ROOK: 607, PieceType.QUEEN: 1126},
+    Country.COLOMBIA: {PieceType.PAWN: 129, PieceType.KNIGHT: 252, PieceType.BISHOP: 238, PieceType.ROOK: 383, PieceType.QUEEN: 963},
 }
 JUDGE_BONUS: Dict[Country, int] = {
-    Country.USA: 15,
-    Country.UK: 551,
-    Country.FRANCE: 501,
-    Country.GERMANY: -79,
-    Country.RUSSIA: -138,
-    Country.INDIA: -68,
-    Country.VATICAN_CITY: 425,
-    Country.SAUDI_ARABIA: -107,
-    Country.JEFF: -48,
-    Country.JAPAN: -130,
-    Country.NDONGO: -42,
-    Country.AUSTRALIA: 55,
-    Country.MEXICO: -252,
-    Country.COLOMBIA: -52,
+    Country.USA: -10,
+    Country.UK: 912,
+    Country.FRANCE: 614,
+    Country.GERMANY: -33,
+    Country.RUSSIA: -211,
+    Country.INDIA: -177,
+    Country.VATICAN_CITY: 463,
+    Country.SAUDI_ARABIA: -139,
+    Country.JEFF: -208,
+    Country.JAPAN: -249,
+    Country.NDONGO: -246,
+    Country.AUSTRALIA: -18,
+    Country.MEXICO: -178,
+    Country.COLOMBIA: -110,
 }
 PLAY = EvalProfile("play")
 JUDGE = EvalProfile("judge", JUDGE_VALUES, JUDGE_BONUS)
@@ -1147,9 +1148,22 @@ def material_given_up(engine: GameEngine, move: Move) -> int:
     return max(0, start - _material_after_captures(position, mover, -INF, INF, [5_000]))
 
 
+# The winning chance players see: fitted to the same 4,200 games, where a
+# position scored +12.5 pawns won about 88% of the time (tanh(1) ~ .76).
+WIN_SCALE_CP = 1250
+# Move grades measure how much of a severity scale a move gives up. They keep
+# the steeper curve they were tuned on, so a lost rook stays a blunder.
+GRADE_SCALE_CP = 600
+
+
+def win_chance(score: int) -> float:
+    """White's chance to win from an evaluation (White's view), as shown to players."""
+    return .5 + .5 * math.tanh(score / WIN_SCALE_CP)
+
+
 def _expected(score: int, color: Color) -> float:
     """The chance ``color`` scores from an evaluation (White's view), 0..1."""
-    white = .5 + .5 * math.tanh(score / 600)
+    white = .5 + .5 * math.tanh(score / GRADE_SCALE_CP)
     return white if color == Color.WHITE else 1 - white
 
 
@@ -1173,7 +1187,8 @@ def grade_move(replay: GameEngine, actual: Move, previous: Optional[Move] = None
     mover = replay.current_player
     before_engine = GameEngine.from_persistence_dict(replay.to_persistence_dict())
     in_book = opening_book.is_book_move(replay, actual)
-    expected_before = .5 + .5 * math.tanh(before["score"] / 600)
+    score_before = before["score"]
+    expected_before = .5 + .5 * math.tanh(score_before / GRADE_SCALE_CP)
     best = before.get("best_move")
     same = bool(best and best["from"] == actual.from_pos.to_notation() and best["to"] == actual.to_pos.to_notation())
     # Searched moves promote to a queen by default, so a queen promotion is
@@ -1188,7 +1203,8 @@ def grade_move(replay: GameEngine, actual: Move, previous: Optional[Move] = None
         actual_score = before["score"]
     _apply_search_move(replay, actual)
     after = dict(analyze_position(replay, 1, REVIEW_SECONDS / 4, multipv=5, max_nodes=3_000, judge=True))
-    actual_expected = .5 + .5 * math.tanh(actual_score / 600)
+    score_after = actual_score
+    actual_expected = .5 + .5 * math.tanh(actual_score / GRADE_SCALE_CP)
     regret = max(0.0, (expected_before - actual_expected) if mover == Color.WHITE else (actual_expected - expected_before))
     verified = before["completed_depth"] >= 2 and actual_key in before.get("root_scores", {})
     classification = ("pending" if not verified else "best" if same else _grade(regret))
@@ -1204,8 +1220,9 @@ def grade_move(replay: GameEngine, actual: Move, previous: Optional[Move] = None
         if (best_deep["completed_depth"] == DEEP_DEPTH and
                 actual_deep["completed_depth"] == DEEP_DEPTH - 1):
             deep = True
-            expected_before = .5 + .5 * math.tanh(best_deep["score"] / 600)
-            actual_expected = .5 + .5 * math.tanh(actual_deep["score"] / 600)
+            score_before, score_after = best_deep["score"], actual_deep["score"]
+            expected_before = .5 + .5 * math.tanh(score_before / GRADE_SCALE_CP)
+            actual_expected = .5 + .5 * math.tanh(score_after / GRADE_SCALE_CP)
             regret = max(0.0, (expected_before - actual_expected) if mover == Color.WHITE
                          else (actual_expected - expected_before))
             classification = _grade(regret)
@@ -1233,8 +1250,9 @@ def grade_move(replay: GameEngine, actual: Move, previous: Optional[Move] = None
     after["best_move"] = before.get("best_move")
     after["principal_variation"] = before.get("principal_variation", [])
     after["move_quality"] = {"classification": classification, "regret": round(regret, 4),
-                             "expected_before": round(expected_before, 4),
-                             "expected_after": round(actual_expected, 4),
+                             # Shown to players: the calibrated winning chance.
+                             "expected_before": round(win_chance(score_before), 4),
+                             "expected_after": round(win_chance(score_after), 4),
                              "material_given_up": given_up,
                              "confidence": ("high" if deep else "medium" if verified
                                             else "preliminary"),
