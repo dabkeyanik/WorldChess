@@ -20,6 +20,15 @@ if not _database_url:
         'DATABASE_URL is not set. Provide your Supabase connection string.'
     )
 
+# SESSION_CACHE=local: this is the only server process, so games are locked
+# and read in memory and only written to Postgres (see SessionManager). It is
+# ignored with more than one worker, which must share state through Postgres.
+_local = os.environ.get('SESSION_CACHE') == 'local'
+if _local and int(os.environ.get('WORKERS', '1') or 1) > 1:
+    import logging
+    logging.getLogger(__name__).warning('SESSION_CACHE=local ignored: WORKERS > 1')
+    _local = False
+
 user_db = UserDatabase(dsn=_database_url)
-session_manager = SessionManager(dsn=_database_url)
-coordination = PostgresCoordination(dsn=_database_url, session_dsn=_session_url)
+session_manager = SessionManager(dsn=_database_url, local=_local)
+coordination = PostgresCoordination(dsn=_database_url, session_dsn=_session_url, local=_local)

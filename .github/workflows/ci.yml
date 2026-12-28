@@ -29,11 +29,19 @@ jobs:
       - run: pip install -r backend/requirements-dev.txt
       - run: python -m pytest tests -q
         working-directory: backend
+        env:
+          WORLDCHESS_TEST_DATABASE_URL: postgresql://worldchess:worldchess@localhost:5432/worldchess_test
       - name: Endpoint integration tests (real Postgres)
         run: python -m pytest tests_integration -q
         working-directory: backend
         env:
           WORLDCHESS_TEST_DATABASE_URL: postgresql://worldchess:worldchess@localhost:5432/worldchess_test
+      - name: Endpoint integration tests, one server process (SESSION_CACHE=local, as deployed)
+        run: python -m pytest tests_integration -q
+        working-directory: backend
+        env:
+          WORLDCHESS_TEST_DATABASE_URL: postgresql://worldchess:worldchess@localhost:5432/worldchess_test
+          SESSION_CACHE: local
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
