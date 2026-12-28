@@ -9,7 +9,6 @@
 use crate::{color_of, kind_of, square_name, Country, Move, Position, BISHOP, DOLL, EMPTY, KING, KIND,
             KNIGHT, MOVED, PAWN, QUEEN, ROOK};
 use std::collections::{HashMap, HashSet};
-use std::time::Instant;
 
 pub const INF: i32 = 1_000_000;
 pub const MATE: i32 = 100_000;
@@ -203,7 +202,9 @@ impl Table {
 pub struct Expired;
 
 #[derive(Clone, Copy, Default)]
-pub struct Limits { pub nodes: Option<u64>, pub deadline: Option<Instant> }
+/// A search's budget: positions, and a time on `crate::now_ms`'s clock (which works in
+/// a browser too).
+pub struct Limits { pub nodes: Option<u64>, pub deadline: Option<f64> }
 
 type Key = (u8, u8);
 #[inline] fn key_of(m: &Move) -> Key { (m.from, m.to) }
@@ -226,7 +227,7 @@ impl Ctx<'_> {
         self.nodes += 1;
         self.seldepth = self.seldepth.max(ply);
         if self.nodes & 255 == 0 {
-            let late = self.limits.deadline.map(|d| Instant::now() >= d).unwrap_or(false);
+            let late = self.limits.deadline.map(|d| crate::now_ms() >= d).unwrap_or(false);
             let spent = self.limits.nodes.map(|n| self.nodes >= n).unwrap_or(false);
             if late || spent { return Err(Expired) }
         }

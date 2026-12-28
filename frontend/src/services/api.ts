@@ -94,6 +94,26 @@ class GameAPI {
     return response.data as ReviewPlan;
   }
 
+  /** A Studio position in the browser core's form, with the judge's settings (no search). */
+  async labPosition(position: {
+    white_country: string; black_country: string; side_to_move: 'white' | 'black';
+    pieces: { type: string; color: string; position: string; has_moved?: boolean }[]; engine_state?: Record<string,unknown>|null;
+  }) {
+    const response = await this.api.post('/analysis/lab-position', position);
+    return response.data as { position: string; history: string[]; profile: string; config: (string | number)[] };
+  }
+
+  /** The full game state at a recorded ply, to branch from it in Studio. */
+  async positionState(sessionId: string, ply: number) {
+    const response = await this.api.get(`/session/${sessionId}/position-state`, { params: { ply } });
+    return response.data.engine_state as Record<string, unknown>;
+  }
+
+  async archivedPositionState(gameId: number, ply: number) {
+    const response = await this.api.get(`/auth/games/${gameId}/position-state`, { params: { ply } });
+    return response.data.engine_state as Record<string, unknown>;
+  }
+
   async reviewArchivedGame(gameId: number) {
     const response = await this.api.get(`/auth/games/${gameId}/review`);
     return response.data as { analyses: unknown[]; calibration: string };

@@ -169,6 +169,19 @@ async def analyze_lab(body: LabAnalysisRequest):
         _bot.finish_analysis_job(job_key, cancel)
 
 
+@router.post("/analysis/lab-position")
+async def lab_position(body: LabAnalysisRequest):
+    """A Studio position as the browser's copy of the core searches it (no search here)."""
+    from ..services import engine_core
+    if len(body.pieces) > 64:
+        raise HTTPException(400, "A board cannot contain more than 64 pieces")
+    try:
+        engine = _engine_from_lab(body)
+    except (ValueError, KeyError) as exc:
+        raise HTTPException(400, f"Invalid lab position: {exc}") from exc
+    return {**engine_core.core_position(engine), **engine_core.studio_settings()}
+
+
 @router.post("/analysis/move")
 async def play_lab_move(body: LabMoveRequest):
     try:
@@ -273,6 +286,20 @@ async def review_session(session_id: str):
         raise HTTPException(404, "Game record not found")
     _require_finished_for_analysis(session)
     return await _analysis_gateway.review(session.engine)
+
+
+@router.get("/session/{session_id}/position-state")
+async def session_position_state(session_id: str, ply: int):
+    """The full game state at a recorded ply, to branch from it in Studio."""
+    session = session_manager.get_session(session_id)
+    if not session or not session.engine:
+        raise HTTPException(404, "Game record not found")
+    _require_finished_for_analysis(session)
+    try:
+        engine = await asyncio.to_thread(_analysis.position_at_ply, session.engine, ply)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"engine_state": engine.to_persistence_dict()}
 
 
 @router.get("/session/{session_id}/review-plan")
