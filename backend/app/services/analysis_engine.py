@@ -1058,10 +1058,12 @@ def position_at_ply(engine: GameEngine, ply: int) -> GameEngine:
     if ply < 0 or ply > len(engine.move_history):
         raise ValueError("Move index is outside this game")
     position = SearchPosition(engine.fresh_replay())
-    for recorded, _ in engine.move_history[:ply]:
+    for done, (recorded, _) in enumerate(engine.move_history[:ply], 1):
         move = _match_recorded(position.moves(), recorded)
         if move is None: raise ValueError("Stored game cannot be replayed under its variant rules")
         position.make(move)
+        if position.engine.apply_cartel_choices(done):
+            position = SearchPosition(position.engine)
     return GameEngine.from_persistence_dict(position.engine.to_persistence_dict())
 
 
@@ -1080,15 +1082,16 @@ def review_moves(engine: GameEngine, start: int, stop: int) -> list:
     a few moves at a time and join the lists.
     """
     replay = engine.fresh_replay()
-    for recorded, _ in engine.move_history[:start]:
+    for done, (recorded, _) in enumerate(engine.move_history[:start], 1):
         move = _match_recorded((m for p in replay.board.get_all_pieces(replay.current_player)
                                 for m in replay.get_effective_legal_moves(p)), recorded)
         if move is None:
             return []
         _apply_search_move(replay, move)
+        replay.apply_cartel_choices(done)
     analyses = []
     previous: Optional[Move] = None
-    for recorded, _ in engine.move_history[start:stop]:
+    for done, (recorded, _) in enumerate(engine.move_history[start:stop], start + 1):
         actual = _match_recorded((m for p in replay.board.get_all_pieces(replay.current_player)
                                   for m in replay.get_effective_legal_moves(p)), recorded)
         if actual is None:
@@ -1099,6 +1102,7 @@ def review_moves(engine: GameEngine, start: int, stop: int) -> list:
         if previous is None and start > 0:
             previous = engine.move_history[start - 1][0]
         before, after = grade_move(replay, actual, previous)
+        replay.apply_cartel_choices(done)
         if start == 0 and not analyses:
             analyses.append(before)
         analyses.append(after)

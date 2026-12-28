@@ -928,7 +928,7 @@ def position_at_ply(engine: GameEngine, ply: int) -> GameEngine:
     if ply < 0 or ply > len(engine.move_history):
         raise ValueError("Move index is outside this game")
     replay = engine.fresh_replay()
-    for recorded, _ in engine.move_history[:ply]:
+    for done, (recorded, _) in enumerate(engine.move_history[:ply], 1):
         legal = next((candidate
                       for piece in replay.board.get_all_pieces(replay.current_player)
                       for candidate in replay.get_effective_legal_moves(piece)
@@ -938,6 +938,7 @@ def position_at_ply(engine: GameEngine, ply: int) -> GameEngine:
         if recorded.promotion_to:
             legal.promotion_to = recorded.promotion_to
         _apply_move_sim(replay, legal)
+        replay.apply_cartel_choices(done)
     return replay
 
 
@@ -1046,6 +1047,7 @@ def review_game(engine: GameEngine) -> dict:
             }
         actual_search_raw, actual_terminal, _ = reply_aware(actual)
         _apply_move_sim(replay, actual)
+        replay.apply_cartel_choices(len(analyses))
         actual_raw = (100000 if replay.winner == Color.WHITE else
                       -100000 if replay.winner == Color.BLACK else
                       _evaluate(replay, Color.WHITE))
