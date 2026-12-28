@@ -9,7 +9,7 @@ choice at every ply), the positions along it, the book's other choices and a
 note on each move. Names and ideas are written by hand below; a family that
 has none (after a rebuild of the book) gets a plain name.
 
-Each main line then goes on EXTEND_PLIES half-moves past the searched book with
+A main line the searched book ends early goes on to LINE_PLIES half-moves with
 the engine's best play. Each line also gets variations: at the book moves after the
 opening's first, the engine's best alternatives (within VARIATION_MARGIN of its
 top choice) are played out VARIATION_PLIES half-moves with its best play, and
@@ -28,11 +28,11 @@ MIN_END_CHANCE = 0.35
 # VARIATION_MARGIN pawns worse (for the side playing it) than the engine's
 # choice, followed by best play for VARIATION_PLIES half-moves in all.
 VARIATIONS, VARIATION_MARGIN, VARIATION_PLIES = 3, 1.0, 16
-# After the searched book's eight half-moves, each main line goes on this many
-# more with the engine's best play. These moves and the variations' are book
-# moves too: they are written to app/data/opening_lines.json, which the server
-# merges into the book.
-EXTEND_PLIES = 8
+# A main line shorter than this many half-moves (where the searched book stops
+# early) goes on with the engine's best play. These moves and the variations'
+# are book moves too: they are written to app/data/opening_lines.json, which
+# the server merges into the book.
+LINE_PLIES = 16
 LINES_OUT = os.path.join(BACKEND, "app", "data", "opening_lines.json")
 VARIATION_DEPTH, VARIATION_NODES = 7, 500_000   # the opening book's search
 os.environ.setdefault("ENGINE_CORE", "judge")
@@ -59,6 +59,8 @@ NAMES = {
         "The knight heads for the centre and clears the back rank, so any piece can start the long trip toward the secret target square."),
     ("COLOMBIA", "black", "Nc6"): ("The Coffee Nimzowitsch", "Nimzowitsch Defence",
         "Black develops the queen's knight and keeps the pawns flexible, giving away nothing about which piece is the Boss."),
+    ("COLOMBIA", "black", "Na6"): ("The Emerald Rim Knight", "Lemming Defence",
+        "Against India's hard-to-capture knights, Black's knight goes to the edge to guard b4 and c5, the squares White's knights want, and clears the back rank while the Boss stays hidden."),
     ("COLOMBIA", "black", "Nf6"): ("The Andean Alekhine", "Alekhine's Defence",
         "The king's knight comes out at once to attack the centre, and often jumps on to g4 to harass White's kingside."),
     ("COLOMBIA", "black", "e5"): ("The Cumbia Open Game", "Open Game (1…e5)",
@@ -101,6 +103,12 @@ NAMES = {
         "The f-pawn steps aside so the bishops on the kingside can swing out. A Japanese bishop that captures explodes and clears a 3×3 square."),
     ("JAPAN", "white", "g4"): ("The Grob-zilla", "Grob Attack",
         "Wild in normal chess, but here g4 opens a long diagonal for one of Japan's many bishops at once."),
+    ("JAPAN", "black", "g6"): ("The Bonsai Modern", "Modern Defence",
+        "A small g-pawn step opens the long diagonal for a kingside bishop, and the f- and c-pawns follow to free the rest of Japan's bishops."),
+    ("FRANCE", "white", "e4"): ("The Bastille Pawn", "King's Pawn Opening",
+        "The classic king's pawn move takes the centre and frees the queen and bishop, which matters for France: the queen leaves the board after the 15th move, so she should be useful early."),
+    ("UK", "white", "Nf3"): ("The Royal Réti", "Réti Opening",
+        "With no queen, the UK develops a knight and keeps the centre pawns flexible, saving the long lines for the king, which moves like a queen once the board opens."),
     ("JAPAN", "black", "f5"): ("The Sakura Dutch", "Dutch Defence",
         "The f-pawn advances to clear a path for the kingside bishops, as in the Dutch."),
     ("JAPAN", "black", "c6"): ("The Caro-Kanji", "Caro-Kann Defence",
@@ -450,12 +458,12 @@ def variations(white, black, line, book_plies):
 
 
 def extend(white, black, line):
-    """The engine's best play for EXTEND_PLIES half-moves after a book line."""
+    """The engine's best play after a book line, up to LINE_PLIES half-moves in all."""
     engine = _new_game(white, black)
     for uci in line:
         engine.make_move(_move(uci))
     plies = []
-    while len(plies) < EXTEND_PLIES and not engine.game_over:
+    while len(line) + len(plies) < LINE_PLIES and not engine.game_over:
         top = _search(engine, 1)
         if not top:
             break
@@ -579,7 +587,7 @@ def main():
         for v in game.get("variations", []):
             put([p["uci"] for p in game["plies"][:v["at"]]], v["plies"])
     added = {k: v for k, v in added.items() if v}
-    meta = {"source": "scripts/build_openings.py", "extend_plies": EXTEND_PLIES,
+    meta = {"source": "scripts/build_openings.py", "line_plies": LINE_PLIES,
             "variation_plies": VARIATION_PLIES, "positions": sum(len(v) for v in added.values())}
     json.dump({"meta": meta, "book": added}, open(LINES_OUT, "w"), separators=(",", ":"))
     print("book positions added:", meta["positions"])
