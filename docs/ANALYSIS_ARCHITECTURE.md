@@ -53,6 +53,17 @@ Database connections:
   (port 6543) and `DATABASE_SESSION_URL` to the session-mode pooler. Only the
   event listener (`LISTEN`) needs a session; advisory locks are
   transaction-scoped and work on either.
+- With one web process, `SESSION_CACHE=local` (set in the Dockerfile and
+  render.yaml) keeps games in that process: a game's lock is in memory, a
+  reload rebuilds it from the last row read or written, and an update reaches
+  the process's own streams without a trip to the database. A move then costs
+  two database statements (the write and the event) instead of about seven;
+  with Render and Supabase about 57 ms apart, that measured 358 → 146 ms from a
+  move to the opponent's screen. Writes are conditional on the row's
+  `updated_at`, so while a deploy hands over, a server holding an old copy has
+  its write refused (409, which the browser retries) instead of overwriting
+  the other's. With `WORKERS` above 1 the setting is ignored. Remove it before
+  running more than one web process or instance.
 
 Required production configuration:
 

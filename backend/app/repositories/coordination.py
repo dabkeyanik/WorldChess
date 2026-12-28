@@ -49,7 +49,14 @@ class PoolExhausted(RuntimeError):
 
 
 class PostgresCoordination:
-    def __init__(self, dsn: str, session_dsn: Optional[str] = None):
+    def __init__(self, dsn: str, session_dsn: Optional[str] = None, local: Optional[bool] = None):
+        # SESSION_CACHE=local: this is the only server process, so a game's
+        # lock can live in memory (see session_lock and SessionManager).
+        self.local = (os.environ.get("SESSION_CACHE") == "local") if local is None else local
+        self._local_locks: dict[str, threading.Lock] = {}
+        self._local_locks_guard = threading.Lock()
+        # channel -> newest event id this process published
+        self._published: dict[str, int] = {}
         self._pool = psycopg2.pool.ThreadedConnectionPool(1, _POOL_SIZE, dsn)
         # psycopg2's pool raises immediately when every connection is checked
         # out.  Bursts of stream polls and lock holders should queue briefly
@@ -180,7 +187,23 @@ class PostgresCoordination:
             cur.execute("WITH e AS (INSERT INTO wc_events(channel,created_at) VALUES(%s,%s)"
                         " RETURNING id) SELECT e.id, pg_notify(%s, %s) FROM e",
                         (channel, time.time(), _NOTIFY_CHANNEL, channel))
-            return int(cur.fetchone()["id"])
+            event_id = int(cur.fetchone()["id"])
+        # This process's own streams need not wait for the notification to
+        # come back from the database, nor ask the table for the id.
+        if len(self._published) > 10_000:
+            self._published.clear()
+        self._published[channel] = max(self._published.get(channel, 0), event_id)
+        if self._listener is not None:
+            self._listener._wake(channel)
+        return event_id
+
+    def published_here(self, channel: str, event_id: int) -> bool:
+        """Whether this process published event_id (or a later event) on channel."""
+        return self._published.get(channel, 0) >= event_id
+
+    def published_after(self, channel: str, after_id: int) -> Optional[int]:
+        newest = self._published.get(channel, 0)
+        return newest if newest > after_id else None
 
     def latest_event_id(self, channel: str) -> int:
         with self.statement() as cur:
@@ -234,6 +257,28 @@ class PostgresCoordination:
                 conn.close()
             except Exception:
                 pass
+
+    @contextmanager
+    def session_lock(self, name: str, *, timeout: float = 0.0):
+        """A game's lock: in memory in local mode, else ``advisory_lock``. Yields
+        whether it was acquired."""
+        if not self.local:
+            with self.advisory_lock(name, timeout=timeout) as acquired:
+                yield acquired
+            return
+        with self._local_locks_guard:
+            lock = self._local_locks.get(name)
+            if lock is None:
+                if len(self._local_locks) > 10_000:
+                    # Drop locks nobody holds; a held one stays.
+                    self._local_locks = {k: v for k, v in self._local_locks.items() if v.locked()}
+                lock = self._local_locks[name] = threading.Lock()
+        acquired = lock.acquire(timeout=timeout) if timeout > 0 else lock.acquire(blocking=False)
+        try:
+            yield acquired
+        finally:
+            if acquired:
+                lock.release()
 
     @contextmanager
     def advisory_lock(self, name: str, *, timeout: float = 0.0):
@@ -396,6 +441,9 @@ async def wait_for_event(coordination: "PostgresCoordination", channel: str,
         deadline = loop.time() + timeout
         while True:
             woken.clear()
+            event_id = coordination.published_after(channel, after_id)
+            if event_id is not None:
+                return event_id
             event_id = await asyncio.to_thread(coordination.event_after, channel, after_id)
             if event_id is not None:
                 return event_id

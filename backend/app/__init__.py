@@ -3,12 +3,14 @@ Main FastAPI application
 """
 
 import os
+import re
 import asyncio
 import logging
 import time
 import uuid
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
@@ -19,6 +21,7 @@ from .controllers.account import router as auth_router
 from .controllers.friends import router as friends_router
 from .controllers.matchmaking import router as queue_router
 from .state import session_manager, user_db, coordination
+from .models.session import StaleSession
 
 log = logging.getLogger(__name__)
 
@@ -79,6 +82,15 @@ async def request_logging(request, call_next):
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
+
+@app.exception_handler(StaleSession)
+async def _stale_session(request: Request, exc: StaleSession):
+    # Another server wrote the game first (only while a deploy hands over).
+    # Nothing was saved and the next request reads the game afresh, so the
+    # browser retries this quietly, as it does a busy game lock.
+    return JSONResponse({"detail": "Another game action changed the game first; please try again"},
+                        status_code=409)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
@@ -106,9 +118,25 @@ async def readiness():
     return {"status": "ready", "checks": checks}
 
 FRONTEND_DIST = os.path.join(os.path.dirname(__file__), "..", "..", "frontend", "dist")
+# Vite names each built script and stylesheet after a hash of its contents
+# (index-2e4e2a86.js), so a name never changes meaning: browsers may keep it
+# for a year without asking. Other files there (piece and board images) keep
+# their names across deploys, so they are kept a day and then rechecked.
+_HASHED_ASSET = re.compile(r"-[A-Za-z0-9_-]{8}\.(?:js|css)$")
+
+
+class _CachedStaticFiles(StaticFiles):
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        if response.status_code in (200, 304):
+            response.headers["Cache-Control"] = ("public, max-age=31536000, immutable"
+                                                 if _HASHED_ASSET.search(path)
+                                                 else "public, max-age=86400")
+        return response
+
 
 if os.path.isdir(FRONTEND_DIST):
-    app.mount("/assets", StaticFiles(directory=os.path.join(FRONTEND_DIST, "assets")), name="assets")
+    app.mount("/assets", _CachedStaticFiles(directory=os.path.join(FRONTEND_DIST, "assets")), name="assets")
 
     @app.get("/{full_path:path}")
     def serve_frontend(full_path: str):

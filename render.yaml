@@ -14,6 +14,11 @@ services:
       # (the image's default). "judge" keeps bots on Python; "python" turns it off.
       - key: ENGINE_CORE
         value: all
+      # One server process: games are locked and read in memory and only
+      # written to Postgres. Remove (or set WORKERS above 1) to share state
+      # through Postgres again.
+      - key: SESSION_CACHE
+        value: local
       - key: DATABASE_URL
         sync: false
       # Optional: a session-mode connection string for the event listener.

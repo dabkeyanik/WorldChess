@@ -55,6 +55,8 @@ ENV BOT_WORKER_PYTHON=/opt/pypy/bin/pypy3
 # Position Studio, the evaluation bar) or "all" (bots too). Any failure of the
 # Rust core falls back to Python. Override in the host's settings to roll back.
 ENV ENGINE_CORE=all
+# One server process: games are locked and read in memory (backend/app/state.py).
+ENV SESSION_CACHE=local
 ENV ALLOWED_ORIGINS=*
 # Required at runtime (set in Render / Railway / Fly.io dashboard):
 #   DATABASE_URL        — Supabase Postgres connection string

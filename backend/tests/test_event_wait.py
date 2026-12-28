@@ -13,6 +13,9 @@ class FakeCoordination:
         self._listener_lock = threading.Lock()
         self._dsn = "unused"
 
+    def published_after(self, channel, after_id):
+        return None  # nothing published by this process
+
     def event_after(self, channel, after_id):
         self.queries += 1
         return next((i for i, c in self.events if c == channel and i > after_id), None)
