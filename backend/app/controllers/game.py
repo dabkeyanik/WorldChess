@@ -275,6 +275,17 @@ async def review_session(session_id: str):
     return await _analysis_gateway.review(session.engine)
 
 
+@router.get("/session/{session_id}/review-plan")
+async def review_plan_session(session_id: str):
+    """What the browser needs to review the game itself (engine_core.review_plan)."""
+    from ..services import engine_core
+    session = session_manager.get_session(session_id)
+    if not session or not session.engine:
+        raise HTTPException(404, "Game record not found")
+    _require_finished_for_analysis(session)
+    return await asyncio.to_thread(engine_core.review_plan, session.engine)
+
+
 def _require_finished_for_analysis(session) -> None:
     """Engine analysis of a live game is cheating, and its engine_state would
     reveal secret rule state such as Colombia's Cartel Boss."""

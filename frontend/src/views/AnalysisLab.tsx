@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { GamePiece, GameSession } from '../models/game';
 import { gameAPI } from '../services/api';
+import { reviewInBrowser } from '../engine/browserReview';
 import { COUNTRY_DESCRIPTIONS } from '../models/countryDescriptions';
 import { BLACK_PAWN } from '../models/chess';
 import './AnalysisLab.css';
@@ -89,7 +90,13 @@ export default function AnalysisLab({session,onClose,initialTab}:{session:GameSe
   useEffect(()=>{if(!playing)return;const timer=window.setTimeout(()=>{if(ply>=history.length-1){setPlaying(false);return}goToPly(ply+1)},900);return()=>window.clearTimeout(timer)},[playing,history,ply]);
   useEffect(()=>{
     if(session?.status!=='finished'||history.length<2)return;let cancelled=false;setReviewStatus('loading');
-    (async()=>{try{const data=session.archive_game_id?await gameAPI.reviewArchivedGame(session.archive_game_id):await gameAPI.reviewSession(session.session_id);if(cancelled)return;setReviewStatus('verifying');const cache=Object.fromEntries((data.analyses as Result[]).map((analysis,index)=>[index,analysis]));for(const [rawIndex,analysis] of Object.entries(cache)){const index=Number(rawIndex),entry=history[index];if(!entry)continue;const entrySide=entry.player?entry.player==='white'?'black':'white':'white',key=positionIdentity(entry.pieces,entrySide,whiteCountry,blackCountry);analysisCache.current.set(key,{positionKey:key,result:analysis,completedDepth:analysis.completed_depth??analysis.depth,preliminary:Boolean(analysis.preliminary),timestamp:Date.now()})}setReviewEvals(cache);setReviewProgress(Math.min(history.length,data.analyses.length));setPrefetchReady(Math.min(history.length,data.analyses.length));try{sessionStorage.setItem(reviewCacheKey,JSON.stringify(cache))}catch{}setReviewStatus('complete')}catch{if(cancelled)return;setReviewStatus('error')}})();
+    (async()=>{try{
+      // Review in this browser when it can (no load on the server), showing each move
+      // as it is graded; otherwise, or if that fails, the server reviews the game.
+      const shown:Record<number,Result>={};
+      const browser=await reviewInBrowser({sessionId:session.session_id,archiveGameId:session.archive_game_id??undefined},(index,raw)=>{if(cancelled)return;const analysis=raw as Result,entry=history[index];if(entry){const entrySide=entry.player?entry.player==='white'?'black':'white':'white',key=positionIdentity(entry.pieces,entrySide,whiteCountry,blackCountry);analysisCache.current.set(key,{positionKey:key,result:analysis,completedDepth:analysis.completed_depth??analysis.depth,preliminary:Boolean(analysis.preliminary),timestamp:Date.now()})}shown[index]=analysis;setReviewEvals({...shown});setReviewProgress(Math.min(history.length,Object.keys(shown).length));setPrefetchReady(Math.min(history.length,Object.keys(shown).length))},()=>cancelled).catch(()=>null);
+      if(cancelled)return;
+      const data=browser??(session.archive_game_id?await gameAPI.reviewArchivedGame(session.archive_game_id):await gameAPI.reviewSession(session.session_id));if(cancelled)return;setReviewStatus('verifying');const cache=Object.fromEntries((data.analyses as Result[]).map((analysis,index)=>[index,analysis]));for(const [rawIndex,analysis] of Object.entries(cache)){const index=Number(rawIndex),entry=history[index];if(!entry)continue;const entrySide=entry.player?entry.player==='white'?'black':'white':'white',key=positionIdentity(entry.pieces,entrySide,whiteCountry,blackCountry);analysisCache.current.set(key,{positionKey:key,result:analysis,completedDepth:analysis.completed_depth??analysis.depth,preliminary:Boolean(analysis.preliminary),timestamp:Date.now()})}setReviewEvals(cache);setReviewProgress(Math.min(history.length,data.analyses.length));setPrefetchReady(Math.min(history.length,data.analyses.length));try{sessionStorage.setItem(reviewCacheKey,JSON.stringify(cache))}catch{}setReviewStatus('complete')}catch{if(cancelled)return;setReviewStatus('error')}})();
     return()=>{cancelled=true;setReviewStatus('cancelled')};
   },[session?.session_id,session?.status,history.length,reviewCacheKey,analysisRefresh]);
 
