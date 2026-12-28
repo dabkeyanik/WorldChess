@@ -9,10 +9,11 @@ choice at every ply), the positions along it, the book's other choices and a
 note on each move. Names and ideas are written by hand below; a family that
 has none (after a rebuild of the book) gets a plain name.
 
-Each line also gets variations: at the moves after the opening's first, the
-engine's best alternatives (within VARIATION_MARGIN of its top choice) are
-played out VARIATION_PLIES half-moves with its best play, and noted like the
-main line. That is many deep searches, so it uses the Rust core when it is
+Each main line then goes on EXTEND_PLIES half-moves past the searched book with
+the engine's best play. Each line also gets variations: at the book moves after the
+opening's first, the engine's best alternatives (within VARIATION_MARGIN of its
+top choice) are played out VARIATION_PLIES half-moves with its best play, and
+noted like the main line. That is many deep searches, so it uses the Rust core when it is
 built (engine-rs: cargo build --release) and takes a few minutes.
 """
 import collections, json, math, os, sys, types as _t
@@ -26,7 +27,13 @@ MIN_END_CHANCE = 0.35
 # Variations: up to VARIATIONS per line, each an alternative move no more than
 # VARIATION_MARGIN pawns worse (for the side playing it) than the engine's
 # choice, followed by best play for VARIATION_PLIES half-moves in all.
-VARIATIONS, VARIATION_MARGIN, VARIATION_PLIES = 3, 1.0, 8
+VARIATIONS, VARIATION_MARGIN, VARIATION_PLIES = 3, 1.0, 16
+# After the searched book's eight half-moves, each main line goes on this many
+# more with the engine's best play. These moves and the variations' are book
+# moves too: they are written to app/data/opening_lines.json, which the server
+# merges into the book.
+EXTEND_PLIES = 8
+LINES_OUT = os.path.join(BACKEND, "app", "data", "opening_lines.json")
 VARIATION_DEPTH, VARIATION_NODES = 7, 500_000   # the opening book's search
 os.environ.setdefault("ENGINE_CORE", "judge")
 
@@ -226,6 +233,8 @@ NAMES = {
     ("VATICAN_CITY", "black", "f6"): ("The Barnes Benediction", "Barnes Defence",
         "f6 opens a path for the Pope to walk two squares toward safety."),
     # Added with the v6 book (Germany, Japan and Russia refitted).
+    ("AUSTRALIA", "black", "Be6"): ("The Coolabah Bishop", None,
+        "With Australia's pawns already up the board, the light-squared bishop steps straight to e6 and then f7, guarding the king's side and daring White to take a poisoned bishop."),
     ("AUSTRALIA", "black", "Bh6"): ("The Redback Bishop", None,
         "Black's g-pawn starts far up the board, so the bishop can leap straight to h6 and eye the whole c1–h6 diagonal. Taking it costs the captor a dose of poison."),
     ("FRANCE", "white", "d4"): ("The Marche sur Paris", "Queen's Pawn Game",
@@ -406,10 +415,10 @@ def _uci(payload):
     return payload["from"] + payload["to"] + (promo if promo else "")
 
 
-def variations(white, black, line):
-    """The engine's best alternatives along a main line, each played out."""
+def variations(white, black, line, book_plies):
+    """The engine's best alternatives at the book moves of a line, each played out."""
     candidates = []
-    for index in range(1, len(line)):
+    for index in range(1, min(book_plies, len(line))):
         engine = _new_game(white, black)
         for uci in line[:index]:
             engine.make_move(_move(uci))
@@ -440,14 +449,39 @@ def variations(white, black, line):
     return out
 
 
-def _pairing_variations(task):
-    pairing, line = task
+def extend(white, black, line):
+    """The engine's best play for EXTEND_PLIES half-moves after a book line."""
+    engine = _new_game(white, black)
+    for uci in line:
+        engine.make_move(_move(uci))
+    plies = []
+    while len(plies) < EXTEND_PLIES and not engine.game_over:
+        top = _search(engine, 1)
+        if not top:
+            break
+        plies.append(_play_ply(engine, white, black, top[0][0], top[0][1], []))
+    return plies
+
+
+def _worker_setup():
     setup()
     global opening_notes
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import opening_notes
+
+
+def _pairing_extension(task):
+    pairing, line = task
+    _worker_setup()
     white, black = pairing.split("|")
-    return pairing, variations(white, black, line)
+    return pairing, extend(white, black, line)
+
+
+def _pairing_variations(task):
+    pairing, line, book_plies = task
+    _worker_setup()
+    white, black = pairing.split("|")
+    return pairing, variations(white, black, line, book_plies)
 
 
 def san_of(white, black, line, uci):
@@ -493,6 +527,16 @@ def main():
         families[(white, "white", plies[0]["san"])].append(game)
         if len(plies) > 1:
             families[(black, "black", plies[1]["san"])].append(game)
+    from app.services import engine_core
+    if engine_core.wanted(True) and engine_core.binary() is None:
+        print("the Rust core is not built: the extra moves will be searched in Python (hours)")
+    import multiprocessing as mp
+    book_plies = {k: len(lines[k]) for k in lines}
+    with mp.get_context("spawn").Pool(max(1, (os.cpu_count() or 2) - 1)) as pool:
+        for pairing, extra in pool.imap_unordered(_pairing_extension, sorted(lines.items())):
+            games_by_pairing[pairing]["plies"] += extra
+            lines[pairing] = lines[pairing] + [p["uci"] for p in extra]
+    print("extended", len(lines), "lines", flush=True)
     openings = []
     for (country, side, first), games in families.items():
         if len(games) < MIN_OPPONENTS:
@@ -513,16 +557,32 @@ def main():
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     used = {k for o in openings for k in o["games"]}
     games = {k: g for k, g in games_by_pairing.items() if k in used}
-    from app.services import engine_core
-    if engine_core.wanted(True) and engine_core.binary() is None:
-        print("the Rust core is not built: variations will be searched in Python (hours)")
-    import multiprocessing as mp
     with mp.get_context("spawn").Pool(max(1, (os.cpu_count() or 2) - 1)) as pool:
         for done, (pairing, found) in enumerate(pool.imap_unordered(
-                _pairing_variations, [(k, lines[k]) for k in sorted(games)]), 1):
+                _pairing_variations, [(k, lines[k], book_plies[k]) for k in sorted(games)]), 1):
             games[pairing]["variations"] = found
             print(f"variations {done}/{len(games)} {pairing}: {len(found)}", flush=True)
     json.dump({"openings": openings, "games": games}, open(OUT, "w"), separators=(",", ":"), ensure_ascii=False)
+    # Every position on a taught line, main line or variation, joins the book.
+    added = {}
+    for pairing, game in sorted(games_by_pairing.items()):
+        positions = added.setdefault(pairing, {})
+        def put(prefix, plies):
+            key = " ".join(prefix)
+            for ply in plies:
+                if ply["uci"] not in [m[0] for m in book.get(pairing, {}).get(key, [])]:
+                    moves = positions.setdefault(key, [])
+                    if all(m[0] != ply["uci"] for m in moves):
+                        moves.append([ply["uci"], ply["eval"]])
+                key = (key + " " + ply["uci"]).strip()
+        put([], game["plies"])
+        for v in game.get("variations", []):
+            put([p["uci"] for p in game["plies"][:v["at"]]], v["plies"])
+    added = {k: v for k, v in added.items() if v}
+    meta = {"source": "scripts/build_openings.py", "extend_plies": EXTEND_PLIES,
+            "variation_plies": VARIATION_PLIES, "positions": sum(len(v) for v in added.values())}
+    json.dump({"meta": meta, "book": added}, open(LINES_OUT, "w"), separators=(",", ":"))
+    print("book positions added:", meta["positions"])
     print(len(openings), "openings,", os.path.getsize(OUT) // 1024, "KB")
 
 
