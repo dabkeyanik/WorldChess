@@ -48,13 +48,14 @@ stopped); its `convert` step turns those lines into `opening_book.json`:
 
 ```
 cd backend
-pypy3 scripts/build_opening_book.py build /tmp/book.jsonl 8
+ENGINE_CORE=judge pypy3 scripts/build_opening_book.py build /tmp/book.jsonl 8
 python3 scripts/build_opening_book.py convert /tmp/book.jsonl
 ```
 
-A pairing takes about 9 minutes on one core under PyPy (median; 20 seconds to
-18 minutes) and about twice that under CPython; the full 210 pairings ran
-overnight on 8 cores. Two builds are not identical: the search's time check makes the choice between moves within the
+With the Rust core built (`cd engine-rs && cargo build --release`) and
+`ENGINE_CORE=judge` set, a pairing takes about 20 seconds and all 210 about 10
+minutes on 8 cores; the v6 book was built that way. In Python alone a pairing
+takes about 9 minutes under PyPy, and the full book ran overnight. Two builds are not identical: the search's time check makes the choice between moves within the
 0.30 margin vary slightly from run to run, but the best move rarely changes.
 
 ## The Learn page
@@ -70,6 +71,13 @@ in that script. After a rebuild of the book, run it again:
 cd backend
 python3 scripts/build_openings.py
 ```
+
+Each line also gets up to three variations: at the moves after the opening's
+first, the engine's best alternatives (no more than a pawn worse for the side
+playing them) are played out eight half-moves with its best play, and noted like
+the main line. The page lists them under the moves and offers them at the move
+they replace. That is several thousand deep searches; with the Rust core built
+the script takes about 3 minutes.
 
 A family with no name yet is listed by the script and gets a plain one until
 someone writes it; `tests/test_learn_openings.py` checks every opening has an
