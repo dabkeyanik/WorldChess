@@ -163,9 +163,12 @@ class PostgresCoordination:
             cur.execute("SELECT 1 AS ok")
             return cur.fetchone()["ok"] == 1
 
+    # Single statements use statement(): one database round trip instead of
+    # three. Every player connecting, or reconnecting after a deploy, issues
+    # and consumes a ticket, so this decides how fast a crowd gets back in.
     def issue_ticket(self, ticket: str, kind: str, payload: dict, ttl: int):
         now = time.time()
-        with self.transaction() as cur:
+        with self.statement() as cur:
             cur.execute("""INSERT INTO wc_stream_tickets(ticket,kind,payload,expires_at)
                 VALUES(%s,%s,%s::jsonb,%s)
                 ON CONFLICT(ticket) DO UPDATE SET kind=EXCLUDED.kind,payload=EXCLUDED.payload,
@@ -173,7 +176,7 @@ class PostgresCoordination:
                 (ticket, kind, json.dumps(payload), now + ttl))
 
     def consume_ticket(self, ticket: str, kind: str) -> Optional[dict]:
-        with self.transaction() as cur:
+        with self.statement() as cur:
             cur.execute("""DELETE FROM wc_stream_tickets
                 WHERE ticket=%s AND kind=%s AND expires_at>%s RETURNING payload""",
                 (ticket, kind, time.time()))
@@ -315,7 +318,7 @@ class PostgresCoordination:
 
     def cache_get(self, key: str) -> Optional[dict]:
         now = time.time()
-        with self.transaction() as cur:
+        with self.statement() as cur:
             # Cache hits stay read-only: avoiding an UPDATE on every reviewed
             # move keeps navigation fast and prevents Postgres table bloat.
             cur.execute("SELECT payload FROM wc_analysis_cache WHERE cache_key=%s AND expires_at>%s",
@@ -325,7 +328,7 @@ class PostgresCoordination:
 
     def cache_put(self, key: str, payload: dict, ttl: int):
         now = time.time()
-        with self.transaction() as cur:
+        with self.statement() as cur:
             cur.execute("""INSERT INTO wc_analysis_cache(cache_key,payload,expires_at,accessed_at)
                 VALUES(%s,%s::jsonb,%s,%s) ON CONFLICT(cache_key) DO UPDATE SET
                 payload=EXCLUDED.payload,expires_at=EXCLUDED.expires_at,accessed_at=EXCLUDED.accessed_at""",

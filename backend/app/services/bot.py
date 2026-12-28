@@ -541,11 +541,12 @@ BOT_LEVELS = {
     "hard":     {"label": "Hard", "depth": 10, "seconds": 5.0, "nodes": 14_000,
                  "lines": 2, "spread": 7, "legacy": 4},
     "master":   {"label": "Master", "depth": 10, "seconds": 8.0, "nodes": 45_000, "legacy": 4},
-    # Grandmaster needs the Rust core (ENGINE_CORE=all): about 13x Master's
-    # search, which the Rust core does in a few seconds on the free instance.
-    # On the Python search the 8 s cap stops it first, so it still plays, just
-    # at about Master's strength.
-    "grandmaster": {"label": "Grandmaster", "depth": 10, "seconds": 8.0, "nodes": 600_000, "legacy": 4},
+    # Grandmaster needs the Rust core (ENGINE_CORE=all): about 4x Master's
+    # search, about 0.1 s of CPU, which is under a second on the free instance's
+    # throttled CPU. (600,000 took ~3 s there, and bot searches run one at a
+    # time, so every other bot game waited behind it.) On the Python search the
+    # 8 s cap stops it first, so it still plays, at about Master's strength.
+    "grandmaster": {"label": "Grandmaster", "depth": 10, "seconds": 8.0, "nodes": 200_000, "legacy": 4},
 }
 _LEVEL_DEFAULTS = {"lines": 1, "spread": 0, "any_move": 0.0, "miss_win": 0.0, "shallow": 0.0}
 # Sessions created before named levels stored only a number.
