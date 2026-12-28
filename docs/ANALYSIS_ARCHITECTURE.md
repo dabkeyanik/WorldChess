@@ -90,7 +90,7 @@ DATABASE_URL=postgresql://...:6543/...           # transaction-mode pooler
 DATABASE_SESSION_URL=postgresql://...:5432/...   # session-mode pooler
 ```
 
-## Game Review in the browser
+## Game Review, Studio and the eval bar in the browser
 
 Game Review runs in the player's browser when it can, so a review costs the server
 one small request instead of a minute of searching.
@@ -109,3 +109,16 @@ one small request instead of a minute of searching.
 - CI checks the port: `tools/compare.py review` grades random games both ways on
   fresh tables and requires every field to match, and the WebAssembly build must
   compile. The Docker image builds the core into the frontend.
+
+Studio and the eval bar use the same core (`frontend/src/engine/core.ts`, one Web
+Worker per use; a search the player has moved away from stops its worker):
+
+- A recorded position of a finished game is searched from the review plan, with no
+  further request. Branching from it fetches its full game state once
+  (`GET .../position-state?ply=N`).
+- Any other Studio position is converted by `POST /api/analysis/lab-position` (no
+  search) and searched with the core's `analyzejson` command, which answers with the
+  fields of `analyze_position` and the server's time per depth.
+  `tools/compare.py json` checks it against the server module.
+- Moves and legal moves in Studio still come from the server: they need the full
+  Python rules and cost little.

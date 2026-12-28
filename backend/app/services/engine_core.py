@@ -315,9 +315,7 @@ def review_plan(engine: GameEngine) -> dict:
         positions.append(snapshot())
         previous = actual
     return {
-        "profile": profile_spec(ae.JUDGE),
-        "config": [ae.REVIEW_DEPTH, ae.REVIEW_NODES, ae.AFTER_DEPTH, ae.AFTER_NODES, ae.DEEP_DEPTH,
-                   ae.DEEP_NODES, ae.SACRIFICE_MIN, ae.SEARCH_VERSION, ae.EVALUATION_VERSION],
+        **studio_settings(),
         "review_version": ae.REVIEW_VERSION,
         "calibration": "reversible-search-v1",
         "positions": positions,
@@ -343,3 +341,27 @@ def review_commands(plan: dict, table: str = "fixed") -> List[str]:
                  f"{int(ply['attacked'])} {positions[i]['position']} {positions[i + 1]['position']}"]
         out.append("\n".join(lines))
     return out
+
+
+# ---- Studio in the browser --------------------------------------------------------------
+
+def core_position(engine: GameEngine) -> dict:
+    """A position as the browser's copy of the core searches it: its text form and its
+    repetition history (what ``analyze`` sends the helper)."""
+    return {"position": encode(search_view(engine)),
+            "history": sorted(getattr(engine, "position_counts", {}) or ())}
+
+
+def studio_settings() -> dict:
+    """The judge profile and versions the browser's core needs to answer as
+    ``analysis_engine.analyze_position(judge=True)`` does."""
+    from . import analysis_engine as ae
+    return {"profile": profile_spec(ae.JUDGE),
+            "config": [ae.REVIEW_DEPTH, ae.REVIEW_NODES, ae.AFTER_DEPTH, ae.AFTER_NODES, ae.DEEP_DEPTH,
+                       ae.DEEP_NODES, ae.SACRIFICE_MIN, ae.SEARCH_VERSION, ae.EVALUATION_VERSION]}
+
+
+def studio_setup() -> List[str]:
+    """The commands that prepare a core for Studio searches (the browser sends the same)."""
+    settings = studio_settings()
+    return [f"profile judge {settings['profile']}", f"reviewconfig {' '.join(str(v) for v in settings['config'])}"]

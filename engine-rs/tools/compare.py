@@ -8,6 +8,8 @@
   python3 tools/compare.py service [count]   the server module's results equal analyze_position's
   python3 tools/compare.py review [games]    Game Review graded by the core (review.rs, as in the
                                              browser) equals analysis_engine.review_game's, move by move
+  python3 tools/compare.py json [count]      the core's analyzejson (Studio in the browser) equals
+                                             the server module's result, field for field
   python3 tools/compare.py search DEPTH      timing: Python's analysis search vs the Rust one
 Runs under CPython or PyPy.
 """
@@ -314,6 +316,45 @@ def service(count, seed=1):
     print(f"{done} results through the server module, {problems} disagreements")
     return problems
 
+def json_results(count, seed=1):
+    """`analyzejson`, as the browser's Studio asks it (position and history from the
+    server's lab-position), gives the server module's result (timings aside)."""
+    import json
+    from app.services import engine_core, analysis_engine as ae
+    os.environ["ENGINE_CORE_BIN"] = BIN
+    rust = subprocess.Popen([BIN], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+    rng = random.Random(seed)
+    countries = [c.value for c in Country]
+    done = problems = 0
+    try:
+        while done < count:
+            w, b = rng.sample(countries, 2)
+            e = new_game(w, b, rng)
+            for _ in range(rng.randrange(0, 50)):
+                moves = py_moves(e)
+                if e.game_over or not moves: break
+                e.make_move(_pick(e, moves, rng))
+            depth = 1 + done % 5
+            core = engine_core.core_position(e)
+            commands = engine_core.studio_setup() + [
+                f"history {len(core['history'])}", *core["history"],
+                f"analyzejson judge {depth} 5 0 400000 exact {core['position']} 60000"]
+            rust.stdin.write("\n".join(commands) + "\n")
+            for _ in range(2 + 1): rust.stdout.readline()     # profile, reviewconfig, history: ok
+            theirs = json.loads(rust.stdout.readline())
+            mine = engine_core.analyze(e, depth, 60, 5, False, 400000, True, table="exact")
+            done += 1
+            diff = sorted(k for k in set(mine) | set(theirs) if k not in TIMING_FIELDS and mine.get(k) != theirs.get(k))
+            if diff:
+                problems += 1
+                if problems <= 3:
+                    print(f"JSON {w}-{b} depth {depth}: " + "; ".join(f"{k}: {mine.get(k)!r} vs {theirs.get(k)!r}" for k in diff)[:1500])
+    finally:
+        rust.stdin.close()
+    print(f"{done} analyses as JSON, {problems} disagreements")
+    return problems
+
+
 def review(games, seed=1):
     """Game Review in the browser: the core's `grade` commands, fed the server's review plan,
     give the analyses review_game gives (both on fresh search tables, timings aside)."""
@@ -406,5 +447,6 @@ if __name__ == "__main__":
      "evals": lambda: sys.exit(1 if evals(int(sys.argv[2]) if len(sys.argv) > 2 else 1) else 0),
      "searches": lambda: sys.exit(1 if searches(int(sys.argv[2]) if len(sys.argv) > 2 else 40) else 0),
      "service": lambda: sys.exit(1 if service(int(sys.argv[2]) if len(sys.argv) > 2 else 14) else 0),
+     "json": lambda: sys.exit(1 if json_results(int(sys.argv[2]) if len(sys.argv) > 2 else 20) else 0),
      "review": lambda: sys.exit(1 if review(int(sys.argv[2]) if len(sys.argv) > 2 else 6) else 0),
      "perft": lambda: perft(int(sys.argv[2])), "search": lambda: search(int(sys.argv[2]))}[sys.argv[1]]()
