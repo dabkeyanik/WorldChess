@@ -105,15 +105,29 @@ curve (`GRADE_SCALE_CP` = 600). On the flatter curve every drop is about half as
 a lost rook would no longer count as a blunder; the grading thresholds were tuned on the
 steeper scale and stay with it.
 
+## Germany, Japan and Russia refitted (variant-eval-v6)
+
+Their 3,120 games (every pairing with any of the three, 40 games each, under the current
+rules) replaced their old ones, and the fit was run again on 6,760 games. Only these three
+countries' values were taken from it.
+
+| | Pawn | Knight | Bishop | Rook | Queen | King | Army |
+|---|---|---|---|---|---|---|---|
+| Germany | 140 | — | 286 | 488 | 992 | — | −137 |
+| Russia | 116 | 343 | 246 | 378 | 1302 | — | −291 |
+| Japan | 157 | — | 414 | — | 975 | — | −433 |
+
+Predicting each pairing's result from the starting position, the average error fell from
+16.3 to 14.4 points. Japan's results now beat the prediction by 9 points (21 before) and
+Russia's are on target (−3), but Germany is still underrated by 33 (37 before).
+
 ## Known limits
 
 - Germany is still underrated (from the start, its results beat the prediction by about
-  36 points on average) and Japan by 20: their exploding pieces' danger is a threat,
+  33 points on average) and Japan by 9: their exploding pieces' danger is a threat,
   which no single value per piece captures.
 - Some values partly stand in for a country's overall strength; the UK's army constant
   (+9 pawns) and USA and Vatican pawns at over 2 pawns each are the clearest cases.
-- The opening book was searched with the v4 values; the Learn page's evaluations come
-  from it until the book is rebuilt.
 - Everything was fitted on the engine's own Medium-level play. Human games, once there
   are enough of them, would be a better target.
 
