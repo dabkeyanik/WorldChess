@@ -1,44 +1,121 @@
-// Game Review in the player's browser, so a review costs the server nothing but the
-// review plan (no searching). Falls back to the server's review when this browser
-// cannot run it, or the core is not part of this build.
-import { gameAPI } from '../services/api';
+// Game Review, Studio and the eval bar in the player's browser (core.ts), so they cost
+// the server only small requests that do no searching: a game's review plan, a Studio
+// position in the core's form. Each function rejects if the browser cannot do the work,
+// and the caller then asks the server, as before.
+import { gameAPI, ReviewPlan } from '../services/api';
+import { Core, coreAvailable, historyInput, judgeSetup, Cancelled } from './core';
 
-// Built by `npm run build:core` (and in the Docker image); absent in other builds.
-const cores = import.meta.glob('./*.wasm', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
-const coreUrl = Object.values(cores)[0];
+export const browserReviewAvailable = coreAvailable;
+export { Cancelled };
 
-export const browserReviewAvailable = Boolean(coreUrl) && typeof WebAssembly === 'object' && typeof Worker === 'function';
-
+export type Game = { sessionId?: string; archiveGameId?: number };
 export type ReviewData = { analyses: unknown[]; calibration: string; search_version?: string; evaluation_version?: string };
 
-/** Reviews the game here; `onAnalysis` gets each move's analysis as it is ready (index 0
- *  is the start position). Rejects if the browser cannot, so the caller can ask the server. */
-export async function reviewInBrowser(
-  game: { sessionId?: string; archiveGameId?: number },
-  onAnalysis: (index: number, analysis: unknown) => void,
-  cancelled: () => boolean,
-): Promise<ReviewData> {
-  if (!browserReviewAvailable) throw new Error('browser review unavailable');
-  const plan = game.archiveGameId != null
-    ? await gameAPI.archivedReviewPlan(game.archiveGameId)
-    : await gameAPI.reviewPlan(game.sessionId!);
-  const worker = new Worker(new URL('./reviewWorker.ts', import.meta.url), { type: 'module' });
+const gameKey = (game: Game) => game.archiveGameId != null ? `archive:${game.archiveGameId}` : `session:${game.sessionId}`;
+const plans = new Map<string, Promise<ReviewPlan>>();
+
+/** A finished game's review plan, fetched once. */
+function planFor(game: Game): Promise<ReviewPlan> {
+  const key = gameKey(game);
+  let plan = plans.get(key);
+  if (!plan) {
+    plan = game.archiveGameId != null ? gameAPI.archivedReviewPlan(game.archiveGameId) : gameAPI.reviewPlan(game.sessionId!);
+    plan.catch(() => plans.delete(key));
+    plans.set(key, plan);
+  }
+  return plan;
+}
+
+const apply = (keys: Set<string>, step: { add: string[]; remove: string[] }) => {
+  const next = new Set(keys);
+  step.remove.forEach(k => next.delete(k));
+  step.add.forEach(k => next.add(k));
+  return next;
+};
+
+/** The repetition history at each position of a plan. */
+function histories(plan: ReviewPlan): Set<string>[] {
+  const out: Set<string>[] = [];
+  let keys = new Set<string>();
+  for (const step of plan.positions) { keys = apply(keys, step); out.push(keys) }
+  return out;
+}
+
+/** Reviews the game here; `onAnalysis` gets each analysis as it is ready (index 0 is the
+ *  start position). Runs on its own core so Studio stays responsive meanwhile. */
+export async function reviewInBrowser(game: Game, onAnalysis: (index: number, analysis: unknown) => void,
+                                      cancelled: () => boolean): Promise<ReviewData> {
+  if (!coreAvailable) throw new Error('browser review unavailable');
+  const plan = await planFor(game);
+  const keys = histories(plan);
+  const core = new Core(), setup = judgeSetup(plan);
   const analyses: unknown[] = [];
   try {
-    await new Promise<void>((resolve, reject) => {
-      const poll = window.setInterval(() => { if (cancelled()) { window.clearInterval(poll); reject(new Error('cancelled')) } }, 250);
-      worker.onmessage = (event: MessageEvent) => {
-        const message = event.data;
-        if (message.type === 'analysis') { analyses[message.index] = message.analysis; onAnalysis(message.index, message.analysis) }
-        else if (message.type === 'done') { window.clearInterval(poll); resolve() }
-        else { window.clearInterval(poll); reject(new Error(message.message)) }
-      };
-      worker.onerror = event => { window.clearInterval(poll); reject(new Error(event.message)) };
-      worker.postMessage({ url: coreUrl, plan });
-    });
+    for (let i = 0; i < plan.plies.length; i++) {
+      if (cancelled()) throw new Cancelled();
+      const ply = plan.plies[i];
+      const reply = (await core.run([
+        historyInput(keys[i]), historyInput(keys[i + 1], 'afterhistory'),
+        `grade judge fixed ${ply.move} ${+ply.book} ${+ply.recapture} ${+ply.attacked} ` +
+          `${plan.positions[i].position} ${plan.positions[i + 1].position}`,
+      ].join('\n'), setup)).split('\n');
+      const [before, after] = reply.slice(2);
+      if (!after?.startsWith('{') || !before.startsWith('{')) throw new Error(`core: ${reply.slice(2).join(' ')}`);
+      if (i === 0) { analyses[0] = JSON.parse(before); onAnalysis(0, analyses[0]) }
+      analyses[i + 1] = JSON.parse(after);
+      onAnalysis(i + 1, analyses[i + 1]);
+    }
   } finally {
-    worker.terminate();
+    core.stop();
   }
   const [searchVersion, evaluationVersion] = plan.config.slice(-2).map(String);
   return { analyses, calibration: plan.calibration, search_version: searchVersion, evaluation_version: evaluationVersion };
+}
+
+// ---- Studio and the eval bar --------------------------------------------------------
+
+const studio = new Core();
+/** The server's time per depth for Studio searches (_interactive_analysis_budget). */
+const BUDGET_MS: Record<number, number> = { 1: 180, 2: 450, 3: 1200, 4: 2500, 5: 5000 };
+
+async function search(position: string, history: Iterable<string>, depth: number,
+                      settings: { profile: string; config: (string | number)[] }, signal?: AbortSignal) {
+  const level = Math.max(1, Math.min(5, depth));
+  const reply = await studio.run(`${historyInput(history)}\nanalyzejson judge ${level} 5 0 - fixed ${position} ${BUDGET_MS[level]}`,
+                                 judgeSetup(settings), signal);
+  const json = reply.split('\n')[1];
+  if (!json?.startsWith('{')) throw new Error(`core: ${reply}`);
+  return JSON.parse(json);
+}
+
+/** A recorded position of a finished game (its `ply`), analyzed here. The result has no
+ *  engine_state: `positionState` gets it when the player branches from this position. */
+export async function analyzeRecordedPly(game: Game, depth: number, ply: number, signal?: AbortSignal) {
+  if (!coreAvailable) throw new Error('core unavailable');
+  const plan = await planFor(game);
+  if (ply < 0 || ply >= plan.positions.length) throw new Error('ply outside the plan');
+  return search(plan.positions[ply].position, histories(plan)[ply], depth, plan, signal);
+}
+
+export const positionState = (game: Game, ply: number) =>
+  game.archiveGameId != null ? gameAPI.archivedPositionState(game.archiveGameId, ply) : gameAPI.positionState(game.sessionId!, ply);
+
+type StudioPosition = Parameters<typeof gameAPI.labPosition>[0];
+const converted = new Map<string, Promise<Awaited<ReturnType<typeof gameAPI.labPosition>>>>();
+
+/** A Studio position analyzed here; the server only converts it to the core's form. */
+export async function analyzeStudioPosition(position: StudioPosition, depth: number, signal?: AbortSignal) {
+  if (!coreAvailable) throw new Error('core unavailable');
+  const { depth: _depth, analysis_key: _key, ...body } = position as StudioPosition & { depth?: number; analysis_key?: string };
+  const key = JSON.stringify(body);
+  let core = converted.get(key);
+  if (!core) {
+    core = gameAPI.labPosition(body);
+    core.catch(() => converted.delete(key));
+    if (converted.size >= 64) converted.delete(converted.keys().next().value!);
+    converted.set(key, core);
+  }
+  const ready = await core;
+  if (signal?.aborted) throw new Cancelled();
+  return search(ready.position, ready.history, depth, ready, signal);
 }
