@@ -89,3 +89,23 @@ Optional, for more than one web process:
 DATABASE_URL=postgresql://...:6543/...           # transaction-mode pooler
 DATABASE_SESSION_URL=postgresql://...:5432/...   # session-mode pooler
 ```
+
+## Game Review in the browser
+
+Game Review runs in the player's browser when it can, so a review costs the server
+one small request instead of a minute of searching.
+
+- `GET /api/session/{id}/review-plan` (and `/api/auth/games/{id}/review-plan` for
+  archived games) replays the game in Python and returns, without searching: every
+  position in the Rust core's text form, the changes to its repetition history, and
+  per move whether it is a book move, a recapture, or a move of an attacked piece,
+  plus the judge profile and the review settings (`engine_core.review_plan`).
+- The Rust core (engine-rs), built for WebAssembly, runs in a Web Worker
+  (`frontend/src/engine/reviewWorker.ts`) and grades each move with its `grade`
+  command (`engine-rs/src/review.rs`, a port of `analysis_engine.grade_move`),
+  posting each analysis as it is ready.
+- If the browser cannot (no WebAssembly, or the core is missing from the build),
+  or anything fails, the page asks the server for the review as before.
+- CI checks the port: `tools/compare.py review` grades random games both ways on
+  fresh tables and requires every field to match, and the WebAssembly build must
+  compile. The Docker image builds the core into the frontend.

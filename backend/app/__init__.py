@@ -118,11 +118,11 @@ async def readiness():
     return {"status": "ready", "checks": checks}
 
 FRONTEND_DIST = os.path.join(os.path.dirname(__file__), "..", "..", "frontend", "dist")
-# Vite names each built script and stylesheet after a hash of its contents
-# (index-2e4e2a86.js), so a name never changes meaning: browsers may keep it
+# Vite names each built script, stylesheet and WebAssembly module after a hash of
+# its contents (index-2e4e2a86.js), so a name never changes meaning: browsers may keep it
 # for a year without asking. Other files there (piece and board images) keep
 # their names across deploys, so they are kept a day and then rechecked.
-_HASHED_ASSET = re.compile(r"-[A-Za-z0-9_-]{8}\.(?:js|css)$")
+_HASHED_ASSET = re.compile(r"-[A-Za-z0-9_-]{8}\.(?:js|css|wasm)$")
 
 
 class _CachedStaticFiles(StaticFiles):

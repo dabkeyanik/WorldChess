@@ -266,3 +266,80 @@ def self_test() -> dict:
         raise RuntimeError(f"unexpected result: {result}")
     return {"engine": result["engine"], "depth": result["completed_depth"], "best_move": result["best_move"],
             "nodes": result["nodes"], "ms": result["elapsed_ms"], "program": binary()}
+
+
+# ---- Game Review in the browser --------------------------------------------------------
+
+def review_plan(engine: GameEngine) -> dict:
+    """What the browser's copy of the core needs to review a game (no searching here).
+
+    Every position of the game in the core's text form, with the changes to its
+    repetition history; and per move what needs the Python rules: whether it is a
+    book move, a recapture, or a move of a piece that was under attack. The core's
+    ``reviewconfig`` and ``grade`` commands do the rest (engine-rs/src/review.rs), with
+    the same settings and grading as ``analysis_engine.grade_move``.
+    """
+    from . import analysis_engine as ae, opening_book
+    from ..models.types import PieceType
+    replay = engine.fresh_replay()
+    keys: set = set()
+    positions, plies = [], []
+
+    def snapshot() -> dict:
+        nonlocal keys
+        now = set(getattr(replay, "position_counts", {}) or ())
+        entry = {"position": encode(search_view(replay)), "add": sorted(now - keys), "remove": sorted(keys - now)}
+        keys = now
+        return entry
+
+    positions.append(snapshot())
+    previous = None
+    for recorded, _ in engine.move_history:
+        actual = ae._match_recorded((m for p in replay.board.get_all_pieces(replay.current_player)
+                                     for m in replay.get_effective_legal_moves(p)), recorded)
+        if actual is None:
+            break
+        enemy = Color.BLACK if replay.current_player == Color.WHITE else Color.WHITE
+        promotion = actual.promotion_to if actual.promotion_to != PieceType.QUEEN else None
+        try:
+            attacked = replay.board.is_attacked(actual.from_pos, enemy)
+        except Exception:
+            attacked = True   # as _only_good_move: no "great" when unsure
+        plies.append({
+            "move": actual.from_pos.to_notation() + actual.to_pos.to_notation() + (promotion.value if promotion else ""),
+            "book": opening_book.is_book_move(replay, actual),
+            "recapture": bool(previous is not None and previous.is_capture and previous.to_pos == actual.to_pos),
+            "attacked": bool(attacked),
+        })
+        ae._apply_search_move(replay, actual)
+        positions.append(snapshot())
+        previous = actual
+    return {
+        "profile": profile_spec(ae.JUDGE),
+        "config": [ae.REVIEW_DEPTH, ae.REVIEW_NODES, ae.AFTER_DEPTH, ae.AFTER_NODES, ae.DEEP_DEPTH,
+                   ae.DEEP_NODES, ae.SACRIFICE_MIN, ae.SEARCH_VERSION, ae.EVALUATION_VERSION],
+        "review_version": ae.REVIEW_VERSION,
+        "calibration": "reversible-search-v1",
+        "positions": positions,
+        "plies": plies,
+    }
+
+
+def review_commands(plan: dict, table: str = "fixed") -> List[str]:
+    """The core commands that review a planned game: one ``grade`` per move.
+
+    Each item is the input for one call (history lines included); its reply is two
+    JSON lines, the analysis before the move and the one after it. The browser
+    builds the same input (frontend/src/engine/review.ts).
+    """
+    out = [f"profile judge {plan['profile']}\nreviewconfig {' '.join(str(v) for v in plan['config'])}"]
+    history: set = set()
+    positions = plan["positions"]
+    for i, ply in enumerate(plan["plies"]):
+        history = (history - set(positions[i]["remove"])) | set(positions[i]["add"])
+        after = (history - set(positions[i + 1]["remove"])) | set(positions[i + 1]["add"])
+        lines = [f"history {len(history)}", *sorted(history), f"afterhistory {len(after)}", *sorted(after),
+                 f"grade judge {table} {ply['move']} {int(ply['book'])} {int(ply['recapture'])} "
+                 f"{int(ply['attacked'])} {positions[i]['position']} {positions[i + 1]['position']}"]
+        out.append("\n".join(lines))
+    return out

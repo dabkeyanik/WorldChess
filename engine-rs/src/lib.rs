@@ -788,3 +788,19 @@ impl Position {
 }
 
 pub mod search;
+pub mod review;
+pub mod session;
+#[cfg(target_arch = "wasm32")]
+mod wasm;
+
+/// Milliseconds from a fixed point: the system clock natively, the page's clock
+/// (`performance.now`, passed in as `wc_now`) in a browser.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn now_ms() -> f64 {
+    use std::sync::OnceLock;
+    static START: OnceLock<std::time::Instant> = OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64() * 1000.0
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn now_ms() -> f64 { unsafe { wasm::wc_now() } }
