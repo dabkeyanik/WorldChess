@@ -1,4 +1,4 @@
-"""The seven named bot levels, their storage, and Beginner's deliberate mistakes."""
+"""The eight named bot levels, their storage, and Beginner's deliberate mistakes."""
 
 import asyncio
 import random
@@ -11,7 +11,7 @@ from app.models.types import Color, Country, Piece, PieceType, Position
 from app.services import bot
 from app.services.bot import BOT_LEVELS, _level, level_name, session_level
 
-ORDER = ["beginner", "easy", "casual", "medium", "tough", "hard", "master"]
+ORDER = ["beginner", "easy", "casual", "medium", "tough", "hard", "master", "grandmaster"]
 
 
 def test_levels_are_ordered_weakest_to_strongest():
@@ -100,7 +100,7 @@ def test_beginners_random_moves_never_hand_over_an_instant_win():
 
 
 def test_every_level_plays_a_legal_move(monkeypatch):
-    for name in ("hard", "master"):  # their real thinking time adds nothing here
+    for name in ("hard", "master", "grandmaster"):  # their real thinking time adds nothing here
         monkeypatch.setitem(BOT_LEVELS, name, {**BOT_LEVELS[name], "seconds": 0.3})
     engine = GameEngine(Country.FRANCE, Country.JAPAN, initial_time_seconds=10**6)
     for name in ORDER:
