@@ -3,13 +3,19 @@
     python scripts/build_opening_book.py build book.jsonl [workers]   # resumable; PyPy is about 2x faster
     python scripts/build_opening_book.py convert book.jsonl           # -> app/data/opening_book.json
 
-For each pairing of two different countries, searches the first 8 plies with the
-judge evaluation and keeps the moves within MARGIN of the best, WIDTH[ply] at most.
+For each pairing of two different countries, searches the first 16 plies (eight
+moves each side) with the judge evaluation. Every position lists up to LISTED
+moves within MARGIN of the best; the first WIDTH[ply] of them are followed
+further, so the tree branches early and then follows the best line. It uses the
+Rust core when it is built (engine-rs: cargo build --release): about 15 minutes
+on 8 cores, against days in Python.
 """
 import itertools, json, os, sys, time, types as _t
+os.environ.setdefault("ENGINE_CORE", "judge")
 
 BACKEND = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-WIDTH = [3, 2, 2, 1, 1, 1, 1, 1]   # book moves kept at each ply
+WIDTH = [3, 2, 2] + [1] * 13        # book moves followed at each ply
+LISTED = 3                          # book moves listed in each position
 MARGIN = 30                         # centipawns from the best move
 DEPTH, NODES, SECONDS = 7, 500_000, 120
 
@@ -50,10 +56,10 @@ def build(pair):
                 m = top["move"]
                 keep.append({"move": m["from"] + m["to"] + (m["promotion"] or ""),
                              "score": top["score_pawns"], "depth": result.get("completed_depth")})
-                if len(keep) >= width:
+                if len(keep) >= LISTED:
                     break
             book[" ".join(line)] = keep
-            following.extend(line + [k["move"]] for k in keep)
+            following.extend(line + [k["move"]] for k in keep[:width])
         frontier = following
     return {"white": white, "black": black, "book": book, "nodes": nodes,
             "seconds": round(time.time() - started, 1)}
