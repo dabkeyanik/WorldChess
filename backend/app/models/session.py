@@ -8,6 +8,7 @@ across multiple uvicorn workers.
 
 import json
 import logging
+import os
 import pickle
 import random
 import secrets
@@ -25,6 +26,14 @@ from .engine import GameEngine
 
 log = logging.getLogger(__name__)
 _ENGINE_JSON_MAGIC = b"WCJSON1\n"
+
+
+class StaleSession(Exception):
+    """Another server wrote the game since this one last read it (SESSION_CACHE=local).
+
+    Nothing was saved. The caller's cached copy is dropped, so the next request
+    reads the game from the database again.
+    """
 
 
 # ---------------------------------------------------------------------------
@@ -299,10 +308,22 @@ CREATE TABLE IF NOT EXISTS game_sessions (
 
 
 class SessionManager:
-    """In-memory session cache with Postgres write-through persistence."""
+    """In-memory session cache with Postgres write-through persistence.
 
-    def __init__(self, dsn: Optional[str] = None):
+    With ``SESSION_CACHE=local`` (one server process, as on Render's free
+    plan) this process's copy of a game is the current one: a reload rebuilds
+    the session from the last row this process read or wrote, without a trip
+    to the database, and every write is conditional on the row not having
+    changed since (``updated_at``). If another server did write it, as can
+    happen for a moment while a deploy hands over, the write is refused with
+    ``StaleSession`` and the game is read again on the next request.
+    """
+
+    def __init__(self, dsn: Optional[str] = None, local: Optional[bool] = None):
         self.sessions: Dict[str, GameSession] = {}
+        self.local = (os.environ.get("SESSION_CACHE") == "local") if local is None else local
+        # session id -> (meta JSON, engine bytes, updated_at) last read or written
+        self._rows: Dict[str, tuple] = {}
         self._dsn = dsn
         self._conn = None
         self._conn_used = 0.0
@@ -357,13 +378,12 @@ class SessionManager:
                 # Historical games live in wc_games. Only recent live-session
                 # rows belong in RAM; loading the entire table on every worker
                 # made memory usage grow forever with the site's history.
-                cur.execute("""SELECT meta, engine_state FROM game_sessions
+                cur.execute("""SELECT meta, engine_state, updated_at FROM game_sessions
                     WHERE updated_at >= NOW() - INTERVAL '2 hours'""")
                 rows = cur.fetchall()
-            for meta_raw, engine_bytes in rows:
+            for meta_raw, engine_bytes, updated_at in rows:
                 try:
-                    meta = meta_raw if isinstance(meta_raw, dict) else json.loads(meta_raw)
-                    s = _session_from_row(meta, engine_bytes)
+                    s = self._remember_row(meta_raw, engine_bytes, updated_at)
                     self.sessions[s.session_id] = s
                 except Exception as e:
                     log.warning("Skipping unloadable session: %s", e)
@@ -379,20 +399,52 @@ class SessionManager:
             conn = self._get_conn()
             with conn.cursor() as cur:
                 cur.execute(
-                    "SELECT meta, engine_state FROM game_sessions WHERE session_id = %s",
+                    "SELECT meta, engine_state, updated_at FROM game_sessions WHERE session_id = %s",
                     (session_id,),
                 )
                 row = cur.fetchone()
             if not row:
+                self._rows.pop(session_id, None)
                 return None
-            meta_raw, engine_bytes = row
-            meta = meta_raw if isinstance(meta_raw, dict) else json.loads(meta_raw)
-            s = _session_from_row(meta, engine_bytes)
+            s = self._remember_row(*row)
             self.sessions[session_id] = s
             return s
         except Exception as e:
             log.error("Failed to load session %s from Postgres: %s", session_id, e)
             return None
+
+    def _remember_row(self, meta_raw, engine_bytes, updated_at) -> GameSession:
+        """Decode a row and keep it as this process's last known copy.
+
+        A read that started before one of this process's own writes finished
+        can return the older row; the newer copy is kept and returned instead.
+        """
+        meta_json = json.dumps(meta_raw) if isinstance(meta_raw, dict) else meta_raw
+        raw = bytes(engine_bytes) if engine_bytes is not None else None
+        sid = json.loads(meta_json)["session_id"]
+        known = self._rows.get(sid)
+        if known and known[2] is not None and updated_at is not None and known[2] > updated_at:
+            meta_json, raw, updated_at = known
+        s = _session_from_row(json.loads(meta_json), raw)
+        self._rows[sid] = (meta_json, raw, updated_at)
+        return s
+
+    def _from_memory(self, session_id: str) -> Optional[GameSession]:
+        """A fresh session object from the last row known here (local mode)."""
+        row = self._rows.get(session_id)
+        if row is None:
+            return None
+        meta_json, raw, _ = row
+        try:
+            return _session_from_row(json.loads(meta_json), raw)
+        except Exception as e:
+            log.warning("Could not rebuild session %s from memory: %s", session_id, e)
+            return None
+
+    def forget(self, session_id: str) -> None:
+        """Drop this process's copies so the next request reads the database."""
+        self.sessions.pop(session_id, None)
+        self._rows.pop(session_id, None)
 
     # ── Persistence ────────────────────────────────────────────────────────
 
@@ -400,11 +452,14 @@ class SessionManager:
         """Write one session to Postgres (called within an active connection)."""
         try:
             meta_json = json.dumps(_meta_dict(s))
-            engine_bytes = None
+            engine_bytes = raw = None
             if s.engine:
                 payload = json.dumps(s.engine.to_persistence_dict(), separators=(",", ":"))
-                engine_bytes = Binary(_ENGINE_JSON_MAGIC + payload.encode("utf-8"))
+                raw = _ENGINE_JSON_MAGIC + payload.encode("utf-8")
+                engine_bytes = Binary(raw)
             conn = self._get_conn()
+            # Local mode: write only over the row this process last saw.
+            expected = self._rows.get(s.session_id, (None, None, None))[2] if self.local else None
             with conn.cursor() as cur:
                 cur.execute(
                     """
@@ -414,9 +469,19 @@ class SessionManager:
                         SET meta         = EXCLUDED.meta,
                             engine_state = EXCLUDED.engine_state,
                             updated_at   = NOW()
+                        WHERE %s::timestamptz IS NULL OR game_sessions.updated_at = %s::timestamptz
+                    RETURNING updated_at
                     """,
-                    (s.session_id, meta_json, engine_bytes),
+                    (s.session_id, meta_json, engine_bytes, expected, expected),
                 )
+                row = cur.fetchone()
+            if row is None:
+                log.warning("Session %s changed on another server; not saved", s.session_id)
+                self.forget(s.session_id)
+                raise StaleSession(s.session_id)
+            self._rows[s.session_id] = (meta_json, raw, row[0])
+        except StaleSession:
+            raise
         except Exception as e:
             log.error("Failed to persist session %s: %s", s.session_id, e)
 
@@ -505,18 +570,17 @@ class SessionManager:
             with conn.cursor() as cur:
                 cur.execute(
                     """
-                    SELECT meta, engine_state FROM game_sessions
+                    SELECT meta, engine_state, updated_at FROM game_sessions
                     WHERE meta->>'status' = 'playing'
                       AND meta->>'bot_color' IS NULL
                     """
                 )
                 rows = cur.fetchall()
             result = []
-            for meta_raw, engine_bytes in rows:
+            for meta_raw, engine_bytes, updated_at in rows:
                 try:
-                    meta = meta_raw if isinstance(meta_raw, dict) else json.loads(meta_raw)
-                    sid = meta["session_id"]
-                    s = _session_from_row(meta, engine_bytes)
+                    s = self._remember_row(meta_raw, engine_bytes, updated_at)
+                    sid = s.session_id
                     self.sessions[sid] = s
                     result.append(s)
                 except Exception as e:
@@ -526,10 +590,19 @@ class SessionManager:
             log.error("Failed to query active sessions: %s", e)
             return list(self.sessions.values())
 
-    def reload_from_db(self, session_id: str) -> Optional["GameSession"]:
-        """Force-reload a session from Postgres, replacing the in-memory cache entry."""
+    def reload_from_db(self, session_id: str, fresh: bool = False) -> Optional["GameSession"]:
+        """A fresh copy of the session's last saved state, replacing the cache entry.
+
+        Read from Postgres, or in local mode from this process's last known row
+        (no network trip) unless ``fresh`` asks for the database.
+        """
         if not self._dsn:
             return self.sessions.get(session_id)
+        if self.local and not fresh:
+            s = self._from_memory(session_id)
+            if s is not None:
+                self.sessions[session_id] = s
+                return s
         return self._load_one(session_id)
 
     def create_session(self) -> GameSession:
@@ -548,6 +621,7 @@ class SessionManager:
         existed = session_id in self.sessions
         if existed:
             del self.sessions[session_id]
+        self._rows.pop(session_id, None)
         self._delete_from_db(session_id)
         return existed
 
@@ -566,6 +640,7 @@ class SessionManager:
         ]
         for sid in stale:
             del self.sessions[sid]
+            self._rows.pop(sid, None)
         if stale:
             log.info("Cleaned up %d stale session(s)", len(stale))
             try:

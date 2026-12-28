@@ -297,7 +297,7 @@ def _locked_session(session_id: str, *, require_engine: bool = False,
     ``session_manager.save(session)`` on the yielded object, so concurrent
     actions are serialized and no change is written over a stale copy.
     """
-    with coordination.advisory_lock(f"session:{session_id}", timeout=wait) as acquired:
+    with coordination.session_lock(f"session:{session_id}", timeout=wait) as acquired:
         if not acquired:
             raise HTTPException(status_code=409, detail="Another game action is already processing")
         session = session_manager.reload_from_db(session_id)
@@ -325,8 +325,10 @@ def _sync_engine_result(session):
 
 @asynccontextmanager
 async def _session_mutation_lock(session_id: str, wait: float = _LOCK_WAIT_SECONDS):
-    """Serialize game mutations across Uvicorn workers (async endpoints)."""
-    lock = coordination.advisory_lock(f"session:{session_id}", timeout=wait)
+    """Serialize game mutations across Uvicorn workers (async endpoints).
+
+    In local mode (one server process) the lock is in memory."""
+    lock = coordination.session_lock(f"session:{session_id}", timeout=wait)
     acquired = await asyncio.to_thread(lock.__enter__)
     if not acquired:
         await asyncio.to_thread(lock.__exit__, None, None, None)
@@ -439,8 +441,10 @@ async def stream_session(request: Request, session_id: str, ticket: str):
             else:
                 yield ": ping\n\n"
                 continue
-            # Reload from Postgres so cross-worker updates are always fresh.
-            session = await asyncio.to_thread(session_manager.reload_from_db, session_id)
+            # Another server's update is read from Postgres; this process's own
+            # is already in memory (SESSION_CACHE=local).
+            session = await asyncio.to_thread(session_manager.reload_from_db, session_id,
+                                              not coordination.published_here(channel, event_id))
             if not session:
                 yield "event: cancelled\ndata: {}\n\n"
                 break
