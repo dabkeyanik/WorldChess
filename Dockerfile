@@ -1,19 +1,23 @@
+# ── The Rust search core (engine-rs) ──────────────────────────────────────────
+# An exact port of the Python search, run as a helper process. It is used only
+# when ENGINE_CORE asks for it (see backend/app/services/engine_core.py). The
+# same core, built for WebAssembly, reviews games in the players' browsers
+# (frontend/src/engine/browserReview.ts).
+FROM rust:1-slim-bookworm AS core-builder
+WORKDIR /build
+RUN rustup target add wasm32-unknown-unknown
+COPY engine-rs/Cargo.toml ./
+COPY engine-rs/src ./src
+RUN cargo build --release && cargo build --release --target wasm32-unknown-unknown --lib
+
 # ── Stage 1: build the frontend ───────────────────────────────────────────────
 FROM node:20-slim AS frontend-builder
 WORKDIR /app/frontend
 COPY frontend/package*.json ./
 RUN npm ci
 COPY frontend/ ./
+COPY --from=core-builder /build/target/wasm32-unknown-unknown/release/worldchess_core.wasm src/engine/worldchess-core.wasm
 RUN npm run build
-
-# ── The Rust search core (engine-rs) ──────────────────────────────────────────
-# An exact port of the Python search, run as a helper process. It is used only
-# when ENGINE_CORE asks for it (see backend/app/services/engine_core.py).
-FROM rust:1-slim-bookworm AS core-builder
-WORKDIR /build
-COPY engine-rs/Cargo.toml ./
-COPY engine-rs/src ./src
-RUN cargo build --release
 
 # ── PyPy for the bot worker ───────────────────────────────────────────────────
 # Bot searches run in a separate process (backend/bot_worker.py) that needs

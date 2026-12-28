@@ -9,3 +9,6 @@ __pycache__/
 *.egg-info/
 .DS_Store
 venv/
+
+# The Rust core built for browsers (npm run build:core; the Docker image builds it)
+frontend/src/engine/*.wasm

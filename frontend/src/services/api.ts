@@ -7,6 +7,15 @@ import { BotLevel, DEFAULT_BOT_LEVEL } from '../botLevels';
 const API_BASE_URL = import.meta.env.VITE_API_URL || '/api';
 const seatTokenKey = (sessionId: string) => `worldchess_seat_token_${sessionId}`;
 
+export type ReviewPlan = {
+  profile: string;
+  config: (string | number)[];
+  review_version: number;
+  calibration: string;
+  positions: { position: string; add: string[]; remove: string[] }[];
+  plies: { move: string; book: boolean; recapture: boolean; attacked: boolean }[];
+};
+
 export function getSeatToken(sessionId: string): string | null {
   return localStorage.getItem(seatTokenKey(sessionId));
 }
@@ -72,6 +81,17 @@ class GameAPI {
   async reviewSession(sessionId: string) {
     const response = await this.api.get(`/session/${sessionId}/review`);
     return response.data as { analyses: unknown[]; calibration: string };
+  }
+
+  /** What the browser needs to review a finished game itself (engine/browserReview.ts). */
+  async reviewPlan(sessionId: string) {
+    const response = await this.api.get(`/session/${sessionId}/review-plan`);
+    return response.data as ReviewPlan;
+  }
+
+  async archivedReviewPlan(gameId: number) {
+    const response = await this.api.get(`/auth/games/${gameId}/review-plan`);
+    return response.data as ReviewPlan;
   }
 
   async reviewArchivedGame(gameId: number) {

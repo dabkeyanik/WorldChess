@@ -2,7 +2,10 @@
 name = "worldchess-core"
 version = "0.1.0"
 edition = "2021"
-description = "Prototype: World Chess move generation and search in Rust (Normal, UK, Germany)"
+description = "World Chess rules, search and Game Review grading in Rust (the server's helper and the browser build)"
+
+[lib]
+crate-type = ["rlib", "cdylib"]
 
 [profile.release]
 opt-level = 3
