@@ -2,7 +2,7 @@
 
 The search core for all 15 countries: legal moves and move effects (`src/lib.rs`) and
 the analysis search (`src/search.rs`). Phases 1–3 of the port (see the plan below).
-The server uses it for Game Review, Position Studio and the evaluation bar.
+The server uses it for the bots, Game Review, Position Studio and the evaluation bar.
 
 ## Using it from the server
 
@@ -13,8 +13,8 @@ The server uses it for Game Review, Position Studio and the evaluation bar.
 | `ENGINE_CORE` | Rust core used for |
 |---|---|
 | `python` | nothing |
-| `judge` (the image's default) | Game Review, Position Studio, the evaluation bar |
-| `all` | those, and the bots |
+| `judge` | Game Review, Position Studio, the evaluation bar |
+| `all` (the image's default) | those, and the bots |
 
 If the core is missing, crashes or answers wrongly, that search runs in Python
 instead, and the core isn't tried again for a minute. The Docker image builds the
@@ -66,7 +66,8 @@ once happened with the UK king's castle and its slide; the UK can no longer cast
 3. **Connected to the server, switched off.** Done, as a helper program (see above)
    rather than a PyO3 module: no new libraries, and the same under PyPy.
 4. **Review and Studio on the Rust core** (`ENGINE_CORE=judge`). Done; same depth, faster.
-5. Bots on the Rust core (`ENGINE_CORE=all`); keep or raise their strength.
+5. **Bots on the Rust core** (`ENGINE_CORE=all`). Done, at the same strength: every level
+   keeps its position budget, so it plays the same moves, sooner.
 6. Optional: Review and Studio in the browser (WebAssembly).
 
 Not ported: the endgame terms, which are switched off in Python (`ENDGAME_TERMS`); the
