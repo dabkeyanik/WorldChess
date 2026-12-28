@@ -45,6 +45,91 @@ class GameEngine:
         self.untimed: bool = False
         self.position_counts: Dict[str, int] = {}
         self.position_counts[self._repetition_key()] = 1
+        # Colombia's hidden setup, kept so replays (review, analysis) rebuild it:
+        # each Colombia side's target square at the start, and every Cartel Boss
+        # choice with the number of moves played when it was made. None for a
+        # game saved before this was kept: replays then infer it.
+        self.cartel_setup: Optional[Dict[str, Dict]] = {
+            rules.color.value: {"target": self._position_data(rules.target_square), "boss": []}
+            for rules in (self.white_rules, self.black_rules) if hasattr(rules, "cartel_boss")
+        }
+
+    def choose_cartel_boss(self, color: Color, piece: Piece) -> None:
+        """Designate a Colombia side's Cartel Boss, and record the choice for replays."""
+        rules = self.white_rules if color == Color.WHITE else self.black_rules
+        setup = getattr(self, "cartel_setup", None)
+        if setup is not None:
+            setup.setdefault(color.value, {"target": None, "boss": []})["boss"].append(
+                {"ply": len(self.move_history), "square": piece.position.to_notation()})
+        rules.set_cartel_boss(piece)
+
+    def apply_cartel_choices(self, ply: int) -> bool:
+        """On a replay after ``ply`` moves: designate the Cartel Boss the game chose then."""
+        changed = False
+        for rules in (self.white_rules, self.black_rules):
+            if not hasattr(rules, "cartel_boss"):
+                continue
+            for choice in ((getattr(self, "cartel_setup", None) or {}).get(rules.color.value) or {}).get("boss", []):
+                if choice["ply"] != ply:
+                    continue
+                piece = self.board.get_piece(Position.from_notation(choice["square"]))
+                if piece and piece.color == rules.color and piece.type not in (PieceType.QUEEN, PieceType.KING):
+                    rules.set_cartel_boss(piece)
+                    changed = True
+        return changed
+
+    def _infer_cartel_setup(self) -> Dict[str, Dict]:
+        """Colombia's setup for a game saved before it was recorded, as far as it can be known.
+
+        The target is the saved one while it stands; once reached, the move that
+        turned the Boss into a queen shows it. The Boss is followed back to where
+        it stood before its side's first move, which is when the game asks for it.
+        A Boss that was captured cannot be found.
+        """
+        setup: Dict[str, Dict] = {}
+        moves = [move for move, _ in self.move_history]
+        log = self.move_log
+        for rules in (self.white_rules, self.black_rules):
+            if not hasattr(rules, "cartel_boss"):
+                continue
+            color = rules.color
+            target = rules.target_square.to_notation() if rules.target_square else None
+            boss_square, boss_ply = None, len(moves)
+            if rules.cartel_boss is not None:
+                boss_square = rules.cartel_boss.position.to_notation()
+            elif target is None:
+                previous = self._initial_snapshot
+                for i, entry in enumerate(log[:len(moves)]):
+                    before = {p["position"]: p for p in previous}
+                    after = {p["position"]: p for p in entry.get("pieces", [])}
+                    mover = before.get(entry.get("from"))
+                    landed = after.get(entry.get("to"))
+                    if (mover and mover["color"] == color.value
+                            and mover["type"] not in (PieceType.QUEEN.value, PieceType.PAWN.value)
+                            and landed and landed["type"] == PieceType.QUEEN.value):
+                        target, boss_square, boss_ply = entry["to"], entry["from"], i
+                        break
+                    previous = entry.get("pieces", [])
+            choices = []
+            if boss_square:
+                origin = self._trace_back(boss_square, boss_ply)
+                first = 0 if color == Color.WHITE else 1
+                if origin:
+                    choices.append({"ply": min(first, len(moves)), "square": origin})
+            setup[color.value] = {"target": target, "boss": choices}
+        return setup
+
+    def _trace_back(self, square: str, ply: int) -> Optional[str]:
+        """Where the piece standing on ``square`` after ``ply`` moves started the game."""
+        replay = self.fresh_replay(cartel=False)
+        replay.untimed = True
+        origins = {id(p): p.position.to_notation()
+                   for color in (Color.WHITE, Color.BLACK) for p in replay.board.get_all_pieces(color)}
+        for move, _ in self.move_history[:ply]:
+            if not replay.make_move(Move(move.from_pos, move.to_pos, move.promotion_to)):
+                return None
+        piece = replay.board.get_piece(Position.from_notation(square))
+        return origins.get(id(piece)) if piece else None
 
     def __getstate__(self) -> Dict:
         """Pickle: bake in elapsed time so the clock survives a restart."""
@@ -184,6 +269,7 @@ class GameEngine:
             "position_counts": self.position_counts,
             "white_rules": self._rules_persistence(self.white_rules),
             "black_rules": self._rules_persistence(self.black_rules),
+            "cartel_setup": getattr(self, "cartel_setup", None),
         }
 
     @classmethod
@@ -251,16 +337,20 @@ class GameEngine:
                         rules.poisoned.append({"piece": piece, "expiry": entry["expiry"],
                                                "cure_rank": entry["cure_rank"],
                                                "left_home": entry.get("left_home", True)})
+        engine.cartel_setup = data.get("cartel_setup")
         engine.position_counts = dict(data.get("position_counts", {}))
         if not engine.position_counts:
             engine.position_counts[engine._repetition_key()] = 1
         return engine
 
-    def fresh_replay(self) -> "GameEngine":
+    def fresh_replay(self, cartel: bool = True) -> "GameEngine":
         """A new engine at this game's starting position, for replaying its moves.
 
         It starts from the stored starting pieces, not from today's setup, so a
         game played before a country's setup changed still replays correctly.
+        Colombia's target squares and any Cartel Boss chosen before the first move
+        are the game's own; a replay calls ``apply_cartel_choices(ply)`` after each
+        move for a Boss chosen later.
         """
         replay = GameEngine(self.white_country, self.black_country,
                             getattr(self, "initial_time_seconds", 900),
@@ -274,6 +364,19 @@ class GameEngine:
                     Position.from_notation(item["position"]),
                     has_moved=bool(item.get("has_moved"))))
             replay._initial_snapshot = replay._get_pieces_snapshot()
+        if cartel and replay.cartel_setup:
+            setup = getattr(self, "cartel_setup", None)
+            if setup is None:
+                setup = self._infer_cartel_setup()
+            replay.cartel_setup = json.loads(json.dumps(setup))
+            for rules in (replay.white_rules, replay.black_rules):
+                if hasattr(rules, "target_square"):
+                    target = (setup.get(rules.color.value) or {}).get("target")
+                    if target:
+                        rules.target_square = Position.from_notation(target)
+            # As in the game: the start is counted before a Boss is chosen.
+            replay.position_counts = {replay._repetition_key(): 1}
+            replay.apply_cartel_choices(0)
         return replay
 
     def _get_pieces_snapshot(self) -> List[Dict]:

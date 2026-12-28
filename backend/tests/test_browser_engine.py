@@ -19,9 +19,9 @@ def _game(seed: int, white: Country, black: Country, plies: int) -> GameEngine:
 
 
 def test_plan_positions_are_the_recorded_plies():
-    # Not Colombia: a replay draws a new random target square (rules.py), so two replays differ.
     for seed, white, black in ((1, Country.GERMANY, Country.JAPAN), (2, Country.UK, Country.NORMAL),
-                               (3, Country.FRANCE, Country.JAPAN)):
+                               (3, Country.FRANCE, Country.JAPAN), (4, Country.COLOMBIA, Country.JAPAN),
+                               (5, Country.UK, Country.COLOMBIA)):
         engine = _game(seed, white, black, 24)
         plan = engine_core.review_plan(engine)
         assert len(plan["positions"]) == len(engine.move_history) + 1 == len(plan["plies"]) + 1
