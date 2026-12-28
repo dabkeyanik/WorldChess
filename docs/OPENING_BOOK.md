@@ -6,24 +6,26 @@ book). `backend/app/services/opening_book.py` reads it.
 
 ## What it holds
 
-For each pairing the builder searched the first four moves of each side (8 plies)
+For each pairing the builder searched the first eight moves of each side (16 plies)
 from the standard start, with the **judge** evaluation (the per-country values
 Game Review uses), at depth 7 with up to 500,000 nodes per position.
 
-At each ply it kept every move within **0.30 pawns** of the best, up to a width
-of 3, 2, 2, 1, 1, 1, 1, 1 moves for plies 1 to 8. So each pairing has up to three
-first moves, two replies to each, two answers to those, and then one main line.
+Every position lists up to three moves within **0.30 pawns** of the best, so a
+bot can vary its play and Review calls any of them Book. The tree follows 3, 2
+and 2 of them at plies 1 to 3 and then the best one to ply 16: each pairing has
+up to twelve lines, each sixteen half-moves long, with the close alternatives
+listed at every move along them.
 
 | | |
 |---|---|
 | Pairings | 210 |
-| Positions | 13,169 (15 to 70 per pairing, median 70) |
-| File size | about 570 KB, about 4.5 MB in memory |
+| Positions | 31,520 (16 to 166 per pairing, median 166) |
+| File size | about 2.5 MB, about 28 MB in memory with the Learn lines |
 | Search depth | median 7 |
 
 A pairing has fewer positions when one side has only a single good move, or when
-a game ends inside the first eight plies (a royal piece captured or blown up).
-The smallest books are Japan v Vatican City, Mexico v Saudi Arabia and Japan v UK.
+a game ends inside the first sixteen plies (a royal piece captured or blown up).
+The smallest books are Mexico v Japan, Mexico v Saudi Arabia and Japan v Vatican City.
 
 Positions are keyed by the moves played, in UCI notation (`"e2e4 e7e5"`). A game
 that started from another setup — a hand-made Studio position, or a game played
@@ -53,9 +55,9 @@ python3 scripts/build_opening_book.py convert /tmp/book.jsonl
 ```
 
 With the Rust core built (`cd engine-rs && cargo build --release`) and
-`ENGINE_CORE=judge` set, a pairing takes about 20 seconds and all 210 about 10
-minutes on 8 cores; the v6 book was built that way. In Python alone a pairing
-takes about 9 minutes under PyPy, and the full book ran overnight. Two builds are not identical: the search's time check makes the choice between moves within the
+`ENGINE_CORE=judge` (the script's default), a pairing takes about 45 seconds and
+all 210 about 25 minutes on 8 cores. In Python alone the old eight-ply book took
+about 9 minutes a pairing under PyPy and ran overnight; this one would take days. Two builds are not identical: the search's time check makes the choice between moves within the
 0.30 margin vary slightly from run to run, but the best move rarely changes.
 
 ## The Learn page
@@ -72,8 +74,9 @@ cd backend
 python3 scripts/build_openings.py
 ```
 
-Each main line then goes on four more moves (eight half-moves) with the engine's
-best play, and gets up to three variations: at the book moves after the
+Each main line follows the book for sixteen half-moves (a line the book ends
+early goes on to sixteen with the engine's best play), and gets up to three
+variations: at the book moves after the
 opening's first, the engine's best alternatives (no more than a pawn worse for
 the side playing them) are played out sixteen half-moves with its best play, and
 noted like the main line. The page lists them under the moves and offers them at
