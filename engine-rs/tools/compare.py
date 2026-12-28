@@ -6,6 +6,8 @@
   python3 tools/compare.py evals [games]     evaluations and repetition keys agree (both profiles)
   python3 tools/compare.py searches [count]  whole searches agree exactly: scores, lines, counters
   python3 tools/compare.py service [count]   the server module's results equal analyze_position's
+  python3 tools/compare.py review [games]    Game Review graded by the core (review.rs, as in the
+                                             browser) equals analysis_engine.review_game's, move by move
   python3 tools/compare.py search DEPTH      timing: Python's analysis search vs the Rust one
 Runs under CPython or PyPy.
 """
@@ -312,6 +314,62 @@ def service(count, seed=1):
     print(f"{done} results through the server module, {problems} disagreements")
     return problems
 
+def review(games, seed=1):
+    """Game Review in the browser: the core's `grade` commands, fed the server's review plan,
+    give the analyses review_game gives (both on fresh search tables, timings aside)."""
+    import functools, json
+    from app.services import engine_core, analysis_engine as ae
+    os.environ["ENGINE_CORE_BIN"] = BIN
+    os.environ["ENGINE_CORE"] = "judge"
+    real = engine_core.analyze
+    engine_core.analyze = functools.partial(real, table="exact")
+    rust = subprocess.Popen([BIN], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+    rng = random.Random(seed)
+    countries = [c.value for c in Country]
+    plies = problems = 0
+    grades = {}
+    py_seconds = rust_seconds = 0.0
+    try:
+        for g in range(games):
+            w, b = rng.sample(countries, 2)
+            e = new_game(w, b, rng)
+            for _ in range(rng.randrange(10, 60)):
+                moves = py_moves(e)
+                if e.game_over or not moves: break
+                e.make_move(_pick(e, moves, rng))
+            ae._CACHE.clear()
+            started = time.time()
+            mine = ae.review_game(e)["analyses"]
+            py_seconds += time.time() - started
+            started = time.time()
+            commands = engine_core.review_commands(engine_core.review_plan(e), table="exact")
+            rust.stdin.write(commands[0] + "\n")
+            for _ in commands[0].split("\n"): rust.stdout.readline()
+            theirs = []
+            for i, command in enumerate(commands[1:]):
+                rust.stdin.write(command + "\n")
+                rust.stdout.readline(); rust.stdout.readline()   # `history` and `afterhistory`: ok
+                before, after = rust.stdout.readline(), rust.stdout.readline()
+                if i == 0: theirs.append(json.loads(before))
+                theirs.append(json.loads(after))
+            rust_seconds += time.time() - started
+            for i, (m, t) in enumerate(zip(mine, theirs)):
+                plies += 1
+                quality = (m.get("move_quality") or {}).get("classification")
+                grades[quality] = grades.get(quality, 0) + 1
+                diff = sorted(k for k in set(m) | set(t) if k not in TIMING_FIELDS | {"cache_hit"} and m.get(k) != t.get(k))
+                if diff or len(mine) != len(theirs):
+                    problems += 1
+                    if problems <= 4:
+                        print(f"REVIEW {w}-{b} analysis {i}: " + "; ".join(f"{k}: {m.get(k)!r} vs {t.get(k)!r}" for k in diff)[:1500])
+    finally:
+        engine_core.analyze = real
+        rust.stdin.close()
+    print(f"{plies} analyses in {games} games, {problems} disagreements; grades {grades}; "
+          f"python (Rust searches) {py_seconds:.1f}s, core alone {rust_seconds:.1f}s")
+    return problems
+
+
 def py_perft(pos, d):
     if d == 0 or pos.engine.game_over: return 1
     n = 0
@@ -348,4 +406,5 @@ if __name__ == "__main__":
      "evals": lambda: sys.exit(1 if evals(int(sys.argv[2]) if len(sys.argv) > 2 else 1) else 0),
      "searches": lambda: sys.exit(1 if searches(int(sys.argv[2]) if len(sys.argv) > 2 else 40) else 0),
      "service": lambda: sys.exit(1 if service(int(sys.argv[2]) if len(sys.argv) > 2 else 14) else 0),
+     "review": lambda: sys.exit(1 if review(int(sys.argv[2]) if len(sys.argv) > 2 else 6) else 0),
      "perft": lambda: perft(int(sys.argv[2])), "search": lambda: search(int(sys.argv[2]))}[sys.argv[1]]()

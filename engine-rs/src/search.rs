@@ -292,6 +292,9 @@ type Scored = Result<(i32, Vec<Move>), Expired>;
 
 fn child(p: &Position, m: Move) -> Position { let mut c = *p; c.make(m); c }
 
+/// `_ordered(position, moves)`: best first, without table, killer or history hints.
+pub fn order(p: &Position, moves: &mut Vec<Move>) { ordered(p, moves, None, None, None) }
+
 fn quiescence(ctx: &mut Ctx, p: &Position, mut alpha: i32, mut beta: i32, ply: i32, qply: i32) -> Scored {
     ctx.tick(ply)?;
     ctx.qnodes += 1;
