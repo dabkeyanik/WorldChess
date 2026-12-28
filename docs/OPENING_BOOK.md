@@ -72,12 +72,19 @@ cd backend
 python3 scripts/build_openings.py
 ```
 
-Each line also gets up to three variations: at the moves after the opening's
-first, the engine's best alternatives (no more than a pawn worse for the side
-playing them) are played out eight half-moves with its best play, and noted like
-the main line. The page lists them under the moves and offers them at the move
-they replace. That is several thousand deep searches; with the Rust core built
-the script takes about 3 minutes.
+Each main line then goes on four more moves (eight half-moves) with the engine's
+best play, and gets up to three variations: at the book moves after the
+opening's first, the engine's best alternatives (no more than a pawn worse for
+the side playing them) are played out sixteen half-moves with its best play, and
+noted like the main line. The page lists them under the moves and offers them at
+the move they replace. That is several thousand deep searches; with the Rust core
+built the script takes about 5 minutes.
+
+These taught moves are book moves too. The script writes every position on them
+to `backend/app/data/opening_lines.json`, and `opening_book.py` merges that into
+the searched book, so Game Review labels them **Book** and bots play the longer
+lines. Bots still pick only among moves within 0.30 pawns of the best
+(`BOT_MARGIN`), so a variation's weaker move never makes them play worse.
 
 A family with no name yet is listed by the script and gets a plain one until
 someone writes it; `tests/test_learn_openings.py` checks every opening has an
