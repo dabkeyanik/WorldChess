@@ -861,7 +861,7 @@ def set_cartel_boss(request: Request, session_id: str, body: CartelBossRequest):
             if (not piece or piece.color != color
                     or piece.type in (PieceType.QUEEN, PieceType.KING)):
                 raise HTTPException(status_code=400, detail="Must be a non-royal piece of your color")
-            rules.set_cartel_boss(piece)
+            session.engine.choose_cartel_boss(color, piece)
             session.touch()
             session_manager.save(session)
             notify_session(session_id)
@@ -1361,7 +1361,7 @@ def _apply_bot_move(session_id: str, session, choice: _BotChoice):
     if choice.boss_square and hasattr(rules, "cartel_boss") and not rules.cartel_boss_selected:
         boss = engine.board.get_piece(Position.from_notation(choice.boss_square))
         if boss is not None:
-            rules.set_cartel_boss(boss)
+            engine.choose_cartel_boss(choice.color, boss)
 
     pieces_before = (
         len(engine.board.get_all_pieces(Color.WHITE)),

@@ -312,6 +312,7 @@ def review_plan(engine: GameEngine) -> dict:
             "attacked": bool(attacked),
         })
         ae._apply_search_move(replay, actual)
+        replay.apply_cartel_choices(len(plies))
         positions.append(snapshot())
         previous = actual
     return {
