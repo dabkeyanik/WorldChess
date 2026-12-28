@@ -26,7 +26,7 @@ LINES_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "o
 BOT_MARGIN = 0.30   # pawns
 # Levels that play from the book. Beginner, Easy and Casual are meant to make
 # mistakes from the first move, so they think for themselves.
-BOOK_LEVELS = frozenset({"medium", "tough", "hard", "master"})
+BOOK_LEVELS = frozenset({"medium", "tough", "hard", "master", "grandmaster"})
 
 
 def _load(path: str) -> dict:

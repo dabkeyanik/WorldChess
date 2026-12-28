@@ -6,7 +6,8 @@ export const BOT_LEVELS = [
   { key: 'medium', label: 'Medium', desc: 'Balanced challenge' },
   { key: 'tough', label: 'Tough', desc: 'Punishes mistakes' },
   { key: 'hard', label: 'Hard', desc: 'Expert level' },
-  { key: 'master', label: 'Master', desc: 'Strongest bot' },
+  { key: 'master', label: 'Master', desc: 'Very strong' },
+  { key: 'grandmaster', label: 'Grandmaster', desc: 'Strongest bot' },
 ] as const;
 
 export type BotLevel = typeof BOT_LEVELS[number]['key'];

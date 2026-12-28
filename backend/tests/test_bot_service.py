@@ -100,7 +100,7 @@ def test_service_rejects_unsigned_and_unknown_levels(service):
     engine = GameEngine(Country.FRANCE, Country.JAPAN)
     payload = {"engine_state": engine.to_persistence_dict(), "color": "white", "level": "medium"}
     assert service.post("/bot", json=payload).status_code == 401
-    body, headers = _signed({**payload, "level": "grandmaster"})
+    body, headers = _signed({**payload, "level": "superhuman"})
     assert service.post("/bot", content=body, headers=headers).status_code == 400
 
 
