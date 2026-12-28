@@ -10,10 +10,10 @@ services:
         value: '0'
       - key: WORKERS
         value: '1'
-      # Rust core for Game Review, Position Studio and the evaluation bar (the
-      # image's default). "python" switches it off; "all" adds the bots.
+      # Rust core for bots, Game Review, Position Studio and the evaluation bar
+      # (the image's default). "judge" keeps bots on Python; "python" turns it off.
       - key: ENGINE_CORE
-        value: judge
+        value: all
       - key: DATABASE_URL
         sync: false
       # Optional: a session-mode connection string for the event listener.
