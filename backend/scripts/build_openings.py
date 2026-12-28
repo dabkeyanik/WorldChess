@@ -8,6 +8,12 @@ opponent it is played against, the file holds the book's main line (its first
 choice at every ply), the positions along it, the book's other choices and a
 note on each move. Names and ideas are written by hand below; a family that
 has none (after a rebuild of the book) gets a plain name.
+
+Each line also gets variations: at the moves after the opening's first, the
+engine's best alternatives (within VARIATION_MARGIN of its top choice) are
+played out VARIATION_PLIES half-moves with its best play, and noted like the
+main line. That is many deep searches, so it uses the Rust core when it is
+built (engine-rs: cargo build --release) and takes a few minutes.
 """
 import collections, json, math, os, sys, types as _t
 
@@ -17,6 +23,12 @@ MIN_OPPONENTS = 2
 # Only teach a line against an opponent if the country still has at least this
 # winning chance (as Game Review shows it) when the line ends.
 MIN_END_CHANCE = 0.35
+# Variations: up to VARIATIONS per line, each an alternative move no more than
+# VARIATION_MARGIN pawns worse (for the side playing it) than the engine's
+# choice, followed by best play for VARIATION_PLIES half-moves in all.
+VARIATIONS, VARIATION_MARGIN, VARIATION_PLIES = 3, 1.0, 8
+VARIATION_DEPTH, VARIATION_NODES = 7, 500_000   # the opening book's search
+os.environ.setdefault("ENGINE_CORE", "judge")
 
 # (country, side, first move) -> (name, the standard opening it resembles or None, idea)
 NAMES = {
@@ -213,6 +225,45 @@ NAMES = {
         "Vatican City starts with no g-pawn, so the bishop drops straight onto the long diagonal on move one."),
     ("VATICAN_CITY", "black", "f6"): ("The Barnes Benediction", "Barnes Defence",
         "f6 opens a path for the Pope to walk two squares toward safety."),
+    # Added with the v6 book (Germany, Japan and Russia refitted).
+    ("AUSTRALIA", "black", "Bh6"): ("The Redback Bishop", None,
+        "Black's g-pawn starts far up the board, so the bishop can leap straight to h6 and eye the whole c1–h6 diagonal. Taking it costs the captor a dose of poison."),
+    ("FRANCE", "white", "d4"): ("The Marche sur Paris", "Queen's Pawn Game",
+        "France's queen leaves after move 15, so White opens the centre at once: d4 frees the c1 bishop and gives the queen a road out while she is still on the board."),
+    ("FRANCE", "black", "Nf6"): ("The Indian Retreat from Moscow", "Indian Defence (1…Nf6)",
+        "A flexible knight that guards e4 and d5 and waits to see White's plan. The queen stays home a little longer, but every tempo counts before she leaves at move 15."),
+    ("FRANCE", "black", "c5"): ("The Sicilian Vespers", "Sicilian Defence",
+        "As in the Sicilian, the c-pawn fights for d4 from the side. Any White pawn that jumps two squares past it stays open to French en passant for the rest of the game."),
+    ("JEFF", "white", "Nf3"): ("The Geiger Counter", "Réti Opening",
+        "The knights lead the way and probe the enemy kingside, while the queen, whose blast hits Jeff's own pieces too, waits for the board to open."),
+    ("JEFF", "black", "d6"): ("The Pirc Reactor", "Pirc Defence",
+        "A small pawn step that opens the c8 bishop and keeps the position closed, so the queen's blast stays a threat rather than a liability."),
+    ("JEFF", "black", "d5"): ("The Critical Mass", "Closed Game (1…d5)",
+        "Black claims the centre and opens a diagonal for the queen. Placed on d6 or e6 she aims at the kingside, where one blast can sweep away several defenders."),
+    ("MEXICO", "black", "Nc6"): ("The Mariachi Nimzowitsch", "Nimzowitsch Defence",
+        "The knight comes out first and the pawns wait. Mexican pieces slide through their own pawns, so Black can build the wall first and still bring the rooks and bishops out later."),
+    ("NDONGO", "white", "Nf3"): ("The Kabasa Réti", "Réti Opening",
+        "A calm knight move that protects the two queens' squares. Losing one queen only crowns the other, so Ndongo can let a queen join the fight early."),
+    ("NDONGO", "black", "e6"): ("The Kongo French", "French Defence",
+        "A solid French-style pawn that opens a diagonal for a queen and the f8 bishop, and keeps d5 covered."),
+    ("NDONGO", "black", "Nc6"): ("The Royal Kraal", "Nimzowitsch Defence",
+        "The queen's knight develops first and watches e5 and d4, keeping both queens' paths open behind it."),
+    ("NDONGO", "black", "d6"): ("The Pirc of Kabasa", "Pirc Defence",
+        "A modest pawn step that opens the c8 bishop and gives the queens room on the d-file without committing the centre."),
+    ("NORMAL", "black", "d5"): ("The Classical Answer", "Queen's Pawn Defence (1…d5)",
+        "Black takes the centre with a pawn, opening the queen and the light-squared bishop. Against odd first moves, plain central play is the standard reply."),
+    ("SAUDI_ARABIA", "black", "d5"): ("The Oasis Centre", "Closed Game (1…d5)",
+        "Black stakes out the centre and opens the bishop that explodes when it captures. With knights in the corners, the centre pawns are what hold the position together."),
+    ("UK", "white", "e4"): ("The Royal Pawn", "King's Pawn Opening",
+        "The UK's king glides like a queen but cannot castle, so it doesn't need a pawn shelter. e4 grabs the centre and frees the queen and the f1 bishop."),
+    ("UK", "black", "d6"): ("The Pirc of Whitehall", "Pirc Defence",
+        "A modest pawn move that opens the c8 bishop. The king doesn't castle, so Black keeps the centre closed until the king's long moves can help."),
+    ("UK", "black", "Na6"): ("The Lemming of London", "Lemming Defence",
+        "A rare knight jump to the edge, heading for c5. The king doesn't castle and can step aside with long moves, so Black can afford slow, unusual development."),
+    ("USA", "black", "c6"): ("The Caro-Yankee", "Caro-Kann Defence",
+        "The c-pawn prepares d5. American pawns capture without moving, so the pawn chain stays intact even after trades."),
+    ("USA", "black", "e5"): ("The Liberty Open", "Open Game (1…e5)",
+        "A central pawn that frees the queen and the f8 bishop. The queen can jump to h4 early and look for loose pawns on White's kingside."),
 }
 
 PIECE_NAMES = {"pawn": "pawn", "knight": "knight", "bishop": "bishop", "rook": "rook", "queen": "queen", "king": "king"}
@@ -298,34 +349,105 @@ def note(engine, move, piece, entry, country, before):
     return f"The {name} goes to {to}."
 
 
-def play_line(white, black, line, book_pairing):
+def _new_game(white, black):
     from app.models.engine import GameEngine
-    from app.models.types import Color, Country, Move, Position, PieceType
-    engine = GameEngine(Country(white), Country(black), initial_time_seconds=10**7)
+    from app.models.types import Country
+    return GameEngine(Country(white), Country(black), initial_time_seconds=10**7)
+
+
+def _move(uci):
+    from app.models.types import Move, Position, PieceType
+    return Move(Position.from_notation(uci[:2]), Position.from_notation(uci[2:4]),
+                promotion_to=PieceType(uci[4:]) if len(uci) > 4 else None)
+
+
+def _play_ply(engine, white, black, uci, score, alts):
+    """Make one move and describe it: the ply as the Learn page shows it."""
+    from app.models.engine import GameEngine
+    from app.models.types import Color
+    mover = engine.current_player.value
+    country = white if mover == "white" else black
+    before = {p.position.to_notation(): (p.color.value, p.type.value, white if p.color.value == "white" else black)
+              for color in (Color.WHITE, Color.BLACK) for p in engine.board.get_all_pieces(color)}
+    move = _move(uci)
+    piece = engine.board.get_piece(move.from_pos)
+    snapshot = GameEngine.from_persistence_dict(engine.to_persistence_dict())
+    if not engine.make_move(move):
+        raise RuntimeError(f"illegal {uci} in {white}|{black}")
+    entry = engine.move_log[-1]
+    return {"san": entry["notation"], "uci": uci, "eval": score, "board": board_string(engine),
+            "note": " ".join([note(engine, move, piece, entry, country, before)] + opening_notes.reasons(
+                snapshot, engine, move, lambda p: piece_name(white if p.color == Color.WHITE else black, p.type.value))),
+            "alts": alts, "blast": bool(entry.get("blast"))}
+
+
+def play_line(white, black, line, book_pairing):
+    engine = _new_game(white, black)
     plies, key = [], ""
     start = board_string(engine)
     for uci in line:
         choices = book_pairing.get(key, [])
-        mover = engine.current_player.value
-        country = white if mover == "white" else black
-        before = {p.position.to_notation(): (p.color.value, p.type.value, white if p.color.value == "white" else black)
-                  for color in (Color.WHITE, Color.BLACK) for p in engine.board.get_all_pieces(color)}
-        move = Move(Position.from_notation(uci[:2]), Position.from_notation(uci[2:4]),
-                    promotion_to=PieceType(uci[4:]) if len(uci) > 4 else None)
-        piece = engine.board.get_piece(move.from_pos)
-        snapshot = GameEngine.from_persistence_dict(engine.to_persistence_dict())
-        alts_uci = [c[0] for c in choices if c[0] != uci]
-        if not engine.make_move(move):
-            raise RuntimeError(f"illegal {uci} in {white}|{black} {key}")
-        entry = engine.move_log[-1]
-        plies.append({"san": entry["notation"], "uci": uci, "eval": next(c[1] for c in choices if c[0] == uci),
-                      "board": board_string(engine), "note": " ".join([note(engine, move, piece, entry, country, before)] + opening_notes.reasons(
-                          snapshot, engine, move, lambda p: piece_name(white if p.color == Color.WHITE else black, p.type.value))),
-                      "alts": alts_uci, "blast": bool(entry.get("blast"))})
+        score = next(c[1] for c in choices if c[0] == uci)
+        plies.append(_play_ply(engine, white, black, uci, score, [c[0] for c in choices if c[0] != uci]))
         key = (key + " " + uci).strip()
         if engine.game_over:
             break
     return start, plies
+
+
+def _search(engine, lines):
+    from app.services import analysis_engine as ae
+    result = ae.analyze_position(engine, VARIATION_DEPTH, 120, multipv=lines, max_nodes=VARIATION_NODES, judge=True)
+    return [(_uci(l["move"]), l["score_pawns"]) for l in result.get("top_lines") or []]
+
+
+def _uci(payload):
+    promo = payload.get("promotion")
+    return payload["from"] + payload["to"] + (promo if promo else "")
+
+
+def variations(white, black, line):
+    """The engine's best alternatives along a main line, each played out."""
+    candidates = []
+    for index in range(1, len(line)):
+        engine = _new_game(white, black)
+        for uci in line[:index]:
+            engine.make_move(_move(uci))
+        if engine.game_over:
+            break
+        sign = 1 if engine.current_player.value == "white" else -1
+        top = _search(engine, 4)
+        best = max((score * sign for _, score in top), default=None)
+        for uci, score in top:
+            if uci != line[index] and best - score * sign <= VARIATION_MARGIN:
+                candidates.append((best - score * sign, index, uci, score))
+    chosen, used = [], set()
+    for gap, index, uci, score in sorted(candidates):   # closest to the best first, one per move
+        if index not in used and len(chosen) < VARIATIONS:
+            chosen.append((index, uci, score)); used.add(index)
+    out = []
+    for index, uci, score in sorted(chosen):
+        engine = _new_game(white, black)
+        for u in line[:index]:
+            engine.make_move(_move(u))
+        plies = [_play_ply(engine, white, black, uci, score, [])]
+        while len(plies) < VARIATION_PLIES and not engine.game_over:
+            top = _search(engine, 1)
+            if not top:
+                break
+            plies.append(_play_ply(engine, white, black, top[0][0], top[0][1], []))
+        out.append({"at": index, "plies": plies})
+    return out
+
+
+def _pairing_variations(task):
+    pairing, line = task
+    setup()
+    global opening_notes
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import opening_notes
+    white, black = pairing.split("|")
+    return pairing, variations(white, black, line)
 
 
 def san_of(white, black, line, uci):
@@ -352,6 +474,7 @@ def main():
     book = json.load(open(os.path.join(BACKEND, "app", "data", "opening_book.json")))["book"]
     families = collections.defaultdict(list)
     games_by_pairing = {}
+    lines = {}
     for pairing, positions in book.items():
         white, black = pairing.split("|")
         line, key = [], ""
@@ -366,6 +489,7 @@ def main():
             ply["alts"] = [san_of(white, black, line[:p_index], u) for u in ply["alts"]]
         game = {"white": white, "black": black, "start": start, "startEval": positions[""][0][1], "plies": plies}
         games_by_pairing[pairing] = game
+        lines[pairing] = line
         families[(white, "white", plies[0]["san"])].append(game)
         if len(plies) > 1:
             families[(black, "black", plies[1]["san"])].append(game)
@@ -389,6 +513,15 @@ def main():
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     used = {k for o in openings for k in o["games"]}
     games = {k: g for k, g in games_by_pairing.items() if k in used}
+    from app.services import engine_core
+    if engine_core.wanted(True) and engine_core.binary() is None:
+        print("the Rust core is not built: variations will be searched in Python (hours)")
+    import multiprocessing as mp
+    with mp.get_context("spawn").Pool(max(1, (os.cpu_count() or 2) - 1)) as pool:
+        for done, (pairing, found) in enumerate(pool.imap_unordered(
+                _pairing_variations, [(k, lines[k]) for k in sorted(games)]), 1):
+            games[pairing]["variations"] = found
+            print(f"variations {done}/{len(games)} {pairing}: {len(found)}", flush=True)
     json.dump({"openings": openings, "games": games}, open(OUT, "w"), separators=(",", ":"), ensure_ascii=False)
     print(len(openings), "openings,", os.path.getsize(OUT) // 1024, "KB")
 

@@ -7,7 +7,8 @@ import './OpeningSchool.css';
 /** Learn: each country's openings, taken from the opening book (see backend/scripts/build_openings.py). */
 
 type Ply = { san: string; uci: string; eval: number; board: string; note: string; alts: string[]; blast: boolean };
-type Game = { white: string; black: string; start: string; startEval: number; plies: Ply[] };
+type Variation = { at: number; plies: Ply[] };
+type Game = { white: string; black: string; start: string; startEval: number; plies: Ply[]; variations?: Variation[] };
 type Opening = { id: string; country: string; side: 'white' | 'black'; first: string; name: string; resembles: string | null; idea: string; games: string[] };
 type Data = { openings: Opening[]; games: Record<string, Game> };
 
@@ -62,19 +63,29 @@ function OpeningLesson({ opening, data, onBack }: { opening: Opening; data: Data
   const game = data.games[gameKey] ?? data.games[opening.games[0]];
   const firstOwn = opening.side === 'white' ? 1 : 2;
   const [ply, setPly] = useState(firstOwn);
+  // Variations that keep the opening's own first move, and the one being shown.
+  const variations = useMemo(() => (game.variations ?? []).filter(v => v.at >= firstOwn), [game, firstOwn]);
+  const [variationIndex, setVariationIndex] = useState<number | null>(null);
+  const variation = variationIndex === null ? null : variations[variationIndex] ?? null;
+  const plies = useMemo(() => (variation ? [...game.plies.slice(0, variation.at), ...variation.plies] : game.plies), [game, variation]);
   useEffect(() => { setGameKey(opening.games[0]); }, [opening]);
-  useEffect(() => { setPly(Math.min(firstOwn, game.plies.length)); }, [game, firstOwn]);
+  useEffect(() => { setPly(Math.min(firstOwn, game.plies.length)); setVariationIndex(null); }, [game, firstOwn]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if ((event.target as HTMLElement)?.tagName === 'INPUT') return;
-      if (event.key === 'ArrowRight') setPly(p => Math.min(game.plies.length, p + 1));
+      if (event.key === 'ArrowRight') setPly(p => Math.min(plies.length, p + 1));
       if (event.key === 'ArrowLeft') setPly(p => Math.max(0, p - 1));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [game]);
+  }, [plies]);
 
-  const current = ply > 0 ? game.plies[ply - 1] : null;
+  const showVariation = (index: number) => { setVariationIndex(index); setPly(variations[index].at + 1); };
+  const backToMain = () => { if (variation) setPly(p => Math.min(p, variation.at)); setVariationIndex(null); };
+  // In the main line, the variations that replace the move just played.
+  const branches = !variation && ply > 0 ? variations.map((v, index) => ({ v, index })).filter(({ v }) => v.at === ply - 1) : [];
+  const byCountry = (at: number) => ((at % 2 === 0) === (opening.side === 'white') ? opening.country : opponentOf(game, opening.side));
+  const current = ply > 0 ? plies[ply - 1] : null;
   const board = current ? current.board : game.start;
   const score = current ? current.eval : game.startEval;
   const chance = Math.round((opening.side === 'white' ? whiteChance(score) : 1 - whiteChance(score)) * 100);
@@ -103,8 +114,8 @@ function OpeningLesson({ opening, data, onBack }: { opening: Opening; data: Data
           <div className="learn-controls">
             <button onClick={() => setPly(0)} disabled={ply === 0} aria-label="Start">⏮</button>
             <button onClick={() => setPly(p => Math.max(0, p - 1))} disabled={ply === 0} aria-label="Previous move">◀</button>
-            <button onClick={() => setPly(p => Math.min(game.plies.length, p + 1))} disabled={ply === game.plies.length} aria-label="Next move">▶</button>
-            <button onClick={() => setPly(game.plies.length)} disabled={ply === game.plies.length} aria-label="End">⏭</button>
+            <button onClick={() => setPly(p => Math.min(plies.length, p + 1))} disabled={ply === plies.length} aria-label="Next move">▶</button>
+            <button onClick={() => setPly(plies.length)} disabled={ply === plies.length} aria-label="End">⏭</button>
           </div>
         </div>
         <div className="learn-side">
@@ -117,19 +128,43 @@ function OpeningLesson({ opening, data, onBack }: { opening: Opening; data: Data
             {current ? <>
               <strong>{moveLabel(ply - 1, current.san)}{current.blast ? ' 💥' : ''}</strong>
               <p>{current.note}</p>
-              {current.alts.length > 0 && <small>The book also plays {current.alts.join(' or ')} here.</small>}
+              {branches.length > 0 && (
+                <div className="learn-branches">
+                  <span>{byCountry(ply - 1) === opening.country ? 'Also playable here:' : `If ${nameOf(byCountry(ply - 1))} plays instead:`}</span>
+                  {branches.map(({ v, index }) => (
+                    <button key={index} onClick={() => showVariation(index)}>{moveLabel(v.at, v.plies[0].san)}</button>
+                  ))}
+                </div>
+              )}
+              {branches.length === 0 && current.alts.length > 0 && !variation && <small>The book also plays {current.alts.join(' or ')} here.</small>}
             </> : <>
               <strong>Starting position</strong>
               <p>{nameOf(game.white)} (White) against {nameOf(game.black)} (Black). Step through the book's main line with ▶ or the arrow keys.</p>
             </>}
           </div>
+          {variation && (
+            <div className="learn-variation-bar">
+              <span>Variation: {moveLabel(variation.at, variation.plies[0].san)} instead of {moveLabel(variation.at, game.plies[variation.at].san)}</span>
+              <button onClick={backToMain}>Back to the main line</button>
+            </div>
+          )}
           <ol className="learn-moves">
-            {game.plies.map((p, index) => (
-              <li key={index}>
+            {plies.map((p, index) => (
+              <li key={index} className={variation && index >= variation.at ? 'is-variation' : ''}>
                 <button className={index + 1 === ply ? 'is-active' : ''} onClick={() => setPly(index + 1)}>{moveLabel(index, p.san)}</button>
               </li>
             ))}
           </ol>
+          {!variation && variations.length > 0 && (
+            <div className="learn-variation-list">
+              <span>Variations</span>
+              {variations.map((v, index) => (
+                <button key={index} onClick={() => showVariation(index)}>
+                  {moveLabel(v.at, v.plies[0].san)} <small>instead of {game.plies[v.at].san}</small>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </article>
