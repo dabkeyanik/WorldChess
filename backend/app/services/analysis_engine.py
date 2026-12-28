@@ -31,9 +31,9 @@ NULL_MOVE = True
 LATE_MOVE_REDUCTION = True
 MAX_PLY = 64
 SEARCH_VERSION = "pvs-lmr-null-v3"
-EVALUATION_VERSION = "variant-eval-v5"
+EVALUATION_VERSION = "variant-eval-v6"
 # Bumped whenever Game Review's grading changes, so cached reviews are redone.
-REVIEW_VERSION = 7
+REVIEW_VERSION = 8
 # Game Review grades a move only once every reply to it has been searched two
 # half-moves deep. Measured over 555 moves from 12 country pairings, that took
 # at most ~8,000 positions (median ~2,200), so this budget completes it, and a
@@ -637,13 +637,13 @@ JUDGE_VALUES: Dict[Country, Dict[PieceType, int]] = {
     Country.USA: {PieceType.PAWN: 223, PieceType.BISHOP: 348, PieceType.ROOK: 666, PieceType.QUEEN: 911},
     Country.UK: {PieceType.PAWN: 196, PieceType.KNIGHT: 289, PieceType.BISHOP: 367, PieceType.ROOK: 782},
     Country.FRANCE: {PieceType.PAWN: 121, PieceType.KNIGHT: 149, PieceType.BISHOP: 246, PieceType.ROOK: 636, PieceType.QUEEN: 665},
-    Country.GERMANY: {PieceType.KNIGHT: 338, PieceType.BISHOP: 299, PieceType.ROOK: 544, PieceType.QUEEN: 917},
-    Country.RUSSIA: {PieceType.KNIGHT: 358, PieceType.BISHOP: 355, PieceType.ROOK: 303, PieceType.QUEEN: 1133},
+    Country.GERMANY: {PieceType.PAWN: 140, PieceType.BISHOP: 286, PieceType.ROOK: 488, PieceType.QUEEN: 992},
+    Country.RUSSIA: {PieceType.PAWN: 116, PieceType.KNIGHT: 343, PieceType.BISHOP: 246, PieceType.ROOK: 378, PieceType.QUEEN: 1302},
     Country.INDIA: {PieceType.PAWN: 118, PieceType.KNIGHT: 451, PieceType.ROOK: 443, PieceType.QUEEN: 942},
     Country.VATICAN_CITY: {PieceType.PAWN: 221, PieceType.BISHOP: 165, PieceType.ROOK: 623, PieceType.QUEEN: 947},
     Country.SAUDI_ARABIA: {PieceType.PAWN: 74, PieceType.KNIGHT: 358, PieceType.BISHOP: 459, PieceType.QUEEN: 995},
     Country.JEFF: {PieceType.KNIGHT: 371, PieceType.BISHOP: 304, PieceType.QUEEN: 969},
-    Country.JAPAN: {PieceType.PAWN: 160, PieceType.BISHOP: 321, PieceType.QUEEN: 967},
+    Country.JAPAN: {PieceType.PAWN: 157, PieceType.BISHOP: 414, PieceType.QUEEN: 975},
     Country.NDONGO: {PieceType.PAWN: 130, PieceType.BISHOP: 276, PieceType.ROOK: 370, PieceType.QUEEN: 831, PieceType.KING: -199},
     Country.AUSTRALIA: {PieceType.KNIGHT: 273, PieceType.BISHOP: 360, PieceType.ROOK: 543, PieceType.QUEEN: 1009},
     Country.MEXICO: {PieceType.PAWN: 34, PieceType.KNIGHT: 357, PieceType.BISHOP: 406, PieceType.ROOK: 607, PieceType.QUEEN: 1126},
@@ -653,13 +653,13 @@ JUDGE_BONUS: Dict[Country, int] = {
     Country.USA: -10,
     Country.UK: 912,
     Country.FRANCE: 614,
-    Country.GERMANY: -33,
-    Country.RUSSIA: -211,
+    Country.GERMANY: -137,
+    Country.RUSSIA: -291,
     Country.INDIA: -177,
     Country.VATICAN_CITY: 463,
     Country.SAUDI_ARABIA: -139,
     Country.JEFF: -208,
-    Country.JAPAN: -249,
+    Country.JAPAN: -433,
     Country.NDONGO: -246,
     Country.AUSTRALIA: -18,
     Country.MEXICO: -178,
