@@ -529,7 +529,8 @@ BOT_LEVELS = {
     "casual":   {"label": "Casual", "depth": 3, "seconds": 1.5, "nodes": 12_000,
                  "lines": 3, "spread": 45, "shallow": 0.6, "legacy": 3},
     # Medium and up are limited by work (nodes), not time, so they play the
-    # same on any machine; seconds is only a safety cap. Budgets are sized for
+    # same on any machine, and on the Rust core (ENGINE_CORE=all) as in Python;
+    # seconds is only a safety cap. Budgets were sized for the Python search on
     # the free Render instance (~15% of a CPU, PyPy worker): Master ~7-8 s.
     # The budgets alone separate these levels too little, so each one below
     # Master sometimes plays a second-best move within `spread` centipawns.
