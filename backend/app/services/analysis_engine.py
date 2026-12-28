@@ -33,19 +33,23 @@ MAX_PLY = 64
 SEARCH_VERSION = "pvs-lmr-null-v3"
 EVALUATION_VERSION = "variant-eval-v6"
 # Bumped whenever Game Review's grading changes, so cached reviews are redone.
-REVIEW_VERSION = 8
-# Game Review grades a move only once every reply to it has been searched two
-# half-moves deep. Measured over 555 moves from 12 country pairings, that took
-# at most ~8,000 positions (median ~2,200), so this budget completes it, and a
-# fixed amount of work grades the same on a slow or busy server as on a fast
-# one. The time cap is a safety net only.
-REVIEW_NODES = 12_000
+REVIEW_VERSION = 9
+# Game Review grades a move once every move in the position has been searched
+# REVIEW_DEPTH half-moves deep. On the Rust core, depth 4 took a median of
+# ~14,000 positions and at most ~48,000 over 46 positions from 14 games, so this
+# budget completes it, and a fixed amount of work grades the same on a slow or
+# busy server as on a fast one. The time cap is a safety net only (on the Python
+# search it stops depth 4 early, and the grade comes from depth 2 or 3).
+REVIEW_DEPTH = 4
+REVIEW_NODES = 120_000
+# The position after the move, for the evaluation shown with it.
+AFTER_DEPTH, AFTER_NODES = 3, 10_000
 REVIEW_SECONDS = 6.0
 # A move that gives up material is looked at deeper before it is graded: two
 # half-moves often stop right after the material goes, before the payoff.
 SACRIFICE_MIN = 200          # material given up, in centipawns, to count
-DEEP_DEPTH = 4
-DEEP_NODES = 30_000
+DEEP_DEPTH = 6               # at most ~370,000 positions measured on the Rust core
+DEEP_NODES = 800_000
 PIECE_VALUE = {
     PieceType.PAWN: 100, PieceType.KNIGHT: 320, PieceType.BISHOP: 335,
     PieceType.ROOK: 510, PieceType.QUEEN: 930, PieceType.KING: 20_000,
@@ -1089,7 +1093,7 @@ def review_moves(engine: GameEngine, start: int, stop: int) -> list:
                                   for m in replay.get_effective_legal_moves(p)), recorded)
         if actual is None:
             if start == 0 and not analyses:
-                analyses.append(analyze_position(replay, 2, REVIEW_SECONDS, multipv=5,
+                analyses.append(analyze_position(replay, REVIEW_DEPTH, REVIEW_SECONDS, multipv=5,
                                                  exact_roots=True, max_nodes=REVIEW_NODES, judge=True))
             break
         if previous is None and start > 0:
@@ -1194,7 +1198,7 @@ def grade_move(replay: GameEngine, actual: Move, previous: Optional[Move] = None
     """
     # A shallow result remains useful for navigation, but it is not
     # authoritative enough to call a tactical queen move "Best".
-    before = analyze_position(replay, 2, REVIEW_SECONDS, multipv=5, exact_roots=True,
+    before = analyze_position(replay, REVIEW_DEPTH, REVIEW_SECONDS, multipv=5, exact_roots=True,
                               max_nodes=REVIEW_NODES, judge=True)
     mover = replay.current_player
     before_engine = GameEngine.from_persistence_dict(replay.to_persistence_dict())
@@ -1214,7 +1218,7 @@ def grade_move(replay: GameEngine, actual: Move, previous: Optional[Move] = None
         # blunder label from evaluations at different horizons.
         actual_score = before["score"]
     _apply_search_move(replay, actual)
-    after = dict(analyze_position(replay, 1, REVIEW_SECONDS / 4, multipv=5, max_nodes=3_000, judge=True))
+    after = dict(analyze_position(replay, AFTER_DEPTH, REVIEW_SECONDS / 4, multipv=5, max_nodes=AFTER_NODES, judge=True))
     score_after = actual_score
     actual_expected = .5 + .5 * math.tanh(actual_score / GRADE_SCALE_CP)
     regret = max(0.0, (expected_before - actual_expected) if mover == Color.WHITE else (actual_expected - expected_before))
@@ -1223,8 +1227,8 @@ def grade_move(replay: GameEngine, actual: Move, previous: Optional[Move] = None
     given_up = material_given_up(before_engine, actual) if verified else 0
     deep = False
     if given_up >= SACRIFICE_MIN:
-        # Two half-moves often end just after the material goes, before
-        # what it bought. Look deeper before calling the move bad.
+        # A search can end just after the material goes, before what it
+        # bought. Look deeper before calling the move bad.
         best_deep = analyze_position(before_engine, DEEP_DEPTH, REVIEW_SECONDS, multipv=1,
                                      max_nodes=DEEP_NODES, judge=True)
         actual_deep = analyze_position(replay, DEEP_DEPTH - 1, REVIEW_SECONDS, multipv=5,
