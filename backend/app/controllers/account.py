@@ -131,6 +131,22 @@ async def archived_game_analysis(game_id: int, depth: int = 3, ply: int | None =
         bot.finish_analysis_job(job_key, cancel)
 
 
+@router.get('/games/{game_id}/position-state')
+async def archived_game_position_state(game_id: int, ply: int):
+    """The full game state at a recorded ply of an archived game, to branch from it."""
+    snapshot = user_db.get_archived_game(game_id)
+    engine_state = snapshot.get('engine_state') if snapshot else None
+    if not engine_state:
+        raise HTTPException(404, 'This game predates variant-aware analysis storage')
+    from ..models.engine import GameEngine
+    import asyncio
+    try:
+        engine = await asyncio.to_thread(analysis_engine.position_at_ply, GameEngine.from_persistence_dict(engine_state), ply)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {'engine_state': engine.to_persistence_dict()}
+
+
 @router.get('/games/{game_id}/review-plan')
 async def archived_game_review_plan(game_id: int):
     """What the browser needs to review an archived game itself."""

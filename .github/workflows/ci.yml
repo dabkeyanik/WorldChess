@@ -94,6 +94,9 @@ jobs:
       - name: Same results through the server module
         run: python3 tools/compare.py service 14
         working-directory: engine-rs
+      - name: Same Studio analysis in the browser's core (analyzejson)
+        run: python3 tools/compare.py json 20
+        working-directory: engine-rs
       - name: Same Game Review in the browser's core (review plan + grade)
         run: python3 tools/compare.py review 6
         working-directory: engine-rs

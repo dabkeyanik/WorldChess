@@ -15,6 +15,8 @@
 //!                                depth, score, counters, top lines and exactly scored root
 //!                                moves; `exact` uses a fresh whole-position table, `fixed`
 //!                                the profile's lasting slot table; ms caps the time
+//!   analyzejson <same arguments>  the same search, answered as the JSON of Python's
+//!                                analyze_position (the browser's Studio and eval bar)
 //!   reviewconfig <review depth> <review nodes> <after depth> <after nodes> <deep depth>
 //!                <deep nodes> <sacrifice min> <search version> <evaluation version>
 //!   grade <profile> <exact|fixed> <move> <book 0|1> <recapture 0|1> <attacked 0|1> <before> <after>
@@ -100,19 +102,19 @@ impl Session {
                 (Some(prof), Some(p)) => format!("{} {}", evaluate(&p, prof), p.repetition_key()),
                 _ => "error".into(),
             },
-            "analyze" if parts.len() >= 8 => match (self.profiles.get(parts[1]), Position::parse(parts[7])) {
+            "analyze" | "analyzejson" if parts.len() >= 8 => match (self.profiles.get(parts[1]), Position::parse(parts[7])) {
                 (Some(prof), Some(p)) => {
-                    // A deadline needs a clock; the browser build gives budgets in positions.
-                    let deadline = if cfg!(target_arch = "wasm32") { None } else {
-                        parts.get(8).and_then(|ms| ms.parse::<u64>().ok())
-                            .map(|ms| std::time::Instant::now() + std::time::Duration::from_millis(ms))
-                    };
+                    let deadline = parts.get(8).and_then(|ms| ms.parse::<f64>().ok()).map(|ms| started + ms);
                     let limits = Limits { nodes: parts[5].parse().ok(), deadline };
                     let mut fresh = Table::exact();
                     let table = if parts[6] == "exact" { &mut fresh }
                                 else { self.tables.entry(parts[1].to_string()).or_insert_with(|| Table::new(1 << 17)) };
-                    let a = analyze(&p, prof, table, &self.history, parts[2].parse().unwrap_or(1),
+                    let depth: i32 = parts[2].parse().unwrap_or(1);
+                    let a = analyze(&p, prof, table, &self.history, depth,
                                     parts[3].parse().unwrap_or(1), parts[4] == "1", limits);
+                    if parts[0] == "analyzejson" {
+                        return review::analysis_json(&p, &a, depth, elapsed().round().max(1.0) as u64, &self.config);
+                    }
                     let lines: Vec<String> = a.lines.iter().map(|(s, line)| format!("{}:{}", s,
                         line.iter().map(|m| m.uci()).collect::<Vec<_>>().join(","))).collect();
                     let roots: Vec<String> = a.root_scores.iter().map(|(m, s)| format!("{}:{}", m.uci(), s)).collect();
