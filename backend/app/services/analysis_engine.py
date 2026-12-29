@@ -33,7 +33,7 @@ MAX_PLY = 64
 SEARCH_VERSION = "pvs-lmr-null-v3"
 EVALUATION_VERSION = "variant-eval-v6"
 # Bumped whenever Game Review's grading changes, so cached reviews are redone.
-REVIEW_VERSION = 9
+REVIEW_VERSION = 10
 # Game Review grades a move once every move in the position has been searched
 # REVIEW_DEPTH half-moves deep. On the Rust core, depth 4 took a median of
 # ~14,000 positions and at most ~48,000 over 46 positions from 14 games, so this
@@ -1273,6 +1273,9 @@ def grade_move(replay: GameEngine, actual: Move, previous: Optional[Move] = None
                              # Shown to players: the calibrated winning chance.
                              "expected_before": round(win_chance(score_before), 4),
                              "expected_after": round(win_chance(score_after), 4),
+                             # The played move's score from the search that graded it
+                             # (White's view): steadier than the shallower search after it.
+                             "score_after_pawns": _present(score_after),
                              "material_given_up": given_up,
                              "confidence": ("high" if deep else "medium" if verified
                                             else "preliminary"),
