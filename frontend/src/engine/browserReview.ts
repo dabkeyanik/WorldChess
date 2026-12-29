@@ -42,21 +42,32 @@ function histories(plan: ReviewPlan): Set<string>[] {
 }
 
 /** Reviews the game here; `onAnalysis` gets each analysis as it is ready (index 0 is the
- *  start position). Runs on its own core so Studio stays responsive meanwhile. */
+ *  start position). Runs on its own core so Studio stays responsive meanwhile.
+ *
+ *  `refined`: the deeper second pass (the plan's `refined_config`). Its searches start
+ *  from empty tables ("exact"), so a move's grade does not depend on which moves were
+ *  searched before it, and the moves are shared out between several cores. */
 export async function reviewInBrowser(game: Game, onAnalysis: (index: number, analysis: unknown) => void,
-                                      cancelled: () => boolean): Promise<ReviewData> {
+                                      cancelled: () => boolean, refined = false): Promise<ReviewData> {
   if (!coreAvailable) throw new Error('browser review unavailable');
   const plan = await planFor(game);
+  if (refined && !plan.refined_config) throw new Error('no refined settings');
   const keys = histories(plan);
-  const core = new Core(), setup = judgeSetup(plan);
+  const config = refined ? plan.refined_config! : plan.config;
+  const setup = judgeSetup({ profile: plan.profile, config });
+  const table = refined ? 'exact' : 'fixed';
+  const workers = refined ? Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)) : 1;
+  const cores = Array.from({ length: Math.min(workers, plan.plies.length) }, () => new Core());
   const analyses: unknown[] = [];
-  try {
-    for (let i = 0; i < plan.plies.length; i++) {
+  let next = 0;
+  const grade = async (core: Core) => {
+    while (next < plan.plies.length) {
+      const i = next++;
       if (cancelled()) throw new Cancelled();
       const ply = plan.plies[i];
       const reply = (await core.run([
         historyInput(keys[i]), historyInput(keys[i + 1], 'afterhistory'),
-        `grade judge fixed ${ply.move} ${+ply.book} ${+ply.recapture} ${+ply.attacked} ` +
+        `grade judge ${table} ${ply.move} ${+ply.book} ${+ply.recapture} ${+ply.attacked} ` +
           `${plan.positions[i].position} ${plan.positions[i + 1].position}`,
       ].join('\n'), setup)).split('\n');
       const [before, after] = reply.slice(2);
@@ -65,10 +76,13 @@ export async function reviewInBrowser(game: Game, onAnalysis: (index: number, an
       analyses[i + 1] = JSON.parse(after);
       onAnalysis(i + 1, analyses[i + 1]);
     }
+  };
+  try {
+    await Promise.all(cores.map(grade));
   } finally {
-    core.stop();
+    cores.forEach(core => core.stop());
   }
-  const [searchVersion, evaluationVersion] = plan.config.slice(-2).map(String);
+  const [searchVersion, evaluationVersion] = config.slice(-2).map(String);
   return { analyses, calibration: plan.calibration, search_version: searchVersion, evaluation_version: evaluationVersion };
 }
 
