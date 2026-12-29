@@ -93,7 +93,7 @@ Held-out log-loss: 0.645 with standard values, 0.516 with the v4 values, 0.509 r
 The same games fixed the curve that turns an evaluation into a winning chance. The old
 curve, `.5 + .5·tanh(score/600)`, was far too sure of itself: positions it called 0–5%
 were still won about 25% of the time, and 10% ones about 36%. The fitted curve is
-`.5 + .5·tanh(score/1250)` (`WIN_SCALE_CP`), and it is what players see: the
+`.5 + .5·tanh(score/1250)` (`WIN_SCALE_CP`, 1,350 since v7), and it is what players see: the
 evaluation bar in Position Studio, the chances in Game Review, and the Learn page.
 
 Predicting each pairing's result from the starting position, the average error was
@@ -121,11 +121,43 @@ Predicting each pairing's result from the starting position, the average error f
 16.3 to 14.4 points. Japan's results now beat the prediction by 9 points (21 before) and
 Russia's are on target (−3), but Germany is still underrated by 33 (37 before).
 
+## Judge-only threat terms (variant-eval-v7)
+
+The threat terms rejected above lost games when bots used them, but the judge never
+plays. They were refitted on 6,300 new Medium-vs-Medium games under the current rules
+(every ordered pairing, 30 games each, about 213,000 positions, 20% of games held out),
+on top of the v6 judge evaluation with its values unchanged, λ = 5.
+
+| Term | Weight |
+|---|---|
+| Squares the UK, French or Vatican king can move to | 22 per square |
+| Exploding captures whose blast would take the enemy king | 122 each |
+| Best exploding capture's gain (German knights, Saudi and Japanese bishops, Jeff's queen) | 30 per 100 |
+| The same, again, for the side to move | 40 per 100 |
+
+Each was kept only if held-out log-loss improved; king shelter and a side-to-move
+version of the king term were tried and dropped (gains under 0.0001). Ndongo's queens do
+not count as a king: losing one only makes the other the king.
+
+Held-out log-loss: 0.5344 with v6, 0.5303 with v7. Per country (positions from games
+with that country): Germany 0.436 → 0.417, France 0.595 → 0.579, Japan 0.534 → 0.525,
+Saudi Arabia 0.523 → 0.516, UK 0.526 → 0.521, Vatican 0.517 → 0.513, Jeff 0.546 → 0.546.
+
+Searches with the judge are about 10% slower (5% per position, 4% more positions).
+The bots' `play` profile has no terms and is unchanged.
+
+The same games put the winning-chance curve at 1,350 (1,320 with v6), so `WIN_SCALE_CP`
+is now 1,350: a position scored +5 pawns shows 68% instead of 69%. Held-out log-loss at
+1,250 was 0.5323; at 1,350 it is 0.5303. The grade bands were matched again, as before,
+so 520 graded moves from 21 live games keep the grade mix they had on the 600 curve:
+Best up to 1.31% of winning chance given up, Excellent 2.54%, Good 4.89%, Inaccuracy
+7.71%, Mistake 12.88%, Blunder beyond.
+
 ## Known limits
 
 - Germany is still underrated (from the start, its results beat the prediction by about
-  33 points on average) and Japan by 9: their exploding pieces' danger is a threat,
-  which no single value per piece captures.
+  33 points on average) and Japan by 9. The v7 threat terms only see explosions
+  available now, not ones a move or two away.
 - Some values partly stand in for a country's overall strength; the UK's army constant
   (+9 pawns) and USA and Vatican pawns at over 2 pawns each are the clearest cases.
 - Everything was fitted on the engine's own Medium-level play. Human games, once there

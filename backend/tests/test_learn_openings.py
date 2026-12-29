@@ -46,7 +46,7 @@ def test_taught_lines_leave_the_country_a_fair_chance():
     for opening in DATA["openings"]:
         countries.add(opening["country"])
         for key in opening["games"]:
-            white = 0.5 + 0.5 * math.tanh(DATA["games"][key]["plies"][-1]["eval"] / 12.5)
+            white = 0.5 + 0.5 * math.tanh(DATA["games"][key]["plies"][-1]["eval"] / 13.5)
             chance = white if opening["side"] == "white" else 1 - white
             assert chance >= 0.35, (opening["id"], key, round(chance, 2))
     assert len(countries) == 15
