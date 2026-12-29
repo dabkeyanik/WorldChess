@@ -29,6 +29,9 @@ const COUNTRIES: usize = 15;
 pub struct Profile {
     tables: Box<[[[i32; 64]; 7]; COUNTRIES]>,
     bonus: [i32; COUNTRIES],
+    /// The judge-only terms' weights (`judge_terms`): royal mobility, royal danger,
+    /// threat, threat to move. All zero for play.
+    pub terms: [i32; 4],
 }
 
 impl Profile {
@@ -44,7 +47,7 @@ impl Profile {
                 }
             }
         }
-        Profile { tables, bonus }
+        Profile { tables, bonus, terms: [0; 4] }
     }
 
     /// The standard values for every country (the bots' "play" profile).
@@ -80,7 +83,120 @@ pub fn evaluate(p: &Position, prof: &Profile) -> i32 {
             _ => {}
         }
     }
+    if prof.terms != [0; 4] { total += judge_terms(p, &prof.terms) }
     total
+}
+
+// ---- judge-only terms (analysis_engine._judge_terms) ---------------------------------
+
+const TERM_VALUE: [i32; 7] = [0, 100, 320, 335, 510, 930, 0];
+const KNIGHT_STEPS: [(i32, i32); 8] = [(1, 2), (2, 1), (-1, 2), (-2, 1), (1, -2), (2, -1), (-1, -2), (-2, -1)];
+const DIAGONALS: [(i32, i32); 4] = [(1, 1), (1, -1), (-1, 1), (-1, -1)];
+const LINES: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+
+#[inline] fn on(x: i32, y: i32) -> bool { (0..8).contains(&x) && (0..8).contains(&y) }
+#[inline] fn mine(p: &Position, s: usize, black: bool) -> bool { p.sq[s] != EMPTY && color_of(p.sq[s]) == black }
+
+/// `_king_square`: Ndongo's two queens are not counted (losing one makes the other king).
+fn king_square(p: &Position, black: bool) -> Option<usize> {
+    (0..64).find(|&s| mine(p, s, black) && kind_of(p.sq[s]) == KING)
+}
+
+/// `_explosions`: the best gain of one exploding capture (centipawns, at least 0) and how
+/// many exploding captures would take the enemy royal piece.
+fn explosions(p: &Position, black: bool) -> (i32, i32) {
+    let (piece, steps, sliding, radius, own_too): (u8, &[(i32, i32)], bool, i32, bool) = match p.country(black) {
+        Country::Germany => (KNIGHT, &KNIGHT_STEPS, false, 1, false),
+        Country::Saudi | Country::Japan => (BISHOP, &DIAGONALS, true, 1, false),
+        Country::Jeff => (QUEEN, &LINES, true, 2, true),
+        _ => return (0, 0),
+    };
+    let protected = match p.country(!black) { Country::Usa => ROOK, Country::India => KNIGHT, _ => EMPTY };
+    let royal = king_square(p, !black);
+    let (mut best, mut danger) = (0, 0);
+    let mut targets = Vec::with_capacity(16);
+    for s in 0..64 {
+        if !mine(p, s, black) || kind_of(p.sq[s]) != piece { continue }
+        let (f, r) = ((s % 8) as i32, (s / 8) as i32);
+        targets.clear();
+        for &(a, b) in steps {
+            let (mut x, mut y) = (f + a, r + b);
+            while on(x, y) {
+                let t = (x + y * 8) as usize;
+                targets.push(t);
+                if !sliding || p.sq[t] != EMPTY { break }
+                x += a; y += b;
+            }
+        }
+        for &t in &targets {
+            let victim = p.sq[t];
+            if victim == EMPTY || color_of(victim) == black || kind_of(victim) == protected { continue }
+            let (mut gain, mut kills) = (-TERM_VALUE[piece as usize], false);
+            let (tf, tr) = ((t % 8) as i32, (t / 8) as i32);
+            for u in (tf - radius).max(0)..=(tf + radius).min(7) {
+                for v in (tr - radius).max(0)..=(tr + radius).min(7) {
+                    let n = (u + v * 8) as usize;
+                    if p.sq[n] == EMPTY || n == s { continue }
+                    if color_of(p.sq[n]) != black {
+                        gain += TERM_VALUE[kind_of(p.sq[n]) as usize];
+                        kills |= Some(n) == royal;
+                    } else if own_too {
+                        gain -= TERM_VALUE[kind_of(p.sq[n]) as usize];
+                    }
+                }
+            }
+            best = best.max(gain);
+            danger += kills as i32;
+        }
+    }
+    (best, danger)
+}
+
+/// `_royal_mobility`: squares the UK, French or Vatican royal piece can move to.
+fn royal_mobility(p: &Position, black: bool) -> i32 {
+    let Some(s) = king_square(p, black) else { return 0 };
+    let country = p.country(black);
+    let (f, r) = ((s % 8) as i32, (s / 8) as i32);
+    let free = |x: i32, y: i32| on(x, y) && !mine(p, (x + y * 8) as usize, black);
+    let mut reach = 0u64;
+    for &(a, b) in DIAGONALS.iter().chain(LINES.iter()) {
+        if country == Country::Uk {
+            let (mut x, mut y) = (f + a, r + b);
+            while free(x, y) {
+                reach |= 1 << (x + y * 8);
+                if p.sq[(x + y * 8) as usize] != EMPTY { break }
+                x += a; y += b;
+            }
+        } else {
+            if free(f + a, r + b) { reach |= 1 << (f + a + (r + b) * 8) }
+            if country == Country::Vatican && free(f + 2 * a, r + 2 * b) && p.sq[(f + a + (r + b) * 8) as usize] == EMPTY {
+                reach |= 1 << (f + 2 * a + (r + 2 * b) * 8);
+            }
+        }
+    }
+    if country == Country::France {
+        for &(a, b) in &KNIGHT_STEPS { if free(f + a, r + b) { reach |= 1 << (f + a + (r + b) * 8) } }
+    }
+    reach.count_ones() as i32
+}
+
+/// `_judge_terms`: what exploding captures threaten and how freely unusual royal pieces move.
+fn judge_terms(p: &Position, w: &[i32; 4]) -> i32 {
+    let (mut total, mut threat) = (0, 0);
+    for black in [false, true] {
+        let sign = if black { -1 } else { 1 };
+        match p.country(black) {
+            Country::Germany | Country::Saudi | Country::Japan | Country::Jeff => {
+                let (gain, danger) = explosions(p, black);
+                total += sign * w[1] * danger;
+                threat += sign * w[2] * gain;
+                if black == p.black_to_move { threat += sign * w[3] * gain }
+            }
+            Country::Uk | Country::France | Country::Vatican => total += sign * w[0] * royal_mobility(p, black),
+            _ => {}
+        }
+    }
+    total + threat / 100
 }
 
 fn terminal_score(p: &Position, prof: &Profile, ply: i32) -> i32 {
