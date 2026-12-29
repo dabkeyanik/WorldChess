@@ -51,7 +51,7 @@ export default function AnalysisLab({session,onClose,initialTab}:{session:GameSe
   const [branchBasePly,setBranchBasePly]=useState<number|null>(null);
   const [branchRootState,setBranchRootState]=useState<Record<string,unknown>|null>(null);
   const [undoStack,setUndoStack]=useState<GamePiece[][]>([]);
-  const reviewCacheKey=session?`worldchess_review_${session.session_id}_v17`:'';
+  const reviewCacheKey=session?`worldchess_review_${session.session_id}_v18`:'';
   const [reviewEvals,setReviewEvals]=useState<Record<number,Result>>(()=>{if(!reviewCacheKey)return{};try{return JSON.parse(sessionStorage.getItem(reviewCacheKey)??'{}')}catch{return{}}});
   const [reviewProgress,setReviewProgress]=useState(()=>Object.keys(reviewEvals).length);
   const [prefetchReady,setPrefetchReady]=useState(0);
@@ -165,7 +165,7 @@ export default function AnalysisLab({session,onClose,initialTab}:{session:GameSe
   const moveAccuracy=(index:number)=>{const c=chances(index);if(!c)return null;const lost=Math.max(0,c.before-c.after);return Math.max(0,Math.min(100,103.1668*Math.exp(-.04354*lost)-3.1669))};
   const summary=useMemo(()=>{const empty=()=>({pending:0,book:0,brilliant:0,great:0,best:0,excellent:0,good:0,inaccuracy:0,mistake:0,miss:0,blunder:0,accuracy:0,graded:0});const out:Record<'white'|'black',Record<Classification,number>&{accuracy:number;graded:number}>={white:empty(),black:empty()};for(let i=1;i<history.length;i++){const a=moveAnalysis(i),color=history[i].player;if(!a||!color)continue;out[color][a.classification]++;const acc=a.classification==='book'?null:moveAccuracy(i);if(acc!==null){out[color].accuracy+=acc;out[color].graded++}}return out},[reviewEvals,history]);
   // The game's evaluation as White's winning chance, and its biggest turning points.
-  const graph=useMemo(()=>{const points:{ply:number;chance:number;classification?:Classification}[]=[];for(let i=0;i<history.length;i++){const score=shownScore(i);if(score===undefined)continue;points.push({ply:i,chance:(.5+.5*Math.tanh(score/12.5))*100,classification:moveAnalysis(i)?.classification})}const notable:Classification[]=['brilliant','great','miss','mistake','blunder'];const moments=points.filter(p=>p.classification&&notable.includes(p.classification)).map(p=>{const c=chances(p.ply);return{...p,swing:c?Math.abs(c.before-c.after):0}}).sort((a,b)=>b.swing-a.swing).slice(0,5).sort((a,b)=>a.ply-b.ply);return{points,moments}},[reviewEvals,history]);
+  const graph=useMemo(()=>{const points:{ply:number;chance:number;classification?:Classification}[]=[];for(let i=0;i<history.length;i++){const score=shownScore(i);if(score===undefined)continue;points.push({ply:i,chance:(.5+.5*Math.tanh(score/13.5))*100,classification:moveAnalysis(i)?.classification})}const notable:Classification[]=['brilliant','great','miss','mistake','blunder'];const moments=points.filter(p=>p.classification&&notable.includes(p.classification)).map(p=>{const c=chances(p.ply);return{...p,swing:c?Math.abs(c.before-c.after):0}}).sort((a,b)=>b.swing-a.swing).slice(0,5).sort((a,b)=>a.ply-b.ply);return{points,moments}},[reviewEvals,history]);
   // Why the selected move got its grade, in sentences (engine/explain.ts), for the
   // grades that need a reason. Worked out in the browser; none when it has no core.
   const [explained,setExplained]=useState<Record<string,string>>({});
@@ -173,7 +173,7 @@ export default function AnalysisLab({session,onClose,initialTab}:{session:GameSe
   const squares=(m?:Move|null)=>m?`${m.from}${m.to}`:'';
   const explainKey=explainable&&['inaccuracy','mistake','blunder','miss','great','brilliant'].includes(explainable.classification)?`${ply}:${explainable.classification}:${squares(explainable.after.principal_variation?.[0])}:${squares(explainable.after.top_lines?.[0]?.principal_variation?.[0])}`:'';
   useEffect(()=>{if(!explainKey||explained[explainKey]!==undefined||!explainable)return;let live=true;const a=explainable;explainMove(recordedGame,ply,a.after.principal_variation??[],a.after.top_lines?.[0]?.principal_variation??[]).then(({played,best})=>{if(live)setExplained(previous=>({...previous,[explainKey]:explanation({classification:a.classification,material_given_up:a.quality?.material_given_up},played,best,history[ply-1]?.notation??undefined)}))}).catch(()=>{});return()=>{live=false}},[explainKey]);
-  const whiteChance=headline!==null?Math.round((.5+.5*Math.tanh(headline/12.5))*100):50;
+  const whiteChance=headline!==null?Math.round((.5+.5*Math.tanh(headline/13.5))*100):50;
   const visibleReviewProgress=Math.min(history.length,Math.max(reviewProgress,prefetchReady+(result?1:0)));
   const visibleReviewPercent=history.length?Math.round(visibleReviewProgress/history.length*100):0;
   const whiteName=session?.white_username??'White';const blackName=session?.black_username??'Black';

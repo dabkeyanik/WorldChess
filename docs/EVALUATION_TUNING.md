@@ -93,7 +93,7 @@ Held-out log-loss: 0.645 with standard values, 0.516 with the v4 values, 0.509 r
 The same games fixed the curve that turns an evaluation into a winning chance. The old
 curve, `.5 + .5·tanh(score/600)`, was far too sure of itself: positions it called 0–5%
 were still won about 25% of the time, and 10% ones about 36%. The fitted curve is
-`.5 + .5·tanh(score/1250)` (`WIN_SCALE_CP`), and it is what players see: the
+`.5 + .5·tanh(score/1250)` (`WIN_SCALE_CP`, 1,350 since v7), and it is what players see: the
 evaluation bar in Position Studio, the chances in Game Review, and the Learn page.
 
 Predicting each pairing's result from the starting position, the average error was
@@ -146,8 +146,12 @@ Saudi Arabia 0.523 → 0.516, UK 0.526 → 0.521, Vatican 0.517 → 0.513, Jeff 
 Searches with the judge are about 10% slower (5% per position, 4% more positions).
 The bots' `play` profile has no terms and is unchanged.
 
-The same games put the winning-chance curve at 1,350 (1,320 with v6) instead of 1,250;
-`WIN_SCALE_CP` is not changed here.
+The same games put the winning-chance curve at 1,350 (1,320 with v6), so `WIN_SCALE_CP`
+is now 1,350: a position scored +5 pawns shows 68% instead of 69%. Held-out log-loss at
+1,250 was 0.5323; at 1,350 it is 0.5303. The grade bands were matched again, as before,
+so 520 graded moves from 21 live games keep the grade mix they had on the 600 curve:
+Best up to 1.31% of winning chance given up, Excellent 2.54%, Good 4.89%, Inaccuracy
+7.71%, Mistake 12.88%, Blunder beyond.
 
 ## Known limits
 

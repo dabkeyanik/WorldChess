@@ -10,7 +10,7 @@ use crate::{color_of, kind_of, square_name, Move, Position, EMPTY, KING, KNIGHT,
 use std::collections::HashSet;
 
 pub const ENGINE_NAME: &str = "WorldChess Reversible Analysis (Rust core)";
-const WIN_SCALE_CP: f64 = 1250.0;
+const WIN_SCALE_CP: f64 = 1350.0;
 const GRADE_SCALE_CP: f64 = 600.0;
 
 /// Review settings, from the server (analysis_engine.REVIEW_DEPTH and the rest).
@@ -185,8 +185,8 @@ fn expected(score: i32, black: bool) -> f64 {
 
 /// `GRADE_BANDS`: on the win_chance curve, set to keep live games' overall grade mix.
 fn grade(regret: f64) -> &'static str {
-    if regret <= 0.0093 { "best" } else if regret <= 0.0301 { "excellent" } else if regret <= 0.0488 { "good" }
-    else if regret <= 0.0763 { "inaccuracy" } else if regret <= 0.1448 { "mistake" } else { "blunder" }
+    if regret <= 0.0131 { "best" } else if regret <= 0.0254 { "excellent" } else if regret <= 0.0489 { "good" }
+    else if regret <= 0.0771 { "inaccuracy" } else if regret <= 0.1288 { "mistake" } else { "blunder" }
 }
 
 pub struct Searcher<'a> { pub prof: &'a Profile, pub table: &'a mut Table, pub exact_tables: bool }
