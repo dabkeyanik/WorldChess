@@ -33,7 +33,7 @@ MAX_PLY = 64
 SEARCH_VERSION = "pvs-lmr-null-v3"
 EVALUATION_VERSION = "variant-eval-v6"
 # Bumped whenever Game Review's grading changes, so cached reviews are redone.
-REVIEW_VERSION = 10
+REVIEW_VERSION = 11
 # Game Review grades a move once every move in the position has been searched
 # REVIEW_DEPTH half-moves deep. On the Rust core, depth 4 took a median of
 # ~14,000 positions and at most ~48,000 over 46 positions from 14 games, so this
@@ -1175,9 +1175,14 @@ def material_given_up(engine: GameEngine, move: Move) -> int:
 # The winning chance players see: fitted to the same 4,200 games, where a
 # position scored +12.5 pawns won about 88% of the time (tanh(1) ~ .76).
 WIN_SCALE_CP = 1250
-# Move grades measure how much of a severity scale a move gives up. They keep
-# the steeper curve they were tuned on, so a lost rook stays a blunder.
+# Move grades measure the winning chance a move gives up, on the curve players see
+# (win_chance), so a move's "outcome lost" is its "best outcome" minus its "after
+# move". The bands were set so 497 graded moves from 21 live games keep the same
+# overall mix of grades as on the steeper curve they were tuned on (600); slips in
+# lopsided positions now count more, slips near equality a little less. Great's and
+# Brilliant's tests (only good move, already won) still read that steeper curve.
 GRADE_SCALE_CP = 600
+GRADE_BANDS = ((.0093, "best"), (.0301, "excellent"), (.0488, "good"), (.0763, "inaccuracy"), (.1448, "mistake"))
 
 
 def win_chance(score: int) -> float:
@@ -1192,9 +1197,13 @@ def _expected(score: int, color: Color) -> float:
 
 
 def _grade(regret: float) -> str:
-    return ("best" if regret <= .005 else "excellent" if regret <= .015 else
-            "good" if regret <= .04 else "inaccuracy" if regret <= .09 else
-            "mistake" if regret <= .18 else "blunder")
+    return next((name for limit, name in GRADE_BANDS if regret <= limit), "blunder")
+
+
+def _regret(score_before: int, score_after: int, mover: Color) -> float:
+    """The winning chance (win_chance) the mover gave up, 0..1."""
+    lost = win_chance(score_before) - win_chance(score_after)
+    return max(0.0, lost if mover == Color.WHITE else -lost)
 
 
 def grade_move(replay: GameEngine, actual: Move, previous: Optional[Move] = None):
@@ -1229,7 +1238,7 @@ def grade_move(replay: GameEngine, actual: Move, previous: Optional[Move] = None
     after = dict(analyze_position(replay, AFTER_DEPTH, REVIEW_SECONDS / 4, multipv=5, max_nodes=AFTER_NODES, judge=True))
     score_after = actual_score
     actual_expected = .5 + .5 * math.tanh(actual_score / GRADE_SCALE_CP)
-    regret = max(0.0, (expected_before - actual_expected) if mover == Color.WHITE else (actual_expected - expected_before))
+    regret = _regret(score_before, actual_score, mover)
     verified = before["completed_depth"] >= 2 and actual_key in before.get("root_scores", {})
     classification = ("pending" if not verified else "best" if same else _grade(regret))
     given_up = material_given_up(before_engine, actual) if verified else 0
@@ -1247,8 +1256,7 @@ def grade_move(replay: GameEngine, actual: Move, previous: Optional[Move] = None
             score_before, score_after = best_deep["score"], actual_deep["score"]
             expected_before = .5 + .5 * math.tanh(score_before / GRADE_SCALE_CP)
             actual_expected = .5 + .5 * math.tanh(score_after / GRADE_SCALE_CP)
-            regret = max(0.0, (expected_before - actual_expected) if mover == Color.WHITE
-                         else (actual_expected - expected_before))
+            regret = _regret(score_before, score_after, mover)
             classification = _grade(regret)
             after = dict(actual_deep)  # its evaluation sees what the material bought
     mine_before = expected_before if mover == Color.WHITE else 1 - expected_before
