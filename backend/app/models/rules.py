@@ -131,9 +131,7 @@ class USARules(CountryRules):
         target = board.get_piece(target_pos)
         if target and target.type == PieceType.ROOK and target.color == self.color:
             opp = Color.BLACK if self.color == Color.WHITE else Color.WHITE
-            attackers = sum(1 for p in board.get_all_pieces(opp)
-                            if board._can_attack(p, target_pos))
-            return attackers >= 2
+            return board.attackers(target_pos, opp, 2) >= 2
         return True
 
     def get_legal_moves(self, piece: Piece, board: ChessBoard) -> List[Move]:
@@ -401,11 +399,7 @@ class IndiaRules(CountryRules):
         target = board.get_piece(target_pos)
         if target and target.type == PieceType.KNIGHT and target.color == self.color:
             opponent_color = Color.BLACK if self.color == Color.WHITE else Color.WHITE
-            attacker_count = sum(
-                1 for p in board.get_all_pieces(opponent_color)
-                if board._can_attack(p, target_pos)
-            )
-            return attacker_count >= 2
+            return board.attackers(target_pos, opponent_color, 2) >= 2
         return True
 
 
