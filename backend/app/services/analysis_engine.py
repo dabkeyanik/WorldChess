@@ -50,6 +50,10 @@ REVIEW_SECONDS = 6.0
 SACRIFICE_MIN = 200          # material given up, in centipawns, to count
 DEEP_DEPTH = 6               # at most ~370,000 positions measured on the Rust core
 DEEP_NODES = 800_000
+# A second, deeper pass that a player's browser runs after the first (the server
+# never does): REVIEW_DEPTH, REVIEW_NODES, AFTER_DEPTH, AFTER_NODES, DEEP_DEPTH,
+# DEEP_NODES, SACRIFICE_MIN, in that order. About three times the first pass's work.
+REFINED_REVIEW = (5, 400_000, 4, 40_000, 7, 2_000_000, 200)
 PIECE_VALUE = {
     PieceType.PAWN: 100, PieceType.KNIGHT: 320, PieceType.BISHOP: 335,
     PieceType.ROOK: 510, PieceType.QUEEN: 930, PieceType.KING: 20_000,
