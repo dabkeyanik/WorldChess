@@ -329,3 +329,60 @@ fn value_len(s: &str) -> usize {
     }
     s.len()
 }
+
+// ---- Explanations --------------------------------------------------------------------
+
+fn kind_name(piece: u8) -> &'static str {
+    match kind_of(piece) { PAWN => "pawn", KNIGHT => "knight", BISHOP => "bishop", ROOK => "rook", QUEEN => "queen", _ => "king" }
+}
+
+fn side_name(black: bool) -> &'static str { if black { "black" } else { "white" } }
+
+/// The ids of the pieces a side's poison will kill (Australia), in a position.
+fn poisoned(p: &Position) -> HashSet<u8> {
+    p.state.iter().flat_map(|st| st.poison[..st.poison_len as usize].iter().map(|e| e.id)).collect()
+}
+
+/// What each move of a line does to the board, as JSON for Game Review's sentences
+/// (the `explain` command): the pieces it takes or loses by any country's rule, pieces
+/// that change type or appear, pieces poisoned, and the winner if the line ends the game.
+/// Moves are `from`+`to` squares (`e2e4`); the line stops at the first that is not legal.
+pub fn explain(start: &Position, line: &[&str]) -> String {
+    let mut p = *start;
+    let mut legal = Vec::new();
+    let mut out = Vec::new();
+    for text in line {
+        if p.over.is_some() { break }
+        p.moves(&mut legal);
+        let Some(&m) = legal.iter().find(|o| o.uci() == *text) else { break };
+        let san = notation(&p, &m, &legal);
+        let mover = p.black_to_move;
+        let (before, poison_before) = (p, poisoned(&p));
+        p.make(m);
+        let mut changes = Vec::new();
+        let change = |what: &str, piece: u8, square: usize, extra: &str| format!(
+            "{{\"type\":{},\"color\":{},\"country\":{},\"piece\":{},\"square\":{}{}}}", quote(what),
+            quote(side_name(color_of(piece))), quote(p.countries[color_of(piece) as usize].name()),
+            quote(kind_name(piece)), quote(&square_name(square as u8)), extra);
+        for s in 0..64 {
+            let piece = before.sq[s];
+            if piece == EMPTY { continue }
+            match p.square_of(before.id[s]) {
+                None => changes.push(change("lost", piece, s, "")),
+                Some(now) if kind_of(p.sq[now]) != kind_of(piece) =>
+                    changes.push(change("became", p.sq[now], now, &format!(",\"was\":{}", quote(kind_name(piece))))),
+                Some(now) if !poison_before.contains(&before.id[s]) && poisoned(&p).contains(&before.id[s]) =>
+                    changes.push(change("poisoned", p.sq[now], now, "")),
+                _ => {}
+            }
+        }
+        for s in 0..64 {
+            if p.sq[s] != EMPTY && before.square_of(p.id[s]).is_none() { changes.push(change("appeared", p.sq[s], s, "")) }
+        }
+        let winner = match p.over { Some(Some(black)) => quote(side_name(black)), _ => "null".into() };
+        out.push(format!("{{\"move\":{},\"color\":{},\"piece\":{},\"changes\":[{}],\"winner\":{}}}",
+            payload(&m, Some(san)), quote(side_name(mover)), quote(kind_name(before.sq[m.from as usize])),
+            changes.join(","), winner));
+    }
+    format!("[{}]", out.join(","))
+}

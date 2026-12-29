@@ -23,6 +23,8 @@
 //!                                Game Review's grade of one move: two lines of JSON, the
 //!                                analysis before it and the analysis after it with its
 //!                                move_quality (see review.rs)
+//!   explain <position> <move,move,...>
+//!                                what each move of a line does, as JSON (review::explain)
 use crate::review::{self, Config, Ply, Searcher};
 use crate::search::{analyze, evaluate, Limits, Profile, Table};
 use crate::{Country, Position};
@@ -148,6 +150,10 @@ impl Session {
                     Err(e) => format!("error {}", e),
                 }
             }
+            "explain" => match parts.get(1).and_then(|t| Position::parse(t)) {
+                Some(p) => review::explain(&p, &parts.get(2).map(|l| l.split(',').collect::<Vec<_>>()).unwrap_or_default()),
+                None => "error bad-position".into(),
+            },
             _ => "?".into(),
         }
     }
