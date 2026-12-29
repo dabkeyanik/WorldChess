@@ -183,9 +183,10 @@ fn expected(score: i32, black: bool) -> f64 {
     if black { 1.0 - white } else { white }
 }
 
+/// `GRADE_BANDS`: on the win_chance curve, set to keep live games' overall grade mix.
 fn grade(regret: f64) -> &'static str {
-    if regret <= 0.005 { "best" } else if regret <= 0.015 { "excellent" } else if regret <= 0.04 { "good" }
-    else if regret <= 0.09 { "inaccuracy" } else if regret <= 0.18 { "mistake" } else { "blunder" }
+    if regret <= 0.0093 { "best" } else if regret <= 0.0301 { "excellent" } else if regret <= 0.0488 { "good" }
+    else if regret <= 0.0763 { "inaccuracy" } else if regret <= 0.1448 { "mistake" } else { "blunder" }
 }
 
 pub struct Searcher<'a> { pub prof: &'a Profile, pub table: &'a mut Table, pub exact_tables: bool }
@@ -236,8 +237,12 @@ pub fn grade_move(s: &mut Searcher, ply: &Ply, before: &(Analysis, String), cfg:
     let mut after_json = analysis_json(ply.after, &after_analysis, cfg.after_depth, after_ms, cfg);
     let mut score_after = actual_score;
     let mut actual_expected = 0.5 + 0.5 * (actual_score as f64 / GRADE_SCALE_CP).tanh();
-    let regret_of = |eb: f64, ae: f64| if mover_black { (ae - eb).max(0.0) } else { (eb - ae).max(0.0) };
-    let mut regret = regret_of(expected_before, actual_expected);
+    // `_regret`: the winning chance (win_chance) the mover gave up.
+    let regret_of = |before: i32, after: i32| {
+        let lost = win_chance(before) - win_chance(after);
+        if mover_black { (-lost).max(0.0) } else { lost.max(0.0) }
+    };
+    let mut regret = regret_of(score_before, actual_score);
     let verified = b.completed_depth >= 2 && root_score.is_some();
     let mut classification = if !verified { "pending" } else if same { "best" } else { grade(regret) };
     let given_up = if verified { material_given_up(p, actual) } else { 0 };
@@ -251,7 +256,7 @@ pub fn grade_move(s: &mut Searcher, ply: &Ply, before: &(Analysis, String), cfg:
             score_after = actual_deep.score;
             expected_before = 0.5 + 0.5 * (score_before as f64 / GRADE_SCALE_CP).tanh();
             actual_expected = 0.5 + 0.5 * (score_after as f64 / GRADE_SCALE_CP).tanh();
-            regret = regret_of(expected_before, actual_expected);
+            regret = regret_of(score_before, score_after);
             classification = grade(regret);
             after_json = analysis_json(ply.after, &actual_deep, cfg.deep_depth - 1, deep_ms, cfg);
         }
