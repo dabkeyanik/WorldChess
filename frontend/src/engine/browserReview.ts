@@ -133,3 +133,28 @@ export async function analyzeStudioPosition(position: StudioPosition, depth: num
   if (signal?.aborted) throw new Cancelled();
   return search(ready.position, ready.history, depth, ready, signal);
 }
+
+// ---- Explanations -------------------------------------------------------------------
+
+export type Change = { type: 'lost' | 'became' | 'appeared' | 'poisoned'; color: 'white' | 'black'; country: string;
+                       piece: string; square: string; was?: string };
+export type Step = { move: { from: string; to: string; notation: string }; color: 'white' | 'black'; piece: string;
+                     changes: Change[]; winner: 'white' | 'black' | null };
+type Squares = { from: string; to: string };
+
+const explainer = new Core();
+const line = (moves: Squares[]) => moves.map(m => `${m.from}${m.to}`).join(',') || '-';
+
+/** What the played move and the lines around it do on the board (the core's `explain`):
+ *  `played` is the move then the opponent's best reply line; `best` the line the engine
+ *  preferred, both from the position before move `index` (1-based, as in the analyses). */
+export async function explainMove(game: Game, index: number, best: Squares[], reply: Squares[]) {
+  if (!coreAvailable) throw new Error('core unavailable');
+  const plan = await planFor(game);
+  const before = plan.positions[index - 1]?.position, played = plan.plies[index - 1]?.move;
+  if (!before || !played) throw new Error('ply outside the plan');
+  const out = (await explainer.run(`explain ${before} ${played.slice(0, 4)}${reply.length ? ',' : ''}${line(reply)}\n` +
+                                   `explain ${before} ${line(best)}`)).split('\n');
+  if (!out[0]?.startsWith('[') || !out[1]?.startsWith('[')) throw new Error(`core: ${out.join(' ')}`);
+  return { played: JSON.parse(out[0]) as Step[], best: JSON.parse(out[1]) as Step[] };
+}
