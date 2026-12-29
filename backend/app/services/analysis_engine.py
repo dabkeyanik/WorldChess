@@ -1280,6 +1280,45 @@ def grade_move(replay: GameEngine, actual: Move, previous: Optional[Move] = None
     return before, after
 
 
+def _capture_victim(move: Move) -> Position:
+    """The square of the piece a capture takes (en passant takes the pawn beside)."""
+    return Position(move.to_pos.file, move.from_pos.rank) if move.is_en_passant else move.to_pos
+
+
+def is_recapture(engine: GameEngine, actual: Move, previous: Optional[Move]) -> bool:
+    """Whether ``actual`` takes the piece that made the last capture.
+
+    ``engine`` is the position before ``actual``. The capturer usually stands where
+    it captured, but a USA pawn captures in place and an exploding capture can
+    destroy it, so where it stands is looked up rather than assumed.
+    """
+    if previous is None or not previous.is_capture:
+        return False
+    enemy = Color.BLACK if engine.current_player == Color.WHITE else Color.WHITE
+    capturer = None
+    for square in (previous.to_pos, previous.from_pos):
+        piece = engine.board.get_piece(square)
+        if piece is not None and piece.color == enemy:
+            capturer = square
+            break
+    if capturer is None:
+        return False
+    victim = engine.board.get_piece(_capture_victim(actual))
+    return victim is not None and victim.color == enemy and _capture_victim(actual) == capturer
+
+
+def under_attack(engine: GameEngine, square: Position) -> bool:
+    """Whether the opponent of the side to move could take the piece on ``square`` now.
+
+    With the real rules: a USA tank attacked once cannot be taken, a UK king's
+    long slide can take, and so on.
+    """
+    enemy = Color.BLACK if engine.current_player == Color.WHITE else Color.WHITE
+    return any(_capture_victim(m) == square
+               for piece in engine.board.get_all_pieces(enemy)
+               for m in engine.get_effective_legal_moves(piece))
+
+
 def _only_good_move(before: dict, mover: Color, mine_before: float, actual: Move,
                     previous: Optional[Move], engine: GameEngine) -> bool:
     """Whether every other move would have thrown away much of the game.
@@ -1293,11 +1332,10 @@ def _only_good_move(before: dict, mover: Color, mine_before: float, actual: Move
                      reverse=True)
     if len(chances) < 3 or chances[0] - chances[1] < .12:
         return False
-    if previous is not None and previous.is_capture and previous.to_pos == actual.to_pos:
+    if is_recapture(engine, actual, previous):
         return False
-    enemy = Color.BLACK if mover == Color.WHITE else Color.WHITE
     try:
-        if engine.board.is_attacked(actual.from_pos, enemy):
+        if under_attack(engine, actual.from_pos):
             return False
     except Exception:
         return False
