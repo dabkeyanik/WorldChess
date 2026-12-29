@@ -355,11 +355,15 @@ def json_results(count, seed=1):
     return problems
 
 
-def review(games, seed=1):
+def review(games, seed=1, refined=False):
     """Game Review in the browser: the core's `grade` commands, fed the server's review plan,
-    give the analyses review_game gives (both on fresh search tables, timings aside)."""
+    give the analyses review_game gives (both on fresh search tables, timings aside).
+    `refined`: at the settings of the browser's deeper second pass."""
     import functools, json
     from app.services import engine_core, analysis_engine as ae
+    if refined:
+        (ae.REVIEW_DEPTH, ae.REVIEW_NODES, ae.AFTER_DEPTH, ae.AFTER_NODES, ae.DEEP_DEPTH,
+         ae.DEEP_NODES, ae.SACRIFICE_MIN) = ae.REFINED_REVIEW
     os.environ["ENGINE_CORE_BIN"] = BIN
     os.environ["ENGINE_CORE"] = "judge"
     real = engine_core.analyze
@@ -448,5 +452,6 @@ if __name__ == "__main__":
      "searches": lambda: sys.exit(1 if searches(int(sys.argv[2]) if len(sys.argv) > 2 else 40) else 0),
      "service": lambda: sys.exit(1 if service(int(sys.argv[2]) if len(sys.argv) > 2 else 14) else 0),
      "json": lambda: sys.exit(1 if json_results(int(sys.argv[2]) if len(sys.argv) > 2 else 20) else 0),
-     "review": lambda: sys.exit(1 if review(int(sys.argv[2]) if len(sys.argv) > 2 else 6) else 0),
+     "review": lambda: sys.exit(1 if review(int(sys.argv[2]) if len(sys.argv) > 2 else 6,
+                                           refined=len(sys.argv) > 3 and sys.argv[3] == "refined") else 0),
      "perft": lambda: perft(int(sys.argv[2])), "search": lambda: search(int(sys.argv[2]))}[sys.argv[1]]()

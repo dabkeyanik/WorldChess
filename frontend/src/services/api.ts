@@ -10,6 +10,8 @@ const seatTokenKey = (sessionId: string) => `worldchess_seat_token_${sessionId}`
 export type ReviewPlan = {
   profile: string;
   config: (string | number)[];
+  /** The settings of the browser's deeper second pass, in the same form as `config`. */
+  refined_config?: (string | number)[];
   review_version: number;
   calibration: string;
   positions: { position: string; add: string[]; remove: string[] }[];

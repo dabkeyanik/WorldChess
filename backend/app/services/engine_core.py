@@ -358,7 +358,9 @@ def studio_settings() -> dict:
     from . import analysis_engine as ae
     return {"profile": profile_spec(ae.JUDGE),
             "config": [ae.REVIEW_DEPTH, ae.REVIEW_NODES, ae.AFTER_DEPTH, ae.AFTER_NODES, ae.DEEP_DEPTH,
-                       ae.DEEP_NODES, ae.SACRIFICE_MIN, ae.SEARCH_VERSION, ae.EVALUATION_VERSION]}
+                       ae.DEEP_NODES, ae.SACRIFICE_MIN, ae.SEARCH_VERSION, ae.EVALUATION_VERSION],
+            # The browser's deeper second pass of Game Review, in the same form.
+            "refined_config": [*ae.REFINED_REVIEW, ae.SEARCH_VERSION, ae.EVALUATION_VERSION]}
 
 
 def studio_setup() -> List[str]:
