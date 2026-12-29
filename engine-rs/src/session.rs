@@ -7,7 +7,8 @@
 //!                                the result: `-` game on, `w`/`b` winner
 //!   perft <depth> <position>     node count, then milliseconds
 //!   profile <name> <values>      set an evaluation profile: 15 entries joined by `;`, each
-//!                                COUNTRY:pawn,knight,bishop,rook,queen,king:bonus
+//!                                COUNTRY:pawn,knight,bishop,rook,queen,king:bonus,
+//!                                then optionally TERMS:royal mobility,royal danger,threat,threat to move
 //!   history <count>              the next <count> lines are the game's repetition keys
 //!   afterhistory <count>         the same, for the position after a graded move
 //!   eval <profile> <position>    the evaluation (White's side) and the repetition key
@@ -33,14 +34,21 @@ use std::collections::{HashMap, HashSet};
 fn parse_profile(spec: &str) -> Option<Profile> {
     let mut values = [[0i32; 7]; 15];
     let mut bonus = [0i32; 15];
+    let mut terms = [0i32; 4];
     for entry in spec.split(';') {
         let parts: Vec<&str> = entry.split(':').collect();
+        if parts.len() == 2 && parts[0] == "TERMS" {
+            for (i, v) in parts[1].split(',').enumerate() { if i < 4 { terms[i] = v.parse().ok()? } }
+            continue;
+        }
         if parts.len() != 3 { return None }
         let c = Country::parse(parts[0])? as usize;
         for (i, v) in parts[1].split(',').enumerate() { if i < 6 { values[c][i + 1] = v.parse().ok()? } }
         bonus[c] = parts[2].parse().ok()?;
     }
-    Some(Profile::new(&values, bonus))
+    let mut profile = Profile::new(&values, bonus);
+    profile.terms = terms;
+    Some(profile)
 }
 
 pub struct Session {

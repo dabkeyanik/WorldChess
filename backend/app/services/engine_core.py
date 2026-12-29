@@ -125,7 +125,9 @@ def profile_spec(profile) -> str:
     from .analysis_engine import MATERIAL
     return ";".join(
         f"{country.value}:{','.join(str(profile.values.get(country, {}).get(kind, MATERIAL[kind])) for kind in _KINDS)}:"
-        f"{profile.bonus.get(country, 0)}" for country in Country)
+        f"{profile.bonus.get(country, 0)}" for country in Country) + (
+        ";TERMS:" + ",".join(str(profile.terms[k]) for k in ("royal_mobility", "royal_danger", "threat", "threat_to_move"))
+        if profile.terms else "")
 
 
 # ---- the helper process ---------------------------------------------------------------

@@ -31,9 +31,9 @@ NULL_MOVE = True
 LATE_MOVE_REDUCTION = True
 MAX_PLY = 64
 SEARCH_VERSION = "pvs-lmr-null-v3"
-EVALUATION_VERSION = "variant-eval-v6"
+EVALUATION_VERSION = "variant-eval-v7"
 # Bumped whenever Game Review's grading changes, so cached reviews are redone.
-REVIEW_VERSION = 11
+REVIEW_VERSION = 13
 # Game Review grades a move once every move in the position has been searched
 # REVIEW_DEPTH half-moves deep. On the Rust core, depth 4 took a median of
 # ~14,000 positions and at most ~48,000 over 46 positions from 14 games, so this
@@ -473,10 +473,12 @@ class EvalProfile:
     """One way of evaluating positions, with its own transposition table so
     scores from different evaluations never mix."""
 
-    def __init__(self, name: str, values=None, bonus=None):
+    def __init__(self, name: str, values=None, bonus=None, terms=None):
         self.name = name
         self.values = values or {}
         self.bonus = bonus or {}
+        # Weights of the judge-only terms (_judge_terms), or None.
+        self.terms = terms
         self.tables = {country: {kind: _square_values(kind, self.values.get(country, {}).get(kind))
                                  for kind in PieceType} for country in Country}
         self.tt = TranspositionTable()
@@ -673,8 +675,13 @@ JUDGE_BONUS: Dict[Country, int] = {
     Country.MEXICO: -178,
     Country.COLOMBIA: -110,
 }
+# Judge-only terms (_judge_terms), fitted on 6,300 Medium-vs-Medium games: centipawns
+# per square the UK, French or Vatican royal piece can reach; per exploding capture
+# whose blast would take the enemy royal piece; and per 100 centipawns of the best
+# exploding capture's gain, for either side and again for the side to move.
+JUDGE_TERMS = {"royal_mobility": 22, "royal_danger": 122, "threat": 30, "threat_to_move": 40}
 PLAY = EvalProfile("play")
-JUDGE = EvalProfile("judge", JUDGE_VALUES, JUDGE_BONUS)
+JUDGE = EvalProfile("judge", JUDGE_VALUES, JUDGE_BONUS, JUDGE_TERMS)
 _TT = PLAY.tt
 
 
@@ -717,7 +724,128 @@ def _evaluate(position: SearchPosition) -> int:
         if hasattr(rules, "queen_removed") and not rules.queen_removed:
             remaining = max(0, rules.queen_killed_at_move - rules.move_count)
             total -= sign * max(0, 180 - remaining * 12)
+    if profile.terms:
+        total += _judge_terms(engine, profile.terms)
     return total
+
+
+# ---- judge-only terms ---------------------------------------------------------------
+# Threats a static count of material misses: exploding captures (German knights, Saudi
+# and Japanese bishops, Jeff's queen) and how freely the UK, French and Vatican royal
+# pieces move. They predict results better (docs/EVALUATION_TUNING.md) but are not used
+# for play, where such terms lost games. Mirrored by `judge_terms` in engine-rs/src/search.rs.
+
+_TERM_VALUE = {"p": 100, "n": 320, "b": 335, "r": 510, "q": 930, "k": 0}
+_KNIGHT_STEPS = ((1, 2), (2, 1), (-1, 2), (-2, 1), (1, -2), (2, -1), (-1, -2), (-2, -1))
+_DIAGONALS = ((1, 1), (1, -1), (-1, 1), (-1, -1))
+_LINES = ((1, 0), (-1, 0), (0, 1), (0, -1))
+# Piece letter, how it moves, blast radius, whether the blast takes its own side too.
+_EXPLODERS = {Country.GERMANY: ("n", "knight", 1, False), Country.SAUDI_ARABIA: ("b", "diagonal", 1, False),
+              Country.JAPAN: ("b", "diagonal", 1, False), Country.JEFF: ("q", "line", 2, True)}
+# Pieces a lone attacker cannot take: not counted as targets.
+_PROTECTED = {Country.USA: "r", Country.INDIA: "n"}
+_LETTER = {PieceType.PAWN: "p", PieceType.KNIGHT: "n", PieceType.BISHOP: "b", PieceType.ROOK: "r",
+           PieceType.QUEEN: "q", PieceType.KING: "k"}
+
+
+def _king_square(board, white: bool) -> int:
+    """The king's square, or -1. Ndongo's two queens are not counted: losing one only
+    makes the other its king."""
+    for square, cell in enumerate(board):
+        if cell and cell[0] == white and cell[1] == "k":
+            return square
+    return -1
+
+
+def _explosions(board, white: bool, country: Country, enemy: Country) -> Tuple[int, int]:
+    """The best gain of one exploding capture (centipawns, at least 0) and how many
+    exploding captures would take the enemy king."""
+    letter, kind, radius, own_too = _EXPLODERS[country]
+    royal = _king_square(board, not white)
+    protected = _PROTECTED.get(enemy)
+    best = danger = 0
+    for square, cell in enumerate(board):
+        if not cell or cell[0] != white or cell[1] != letter:
+            continue
+        f, r = square % 8, square // 8
+        targets = []
+        if kind == "knight":
+            targets = [(f + a) + (r + b) * 8 for a, b in _KNIGHT_STEPS if 0 <= f + a < 8 and 0 <= r + b < 8]
+        else:
+            for a, b in (_DIAGONALS if kind == "diagonal" else _LINES):
+                x, y = f + a, r + b
+                while 0 <= x < 8 and 0 <= y < 8:
+                    targets.append(x + y * 8)
+                    if board[x + y * 8]:
+                        break
+                    x += a; y += b
+        for target in targets:
+            victim = board[target]
+            if not victim or victim[0] == white or victim[1] == protected:
+                continue
+            gain, kills = -_TERM_VALUE[letter], False
+            tf, tr = target % 8, target // 8
+            for u in range(max(0, tf - radius), min(7, tf + radius) + 1):
+                for v in range(max(0, tr - radius), min(7, tr + radius) + 1):
+                    near = board[u + v * 8]
+                    if not near or u + v * 8 == square:
+                        continue
+                    if near[0] != white:
+                        gain += _TERM_VALUE[near[1]]
+                        kills = kills or u + v * 8 == royal
+                    elif own_too:
+                        gain -= _TERM_VALUE[near[1]]
+            best = max(best, gain)
+            danger += kills
+    return best, danger
+
+
+def _royal_mobility(board, white: bool, country: Country) -> int:
+    """Squares the UK, French or Vatican royal piece can move to (empty or enemy)."""
+    square = _king_square(board, white)
+    if square < 0:
+        return 0
+    f, r = square % 8, square // 8
+    free = lambda x, y: 0 <= x < 8 and 0 <= y < 8 and not (board[x + y * 8] and board[x + y * 8][0] == white)
+    reach = set()
+    for a, b in _DIAGONALS + _LINES:
+        if country == Country.UK:
+            x, y = f + a, r + b
+            while free(x, y):
+                reach.add(x + y * 8)
+                if board[x + y * 8]:
+                    break
+                x += a; y += b
+        else:
+            if free(f + a, r + b):
+                reach.add(f + a + (r + b) * 8)
+            if country == Country.VATICAN_CITY and free(f + 2 * a, r + 2 * b) and not board[f + a + (r + b) * 8]:
+                reach.add(f + 2 * a + (r + 2 * b) * 8)
+    if country == Country.FRANCE:
+        reach.update(f + a + (r + b) * 8 for a, b in _KNIGHT_STEPS if free(f + a, r + b))
+    return len(reach)
+
+
+def _judge_terms(engine: GameEngine, weights: Dict[str, int]) -> int:
+    board: List[Optional[Tuple[bool, str]]] = [None] * 64
+    for row in engine.board.board:
+        for piece in row:
+            if piece is not None:
+                board[piece.position.rank * 8 + piece.position.file] = (piece.color == Color.WHITE, _LETTER[piece.type])
+    countries = {True: engine.white_country, False: engine.black_country}
+    total, threat = 0, 0
+    for white, sign in ((True, 1), (False, -1)):
+        country, enemy = countries[white], countries[not white]
+        if country in _EXPLODERS:
+            gain, danger = _explosions(board, white, country, enemy)
+            total += sign * weights["royal_danger"] * danger
+            threat += sign * weights["threat"] * gain
+            if white == (engine.current_player == Color.WHITE):
+                threat += sign * weights["threat_to_move"] * gain
+        if country in (Country.UK, Country.FRANCE, Country.VATICAN_CITY):
+            total += sign * weights["royal_mobility"] * _royal_mobility(board, white, country)
+    # Divided once, rounding toward zero as Rust does.
+    return total + (threat // 100 if threat >= 0 else -(-threat // 100))
 
 
 def _ordered(position: SearchPosition, moves: List[Move], tt_move=None,
@@ -1172,17 +1300,17 @@ def material_given_up(engine: GameEngine, move: Move) -> int:
     return max(0, start - _material_after_captures(position, mover, -INF, INF, [5_000]))
 
 
-# The winning chance players see: fitted to the same 4,200 games, where a
-# position scored +12.5 pawns won about 88% of the time (tanh(1) ~ .76).
-WIN_SCALE_CP = 1250
+# The winning chance players see: refitted on 6,300 Medium-vs-Medium games under the
+# current rules with the v7 judge evaluation (log-loss is lowest at 1,350).
+WIN_SCALE_CP = 1350
 # Move grades measure the winning chance a move gives up, on the curve players see
 # (win_chance), so a move's "outcome lost" is its "best outcome" minus its "after
-# move". The bands were set so 497 graded moves from 21 live games keep the same
+# move". The bands were set so 520 graded moves from 21 live games keep the same
 # overall mix of grades as on the steeper curve they were tuned on (600); slips in
 # lopsided positions now count more, slips near equality a little less. Great's and
 # Brilliant's tests (only good move, already won) still read that steeper curve.
 GRADE_SCALE_CP = 600
-GRADE_BANDS = ((.0093, "best"), (.0301, "excellent"), (.0488, "good"), (.0763, "inaccuracy"), (.1448, "mistake"))
+GRADE_BANDS = ((.0131, "best"), (.0254, "excellent"), (.0489, "good"), (.0771, "inaccuracy"), (.1288, "mistake"))
 
 
 def win_chance(score: int) -> float:
