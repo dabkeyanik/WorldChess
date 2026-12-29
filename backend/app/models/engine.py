@@ -25,6 +25,8 @@ class GameEngine:
         self.white_rules = get_country_rules(white_country, Color.WHITE)
         self.black_rules = get_country_rules(black_country, Color.BLACK)
 
+        self.board.attack_rules = {Color.WHITE: self.white_rules, Color.BLACK: self.black_rules}
+
         # Apply country-specific setup
         self.white_rules.setup_pieces(self.board)
         self.black_rules.setup_pieces(self.board)
@@ -145,6 +147,8 @@ class GameEngine:
 
     def __setstate__(self, state: Dict) -> None:
         self.__dict__.update(state)
+        self.board.attack_rules = {Color.WHITE: self.white_rules, Color.BLACK: self.black_rules}
+        self.board._probing = 0
         if not hasattr(self, "termination_reason"):
             self.termination_reason = None
         if not hasattr(self, "initial_time_seconds"):

@@ -317,55 +317,36 @@ impl Position {
         }
     }
 
-    /// board._can_attack: standard moves only, a pawn's pushes included.
-    fn can_attack(&self, from: usize, target: usize) -> bool {
-        let p = self.sq[from];
-        let black = color_of(p);
-        let (pf, pr) = (file_of(from), rank_of(from));
-        let (tf, tr) = (file_of(target), rank_of(target));
-        let (df, dr) = (tf - pf, tr - pr);
-        if df == 0 && dr == 0 { return false }
-        let t = self.sq[target];
-        let enemy_or_empty = t == EMPTY || color_of(t) != black;
-        match kind_of(p) {
-            PAWN => {
-                let dir: i8 = if black { -1 } else { 1 };
-                if df == 0 {
-                    if t != EMPTY { return false }
-                    if dr == dir { return true }
-                    let start = if black { 6 } else { 1 };
-                    return dr == 2 * dir && pr == start && self.sq[at(pf, pr + dir)] == EMPTY;
-                }
-                if df.abs() == 1 && dr == dir {
-                    if t != EMPTY && color_of(t) != black { return true }
-                    return self.ep == Some(target as u8);
-                }
-                false
-            }
-            KNIGHT => enemy_or_empty && ((df.abs() == 1 && dr.abs() == 2) || (df.abs() == 2 && dr.abs() == 1)),
-            KING => enemy_or_empty && df.abs() <= 1 && dr.abs() <= 1,
-            kind => {
-                let straight = df == 0 || dr == 0;
-                let diagonal = df.abs() == dr.abs();
-                let ok = match kind { ROOK => straight, BISHOP => diagonal, QUEEN => straight || diagonal, _ => false };
-                if !ok || !enemy_or_empty { return false }
-                let (sf, sr) = (df.signum(), dr.signum());
-                let (mut f, mut r) = (pf + sf, pr + sr);
-                while f != tf || r != tr {
-                    if self.sq[at(f, r)] != EMPTY { return false }
-                    f += sf; r += sr;
-                }
-                true
+    /// board.attackers: how many of `by_black`'s pieces could capture on `target`, each
+    /// moving as its country moves it (castling left out), counting up to `limit`. An
+    /// empty square gets a stand-in pawn of the other colour, so captures onto it are
+    /// generated. Mexico's wall applies; the defender's two-attacker rule does not.
+    fn attackers(&self, target: usize, by_black: bool, limit: usize) -> usize {
+        self.attacks(&[target], by_black, limit)
+    }
+
+    /// How many of `by_black`'s pieces could capture on any of `targets` (up to `limit`),
+    /// with stand-ins on all the empty ones at once. For castling's squares (one rank,
+    /// next to each other) this answers as asking square by square would: a piece kept
+    /// from one square by the stand-in on another attacks that other square.
+    fn attacks(&self, targets: &[usize], by_black: bool, limit: usize) -> usize {
+        let mut probe = *self;
+        for &t in targets {
+            if probe.sq[t] == EMPTY { probe.sq[t] = PAWN | if by_black { 0 } else { BLACK } }
+        }
+        let mut out = Vec::with_capacity(32);
+        let mut count = 0;
+        for s in 0..64 {
+            let p = probe.sq[s];
+            if p == EMPTY || color_of(p) != by_black { continue }
+            out.clear();
+            probe.piece_moves(&mut out, s, by_black, false);
+            if out.iter().any(|m| targets.contains(&(m.to as usize)) && !m.ep && probe.wall_allows(m, by_black)) {
+                count += 1;
+                if count >= limit { break }
             }
         }
-    }
-
-    fn attackers(&self, target: usize, by_black: bool) -> usize {
-        (0..64).filter(|&s| self.sq[s] != EMPTY && color_of(self.sq[s]) == by_black && self.can_attack(s, target)).count()
-    }
-
-    fn attacked(&self, target: usize, by_black: bool) -> bool {
-        (0..64).any(|s| self.sq[s] != EMPTY && color_of(self.sq[s]) == by_black && self.can_attack(s, target))
+        count
     }
 
     fn castling(&self, out: &mut Vec<Move>, from: usize, black: bool) {
@@ -373,7 +354,7 @@ impl Position {
         let rank = from / 8;
         let sq = |file: usize| self.sq[rank * 8 + file];
         let own_rook = |p: u8| p != EMPTY && kind_of(p) == ROOK && color_of(p) == black && p & MOVED == 0;
-        let safe = |files: &[usize]| files.iter().all(|&f| !self.attacked(rank * 8 + f, !black));
+        let safe = |files: &[usize; 3]| self.attacks(&files.map(|f| rank * 8 + f), !black, 1) == 0;
         if own_rook(sq(7)) && sq(5) == EMPTY && sq(6) == EMPTY && safe(&[4, 5, 6]) {
             out.push(Move { from: from as u8, to: (rank * 8 + 6) as u8, capture: false, ep: false, castle: true });
         }
@@ -403,8 +384,9 @@ impl Position {
         }}
     }
 
-    /// One piece's moves under its country's rules (rules.get_legal_moves).
-    fn piece_moves(&self, out: &mut Vec<Move>, s: usize, black: bool) {
+    /// One piece's moves under its country's rules (rules.get_legal_moves); without
+    /// castling while attacks are being counted (`castle` false).
+    fn piece_moves(&self, out: &mut Vec<Move>, s: usize, black: bool, castle: bool) {
         use Country::*;
         let c = self.country(black);
         let (f, r) = (file_of(s), rank_of(s));
@@ -484,8 +466,8 @@ impl Position {
             KING => match c {
                 Uk => { self.slide(out, s, black, &STRAIGHT, 8); self.slide(out, s, black, &DIAGONAL, 8) }   // no castling
                 Vatican => self.pope(out, s, black),
-                France => { self.step(out, s, black, &KING_OFF); self.castling(out, s, black); self.step(out, s, black, &FRANCE_KNIGHT_OFF) }
-                _ => { self.step(out, s, black, &KING_OFF); self.castling(out, s, black) }
+                France => { self.step(out, s, black, &KING_OFF); if castle { self.castling(out, s, black) } self.step(out, s, black, &FRANCE_KNIGHT_OFF) }
+                _ => { self.step(out, s, black, &KING_OFF); if castle { self.castling(out, s, black) } }
             },
             _ => {}
         }
@@ -501,9 +483,14 @@ impl Position {
                 Country::India => kind_of(target) == KNIGHT,  // so do Indian knights
                 _ => false,
             };
-            if guarded && self.attackers(m.to as usize, black) < 2 { return false }
+            if guarded && self.attackers(m.to as usize, black, 2) < 2 { return false }
         }
-        if defender == Country::Mexico {   // the pawn wall on Mexico's fourth rank
+        self.wall_allows(m, black)
+    }
+
+    /// veto_opponent_move: the pawn wall on Mexico's fourth rank stops a move across it.
+    fn wall_allows(&self, m: &Move, black: bool) -> bool {
+        if self.country(!black) == Country::Mexico {
             let wall: i8 = if !black { 4 } else { 3 };   // the defender's wall rank
             let (fr, tr) = (rank_of(m.from as usize), rank_of(m.to as usize));
             if fr.min(tr) < wall && wall < fr.max(tr) {
@@ -526,7 +513,7 @@ impl Position {
             let p = self.sq[s];
             if p == EMPTY || color_of(p) != black { continue }
             let start = out.len();
-            self.piece_moves(out, s, black);
+            self.piece_moves(out, s, black, true);
             let mut i = start;
             while i < out.len() { if self.defender_allows(&out[i], black) { i += 1 } else { out.remove(i); } }
         }

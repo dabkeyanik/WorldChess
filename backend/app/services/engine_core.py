@@ -299,16 +299,15 @@ def review_plan(engine: GameEngine) -> dict:
                                      for m in replay.get_effective_legal_moves(p)), recorded)
         if actual is None:
             break
-        enemy = Color.BLACK if replay.current_player == Color.WHITE else Color.WHITE
         promotion = actual.promotion_to if actual.promotion_to != PieceType.QUEEN else None
         try:
-            attacked = replay.board.is_attacked(actual.from_pos, enemy)
+            attacked = ae.under_attack(replay, actual.from_pos)
         except Exception:
             attacked = True   # as _only_good_move: no "great" when unsure
         plies.append({
             "move": actual.from_pos.to_notation() + actual.to_pos.to_notation() + (promotion.value if promotion else ""),
             "book": opening_book.is_book_move(replay, actual),
-            "recapture": bool(previous is not None and previous.is_capture and previous.to_pos == actual.to_pos),
+            "recapture": ae.is_recapture(replay, actual, previous),
             "attacked": bool(attacked),
         })
         ae._apply_search_move(replay, actual)
