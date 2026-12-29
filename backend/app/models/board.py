@@ -2,7 +2,7 @@
 Base chess board and piece logic
 """
 
-from typing import List, Optional, Tuple, Set
+from typing import Dict, List, Optional, Tuple, Set
 from .types import Piece, Position, PieceType, Color, Move, Country
 
 class ChessBoard:
@@ -13,6 +13,10 @@ class ChessBoard:
         # Square a pawn passed through on a double-move (standard en passant target).
         # Reset to None after every move by the engine.
         self.en_passant_target: Optional[Position] = None
+        # Each colour's country rules, set by the game engine, so attacks are
+        # counted with the countries' real moves (attackers). None: standard moves.
+        self.attack_rules: Optional[Dict] = None
+        self._probing = 0
         self.setup_standard_board()
         
     def setup_standard_board(self):
@@ -89,12 +93,50 @@ class ChessBoard:
                 if piece is not None and piece.color is color]
     
     def is_attacked(self, pos: Position, by_color: Color) -> bool:
-        """Check if position is attacked by given color"""
-        attacking_pieces = self.get_all_pieces(by_color)
-        for piece in attacking_pieces:
-            if self._can_attack(piece, pos):
-                return True
-        return False
+        """Whether ``by_color`` has a piece that could capture on ``pos``."""
+        return self.attackers(pos, by_color, 1) > 0
+
+    def attackers(self, pos: Position, by_color: Color, limit: int = 16) -> int:
+        """How many of ``by_color``'s pieces could capture on ``pos`` (counting stops at ``limit``).
+
+        With the game's countries known (``attack_rules``), each piece moves as its
+        country moves it: a UK king slides, an Australian pawn captures backwards, a
+        Mexican rook passes its own pawns, Mexico's wall stops pieces crossing it, and
+        so on. An empty square gets a stand-in piece of the other colour so captures
+        onto it are generated. Pawn pushes never count; castling is left out while
+        counting (it does not capture, and asks this in turn). The defender's capture
+        restrictions (two attackers for a USA tank) are not applied: a piece that
+        cannot take alone still counts as an attacker.
+        """
+        rules = getattr(self, "attack_rules", None)
+        if not rules:
+            count = 0
+            for piece in self.get_all_pieces(by_color):
+                if self._can_attack(piece, pos) and not (piece.type is PieceType.PAWN and piece.position.file == pos.file):
+                    count += 1
+                    if count >= limit:
+                        break
+            return count
+        defender_color = Color.BLACK if by_color == Color.WHITE else Color.WHITE
+        attacker, defender = rules[by_color], rules[defender_color]
+        stand_in = None
+        if self.get_piece(pos) is None:
+            stand_in = Piece(PieceType.PAWN, defender_color, pos)
+            self.place_piece(stand_in)
+        self._probing = getattr(self, "_probing", 0) + 1
+        try:
+            count = 0
+            for piece in self.get_all_pieces(by_color):
+                if any(m.to_pos == pos and not m.is_en_passant and not defender.veto_opponent_move(m, piece, self)
+                       for m in attacker.get_legal_moves(piece, self)):
+                    count += 1
+                    if count >= limit:
+                        break
+            return count
+        finally:
+            self._probing -= 1
+            if stand_in is not None:
+                self.remove_piece(pos)
     
     def _can_attack(self, piece: Piece, target_pos: Position) -> bool:
         """True when ``piece``'s standard moves include ``target_pos``.
@@ -275,7 +317,7 @@ class ChessBoard:
         """Get legal king moves, optionally including castling."""
         moves = self._step_moves(piece, self._KING_OFFSETS)
 
-        if not check_castling or piece.has_moved:
+        if not check_castling or piece.has_moved or getattr(self, "_probing", 0):
             return moves
 
         rank = piece.position.rank
