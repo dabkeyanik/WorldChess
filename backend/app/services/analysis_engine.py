@@ -33,7 +33,7 @@ MAX_PLY = 64
 SEARCH_VERSION = "pvs-lmr-null-v3"
 EVALUATION_VERSION = "variant-eval-v7"
 # Bumped whenever Game Review's grading changes, so cached reviews are redone.
-REVIEW_VERSION = 12
+REVIEW_VERSION = 13
 # Game Review grades a move once every move in the position has been searched
 # REVIEW_DEPTH half-moves deep. On the Rust core, depth 4 took a median of
 # ~14,000 positions and at most ~48,000 over 46 positions from 14 games, so this
@@ -1300,17 +1300,17 @@ def material_given_up(engine: GameEngine, move: Move) -> int:
     return max(0, start - _material_after_captures(position, mover, -INF, INF, [5_000]))
 
 
-# The winning chance players see: fitted to the same 4,200 games, where a
-# position scored +12.5 pawns won about 88% of the time (tanh(1) ~ .76).
-WIN_SCALE_CP = 1250
+# The winning chance players see: refitted on 6,300 Medium-vs-Medium games under the
+# current rules with the v7 judge evaluation (log-loss is lowest at 1,350).
+WIN_SCALE_CP = 1350
 # Move grades measure the winning chance a move gives up, on the curve players see
 # (win_chance), so a move's "outcome lost" is its "best outcome" minus its "after
-# move". The bands were set so 497 graded moves from 21 live games keep the same
+# move". The bands were set so 520 graded moves from 21 live games keep the same
 # overall mix of grades as on the steeper curve they were tuned on (600); slips in
 # lopsided positions now count more, slips near equality a little less. Great's and
 # Brilliant's tests (only good move, already won) still read that steeper curve.
 GRADE_SCALE_CP = 600
-GRADE_BANDS = ((.0093, "best"), (.0301, "excellent"), (.0488, "good"), (.0763, "inaccuracy"), (.1448, "mistake"))
+GRADE_BANDS = ((.0131, "best"), (.0254, "excellent"), (.0489, "good"), (.0771, "inaccuracy"), (.1288, "mistake"))
 
 
 def win_chance(score: int) -> float:

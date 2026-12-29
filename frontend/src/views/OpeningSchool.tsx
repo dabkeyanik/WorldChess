@@ -16,7 +16,7 @@ const TYPES: Record<string, 'pawn' | 'knight' | 'bishop' | 'rook' | 'queen' | 'k
 const nameOf = (country: string) => COUNTRY_DESCRIPTIONS[country]?.name ?? country;
 const squareAt = (index: number) => `${'abcdefgh'[index % 8]}${8 - Math.floor(index / 8)}`;
 /** White's winning chance from the judge evaluation, as Game Review shows it. */
-const whiteChance = (score: number) => 0.5 + 0.5 * Math.tanh(score / 12.5);
+const whiteChance = (score: number) => 0.5 + 0.5 * Math.tanh(score / 13.5);
 const moveLabel = (index: number, san: string) => (index % 2 === 0 ? `${index / 2 + 1}.${san}` : `${Math.floor(index / 2) + 1}…${san}`);
 const opponentOf = (game: Game, side: 'white' | 'black') => (side === 'white' ? game.black : game.white);
 
