@@ -276,9 +276,9 @@ pub fn grade_move(s: &mut Searcher, ply: &Ply, before: &(Analysis, String), cfg:
     after_json = replace_field(&after_json, "principal_variation", &pv);
     let confidence = if deep { "high" } else if verified { "medium" } else { "preliminary" };
     let quality = format!(concat!("{{\"classification\":{},\"regret\":{},\"expected_before\":{},\"expected_after\":{},",
-                                  "\"material_given_up\":{},\"confidence\":{},\"completed_depth\":{}}}"),
+                                  "\"score_after_pawns\":{},\"material_given_up\":{},\"confidence\":{},\"completed_depth\":{}}}"),
                           quote(classification), round4(regret), round4(win_chance(score_before)),
-                          round4(win_chance(score_after)), given_up, quote(confidence),
+                          round4(win_chance(score_after)), present(score_after), given_up, quote(confidence),
                           if deep { cfg.deep_depth } else { b.completed_depth });
     after_json.pop();
     Ok(format!("{},\"move_quality\":{}}}", after_json, quality))
