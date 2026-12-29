@@ -628,21 +628,32 @@ class GameEngine:
                 moves[piece.position.to_notation()] = list(dict.fromkeys(targets))
         return moves
 
+    def flag_if_out_of_time(self) -> bool:
+        """End the game on time if the side to move's clock has run out. True if it did."""
+        if self.game_over or self.untimed:
+            return False
+        elapsed = time.time() - self.turn_start
+        if self.current_player == Color.WHITE and self.white_time - elapsed <= 0:
+            self.white_time = 0.0
+            self.winner = Color.BLACK
+        elif self.current_player == Color.BLACK and self.black_time - elapsed <= 0:
+            self.black_time = 0.0
+            self.winner = Color.WHITE
+        else:
+            return False
+        self.game_over = True
+        self.termination_reason = "timeout"
+        return True
+
+    def needs_cartel_boss(self, color: Color) -> bool:
+        """Whether ``color`` plays Colombia and has not yet chosen its Cartel Boss."""
+        rules = self.white_rules if color == Color.WHITE else self.black_rules
+        return hasattr(rules, "cartel_boss_selected") and not rules.cartel_boss_selected
+
     def get_game_state(self) -> Dict:
         """Get current game state as dict"""
         # Timeout detection: check on every poll so the frontend sees it promptly
-        if not self.game_over and not self.untimed:
-            elapsed = time.time() - self.turn_start
-            if self.current_player == Color.WHITE and self.white_time - elapsed <= 0:
-                self.white_time = 0.0
-                self.game_over = True
-                self.winner = Color.BLACK
-                self.termination_reason = "timeout"
-            elif self.current_player == Color.BLACK and self.black_time - elapsed <= 0:
-                self.black_time = 0.0
-                self.game_over = True
-                self.winner = Color.WHITE
-                self.termination_reason = "timeout"
+        self.flag_if_out_of_time()
 
         # Compute live remaining times (subtract elapsed for the active player)
         if not self.game_over and not self.untimed:
