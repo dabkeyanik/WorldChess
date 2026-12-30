@@ -163,11 +163,16 @@ const App: React.FC = () => {
     return () => subscription.unsubscribe();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Heartbeat to keep last_seen fresh
+  // Heartbeat to keep last_seen fresh. Beat at once on sign-in and whenever the
+  // tab returns, so friends see this player online without a minute's delay.
   useEffect(() => {
     if (!authToken) return;
-    const iv = setInterval(() => authApi.heartbeat(authToken).catch(() => {}), 60_000);
-    return () => clearInterval(iv);
+    const beat = () => { authApi.heartbeat(authToken).catch(() => {}); };
+    const onVisible = () => { if (document.visibilityState === 'visible') beat(); };
+    beat();
+    const iv = setInterval(beat, 60_000);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { clearInterval(iv); document.removeEventListener('visibilitychange', onVisible); };
   }, [authToken]);
 
   // Persistent social notifications remain visible even after the player has
@@ -686,11 +691,11 @@ const App: React.FC = () => {
 
   // ── Friends handlers ────────────────────────────────────────────────────────
 
-  const handleChallengeFriend = async (friendId: string) => {
+  const handleChallengeFriend = async (friendId: string, timeSeconds = 900, incrementSeconds = 0) => {
     if (!authToken) return;
     setError('');
     try {
-      const sessionId = await gameAPI.createSession();
+      const sessionId = await gameAPI.createSession(timeSeconds, incrementSeconds);
       await gameAPI.joinSession(sessionId, effectivePlayerId, authUser?.username ?? undefined);
       const newSession = await gameAPI.getSession(sessionId, effectivePlayerId);
       setSession(newSession);

@@ -70,3 +70,16 @@ def test_streams_fall_back_to_polling_without_a_listener():
         return await asyncio.wait_for(waiter, 1)
 
     assert asyncio.run(scenario()) == 3
+
+
+def test_friends_stream_presence_ignores_last_seen_and_tracks_who_is_online():
+    from app.controllers.friends import _online_ids
+
+    before = {"friends": [{"id": "a", "online": True, "last_seen": 1.0},
+                          {"id": "b", "online": False, "last_seen": 0.0}]}
+    heartbeat = {"friends": [{"id": "a", "online": True, "last_seen": 61.0},
+                             {"id": "b", "online": False, "last_seen": 0.0}]}
+    b_arrives = {"friends": [{"id": "a", "online": True, "last_seen": 61.0},
+                             {"id": "b", "online": True, "last_seen": 62.0}]}
+    assert _online_ids(before) == _online_ids(heartbeat)
+    assert _online_ids(before) != _online_ids(b_arrives)

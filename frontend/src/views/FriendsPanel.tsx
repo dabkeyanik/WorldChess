@@ -4,6 +4,7 @@ import { friendsApi } from '../services/friendsApi';
 import './FriendsPanel.css';
 import UiIcon from './UiIcon';
 import useEscapeToClose from './useEscapeToClose';
+import TimeControlPicker, { formatClock, useTimeControl } from './TimeControlPicker';
 
 interface FriendsPanelProps {
   authUser: User;
@@ -13,7 +14,7 @@ interface FriendsPanelProps {
   onViewChange: (view: 'network' | 'explore') => void;
   onViewProfile: (username: string) => void;
   onClose: () => void;
-  onChallengeFriend: (friendId: string) => Promise<void>;
+  onChallengeFriend: (friendId: string, timeSeconds: number, incrementSeconds: number) => Promise<void>;
   onAcceptInvite: (inviteId: number, sessionId: string, inviteType?: 'game' | 'rematch') => Promise<void>;
   onDeclineInvite: (inviteId: number, sessionId: string, inviteType?: 'game' | 'rematch') => Promise<void>;
 }
@@ -29,6 +30,9 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
   const [challengingId, setChallengingId] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<{ id: string; name: string } | null>(null);
+  // The friend being challenged while their game options are open.
+  const [challengeTarget, setChallengeTarget] = useState<{ id: string; name: string } | null>(null);
+  const clock = useTimeControl();
   const [actionError, setActionError] = useState('');
   const [pendingActions, setPendingActions] = useState<Set<string>>(new Set());
   const [dismissedActions, setDismissedActions] = useState<Set<string>>(new Set());
@@ -58,7 +62,10 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
     return () => clearTimeout(t);
   }, [searchQ, authToken]);
 
-  useEscapeToClose(() => { if (!removeTarget) onClose(); });
+  useEscapeToClose(() => {
+    if (challengeTarget) setChallengeTarget(null);
+    else if (!removeTarget) onClose();
+  });
 
   const handleSendRequest = async (targetId: string) => {
     setActionError('');
@@ -96,9 +103,10 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
   };
 
   const handleChallenge = async (friendId: string) => {
+    setChallengeTarget(null);
     setChallengingId(friendId);
     setActionError('');
-    try { await onChallengeFriend(friendId); }
+    try { await onChallengeFriend(friendId, clock.timeSeconds, clock.incrementSeconds); }
     catch { setActionError('Failed to challenge friend'); }
     finally { setChallengingId(null); }
   };
@@ -125,6 +133,24 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
               <div>
                 <button onClick={() => setRemoveTarget(null)}>Cancel</button>
                 <button className="fp-confirm-danger" onClick={confirmRemoveFriend}>Remove friend</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {challengeTarget && (
+          <div className="fp-confirm-scrim" role="dialog" aria-modal="true" aria-label={`Challenge ${challengeTarget.name}`}
+            onClick={e => e.target === e.currentTarget && setChallengeTarget(null)}>
+            <div className="fp-confirm fp-challenge-sheet">
+              <span className="fp-confirm-kicker">PRIVATE TABLE</span>
+              <h3>Challenge {challengeTarget.name}</h3>
+              <p>They get an invite to join your game.</p>
+              <TimeControlPicker value={clock.value} onChange={clock.choose} allowUntimed note="Your friend plays with the clock you choose." />
+              <div>
+                <button onClick={() => setChallengeTarget(null)}>Cancel</button>
+                <button className="fp-confirm-primary" autoFocus onClick={() => handleChallenge(challengeTarget.id)}>
+                  Send invite · {formatClock(clock.timeSeconds, clock.incrementSeconds)}
+                </button>
               </div>
             </div>
           </div>
@@ -241,7 +267,7 @@ const FriendsPanel: React.FC<FriendsPanelProps> = ({
               <button className="fp-row-name fp-profile-link" onClick={() => onViewProfile(f.username)}>{f.username}</button>
               <button
                 className="fp-action-btn fp-challenge-btn"
-                onClick={() => handleChallenge(f.id)}
+                onClick={() => setChallengeTarget({ id: f.id, name: f.username })}
                 disabled={challengingId === f.id}
                 title="Challenge to a game"
               >
