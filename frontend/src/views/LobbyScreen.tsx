@@ -38,8 +38,8 @@ const QueueSetup: React.FC<{ queue: QueueType; clock: ReturnType<typeof useTimeC
         <span className="drawer-kicker">{meta.kicker}</span>
         <h3>{meta.title}</h3>
         <p>{meta.detail}</p>
-        <TimeControlPicker value={clock.value} onChange={clock.choose} note="You are matched with players who chose the same clock." />
-        <button className="btn btn-start" autoFocus onClick={onStart}>Find opponent · {formatClock(clock.timeSeconds, clock.incrementSeconds)}</button>
+        <TimeControlPicker value={clock.timedValue} onChange={clock.choose} note="You are matched with players who chose the same clock." />
+        <button className="btn btn-start" autoFocus onClick={onStart}>Find opponent · {formatClock(clock.timedSeconds, clock.timedIncrementSeconds)}</button>
       </div>
     </div>,
     document.body,
@@ -190,7 +190,8 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
   };
   const level = botLevelInfo(difficulty);
   const clock = useTimeControl();
-  const { timeSeconds, incrementSeconds } = clock;
+  // Queues and public games always have a clock; only friend games may be untimed.
+  const { timedSeconds: timeSeconds, timedIncrementSeconds: incrementSeconds } = clock;
   const [queueSetup, setQueueSetup] = useState<QueueType | null>(null);
   const [searchSeconds, setSearchSeconds] = useState(0);
   const [diffOpen, setDiffOpen] = useState(false);
@@ -589,7 +590,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
               </button>
               {showBrowse && (
                 <div className="ha-expand">
-                  <TimeControlPicker value={clock.value} onChange={clock.choose} />
+                  <TimeControlPicker value={clock.timedValue} onChange={clock.choose} />
                   <button className="btn btn-secondary browse-create-btn" onClick={() => launch('New Open Match', 'casual', () => onCreatePublicSession(timeSeconds, incrementSeconds))}>
                     + Create Public Game · {formatClock(timeSeconds, incrementSeconds)}
                   </button>
@@ -621,9 +622,9 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   <span className="drawer-kicker">PRIVATE TABLE</span>
                   <h3>Play a friend</h3>
                   <p>Create a private table or enter an invitation code.</p>
-                  <TimeControlPicker value={clock.value} onChange={clock.choose} note="Your friend plays with the clock you choose." />
-                  <button onClick={() => launch('New Private Match', 'choice', () => onCreateSession(timeSeconds, incrementSeconds))} className="btn btn-secondary">
-                    Create Private Game · {formatClock(timeSeconds, incrementSeconds)}
+                  <TimeControlPicker value={clock.value} onChange={clock.choose} allowUntimed note="Your friend plays with the clock you choose." />
+                  <button onClick={() => launch('New Private Match', 'choice', () => onCreateSession(clock.timeSeconds, clock.incrementSeconds))} className="btn btn-secondary">
+                    Create Private Game · {formatClock(clock.timeSeconds, clock.incrementSeconds)}
                   </button>
                   <div className="join-section">
                     <input
@@ -679,7 +680,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
           <div className="match-lobby-art" aria-hidden="true" />
           <div className="lobby-radar" aria-hidden="true"><span /><span /><span /></div>
           <div className="ingame-header">
-            <span className="ingame-badge">GAME LOBBY · {session.bot_color ? 'UNTIMED' : <>{Math.round((session.initial_time_seconds ?? 900) / 60)}{session.increment_seconds ? ` + ${session.increment_seconds}` : ' MIN'}</>}</span>
+            <span className="ingame-badge">GAME LOBBY · {session.bot_color || session.initial_time_seconds === 0 ? 'UNTIMED' : <>{Math.round((session.initial_time_seconds ?? 900) / 60)}{session.increment_seconds ? ` + ${session.increment_seconds}` : ' MIN'}</>}</span>
             <div className="lobby-command-actions">
               <div className="session-link-row">
                 <code className="session-code">{session.session_id.slice(0, 8)}</code>

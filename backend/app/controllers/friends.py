@@ -34,6 +34,13 @@ def _snapshot(user: User) -> dict:
     }
 
 
+_PRESENCE_RECHECK = 20  # seconds between online-status checks on a quiet stream
+
+
+def _online_ids(snapshot: dict) -> frozenset:
+    return frozenset(f['id'] for f in snapshot['friends'] if f['online'])
+
+
 async def _event_wait(channel: str, after_id: int, timeout: float):
     return await wait_for_event(coordination, channel, after_id, timeout)
 
@@ -59,15 +66,26 @@ async def friends_stream(request: Request, ticket: str = ''):
 
     async def gen():
         cursor = await asyncio.to_thread(coordination.latest_event_id, channel)
-        yield f'data: {json.dumps(_snapshot(user))}\n\n'
+        snapshot = _snapshot(user)
+        online = _online_ids(snapshot)
+        yield f'data: {json.dumps(snapshot)}\n\n'
         while True:
             if await request.is_disconnected(): break
-            event_id = await _event_wait(channel, cursor, timeout=30)
-            if event_id is None:
-                yield ': keepalive\n\n'; continue
-            cursor = event_id
+            event_id = await _event_wait(channel, cursor, timeout=_PRESENCE_RECHECK)
+            if event_id is not None:
+                cursor = event_id
             fresh = user_db.get_user_by_id(uid)
-            if fresh: yield f'data: {json.dumps(_snapshot(fresh))}\n\n'
+            if not fresh:
+                yield ': keepalive\n\n'; continue
+            # Online status changes with time, not with an event, so a quiet
+            # interval re-checks it and sends only if someone came or went.
+            snapshot = _snapshot(fresh)
+            now_online = _online_ids(snapshot)
+            if event_id is not None or now_online != online:
+                online = now_online
+                yield f'data: {json.dumps(snapshot)}\n\n'
+            else:
+                yield ': keepalive\n\n'
 
     return StreamingResponse(
         gen(), media_type='text/event-stream',

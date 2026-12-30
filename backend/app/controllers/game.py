@@ -219,6 +219,13 @@ async def analysis_setup(white_country: str, black_country: str):
     return {"pieces": engine.get_game_state()["pieces"]}
 
 
+def clock_is_allowed(initial_time: int, increment: int, public: bool) -> bool:
+    """A listed clock, or 0+0 (untimed), which only private friend games may use."""
+    if initial_time == 0 and increment == 0:
+        return not public
+    return initial_time in (60, 180, 300, 600, 900, 1800) and increment in (0, 1, 2, 3, 5, 10, 15, 30)
+
+
 @router.post("/session")
 @limiter.limit("20/minute")
 async def create_session(request: Request):
@@ -233,7 +240,7 @@ async def create_session(request: Request):
     except Exception:
         # An empty body is valid for private sessions.
         pass
-    if initial_time not in (60, 180, 300, 600, 900, 1800) or increment not in (0, 1, 2, 3, 5, 10, 15, 30):
+    if not clock_is_allowed(initial_time, increment, public):
         raise HTTPException(400, "Unsupported time control")
     session = session_manager.create_session()
     session.initial_time_seconds = initial_time

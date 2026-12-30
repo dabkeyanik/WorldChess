@@ -290,3 +290,7 @@
 .fp-search--explore{padding-top:12px;border-bottom:0}.fp-search--explore .fp-search-results{position:static;margin-top:9px;border:1px solid rgba(214,188,121,.2);border-radius:8px}
 .fp-search-name{display:grid;gap:3px;padding:0;border:0;background:transparent;text-align:left;cursor:pointer}.fp-search-name:hover{color:#79dca2}.fp-search-name small{color:#718397;font:500 9px/1.2 Inter,sans-serif;letter-spacing:0}
 .fp-profile-link{padding:0;border:0;background:transparent;text-align:left;cursor:pointer}.fp-profile-link:hover{color:#79dca2}
+/* Challenge sheet: the clock picker sits between the copy and the actions. */
+.fp-challenge-sheet{width:min(440px,100%);max-height:100%;overflow-y:auto}
+.fp-challenge-sheet>.time-picker{display:block;margin:18px 0 0}
+.fp-confirm .fp-confirm-primary{color:#f0e4c8;border-color:#dfc77f;background:#0a2037}

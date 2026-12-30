@@ -212,3 +212,26 @@ def test_untimed_survives_persistence_and_old_bot_games_become_untimed():
     old.pop("untimed")
     restored = _session_from_row(_meta_dict(session), _ENGINE_JSON_MAGIC + json.dumps(old).encode())
     assert restored.engine.untimed
+
+
+def test_friend_games_with_a_zero_clock_never_end_on_time():
+    session = GameSession("friend-untimed", initial_time_seconds=0)
+    session.white_player_id = "white"
+    session.black_player_id = "black"
+    assert session.start_game(Country.NORMAL, Country.UK)
+    assert session.engine.untimed
+    session.engine.turn_start = time.time() - 3600
+
+    state = session.engine.get_game_state()
+    assert state["game_over"] is False
+    assert state["untimed"] is True
+
+
+def test_only_private_games_may_be_untimed():
+    from app.controllers.game import clock_is_allowed
+
+    assert clock_is_allowed(0, 0, public=False)
+    assert not clock_is_allowed(0, 0, public=True)
+    assert not clock_is_allowed(0, 10, public=False)
+    assert clock_is_allowed(900, 10, public=True)
+    assert not clock_is_allowed(45, 0, public=False)

@@ -165,7 +165,8 @@ class GameSession:
                 initial_time_seconds=self.initial_time_seconds,
                 increment_seconds=self.increment_seconds,
             )
-            self.engine.untimed = bool(self.bot_color)
+            # Bot games, and friend games created with a 0-second clock, have no clock.
+            self.engine.untimed = bool(self.bot_color) or self.initial_time_seconds == 0
             self.status = "playing"
             # Lobby time is not absence. Both players were present when the game
             # started, so the abandonment window must begin now.
