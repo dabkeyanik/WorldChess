@@ -12,3 +12,7 @@ venv/
 
 # The Rust core built for browsers (npm run build:core; the Docker image builds it)
 frontend/src/engine/*.wasm
+
+# Local tool state
+.pnpm-store/
+.claude/
