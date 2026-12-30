@@ -1445,3 +1445,19 @@
   will-change: transform, opacity;
 }
 .blast-spark { will-change: transform, opacity; }
+
+/* Selecting a piece gives it a short hop so the click visibly lands on it.
+   Uses translate/scale, not transform: piece images pin transform:none. */
+.square.selected .piece-generated .piece-img--generated{
+  animation:piece-select-hop .22s cubic-bezier(.3,.7,.4,1) both!important;
+  transform-origin:50% 90%;
+}
+@keyframes piece-select-hop{
+  0%{translate:0 0;scale:1}
+  45%{translate:0 -9%;scale:1.07}
+  75%{translate:0 1%;scale:.99 1.01}
+  100%{translate:0 0;scale:1}
+}
+@media (prefers-reduced-motion:reduce){
+  .square.selected .piece-generated .piece-img--generated{animation:none!important}
+}
