@@ -13,7 +13,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from .controllers.game import router, limiter, _auto_concede_loop
@@ -138,8 +138,30 @@ class _CachedStaticFiles(StaticFiles):
 if os.path.isdir(FRONTEND_DIST):
     app.mount("/assets", _CachedStaticFiles(directory=os.path.join(FRONTEND_DIST, "assets")), name="assets")
 
+    _DIST_ROOT = os.path.realpath(FRONTEND_DIST)
+    # Paths that name a file, not an app route (a username may contain a dot).
+    _FILE_PATH = re.compile(r"\.(?:txt|xml|ico|png|jpe?g|gif|svg|webp|js|mjs|css|map|json|"
+                            r"webmanifest|wasm|html?|php|env|ya?ml)$", re.IGNORECASE)
+
     @app.get("/{full_path:path}")
     def serve_frontend(full_path: str):
+        # A file the build wrote (robots.txt, icons, the country pages under
+        # /countries/) is served as itself. A missing path that names a file
+        # (robots.txt, logo.png) is a real 404, so crawlers don't index the app
+        # under made-up URLs. Every other path is one of the app's own routes.
+        target = os.path.realpath(os.path.join(_DIST_ROOT, full_path))
+        if target.startswith(_DIST_ROOT + os.sep):
+            if os.path.isdir(target):
+                if not full_path.endswith("/"):
+                    index = os.path.join(target, "index.html")
+                    if os.path.isfile(index):
+                        return RedirectResponse(f"/{full_path}/", status_code=308)
+                target = os.path.join(target, "index.html")
+            if os.path.isfile(target) and target != os.path.join(_DIST_ROOT, "index.html"):
+                return FileResponse(target, headers={"Cache-Control": "public, max-age=3600"})
+        if full_path != "index.html" and (_FILE_PATH.search(full_path)
+                                          or full_path.startswith("countries/")):
+            return PlainTextResponse("Not found", status_code=404)
         # index.html names content-hashed JS chunks.  Caching the shell across
         # a deployment can leave an open/reloaded browser requesting chunks
         # that no longer exist in the new container.

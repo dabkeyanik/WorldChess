@@ -19,7 +19,7 @@
   "scripts": {
     "dev": "vite",
     "start": "vite",
-    "build": "tsc && vite build",
+    "build": "tsc && vite build && node scripts/build-seo.mjs",
     "preview": "vite preview",
     "build:core": "cd ../engine-rs && PATH=\"$HOME/.cargo/bin:$PATH\" cargo build --release --target wasm32-unknown-unknown --lib && cp target/wasm32-unknown-unknown/release/worldchess_core.wasm ../frontend/src/engine/worldchess-core.wasm"
   }
