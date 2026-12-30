@@ -530,7 +530,9 @@ class SessionManager:
                 with conn.cursor() as cur:
                     cur.execute(
                         """
-                        SELECT meta->>'session_id', (meta->>'last_activity')::float
+                        SELECT meta->>'session_id', (meta->>'last_activity')::float,
+                               COALESCE((meta->>'initial_time_seconds')::int, 900),
+                               COALESCE((meta->>'increment_seconds')::int, 0)
                         FROM game_sessions
                         WHERE meta->>'status' = 'waiting'
                           AND meta->>'public' = 'true'
@@ -542,11 +544,15 @@ class SessionManager:
                         """
                     )
                     rows = cur.fetchall()
-                return [{"session_id": sid, "created_at": ts} for sid, ts in rows]
+                return [{"session_id": sid, "created_at": ts,
+                         "time_seconds": t, "increment_seconds": inc}
+                        for sid, ts, t, inc in rows]
             except Exception as e:
                 log.error("Failed to query public sessions from Postgres: %s", e)
         return [
-            {"session_id": sid, "created_at": s.last_activity}
+            {"session_id": sid, "created_at": s.last_activity,
+             "time_seconds": getattr(s, "initial_time_seconds", 900),
+             "increment_seconds": getattr(s, "increment_seconds", 0)}
             for sid, s in self.sessions.items()
             if (s.status == "waiting"
                 and getattr(s, "public", False)

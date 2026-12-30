@@ -63,3 +63,12 @@ def test_a_draw_the_bot_accepts_is_kept_in_history(client):
     assert r.status_code == 200, r.text
     assert r.json()["game_state"]["termination_reason"] == "draw_agreement"
     assert _archived(sid) == ["draw"]
+
+
+def test_open_games_list_shows_each_games_clock(client):
+    sid = client.post("/api/session", json={"public": True, "time_seconds": 600,
+                                            "increment_seconds": 0}).json()["session_id"]
+    assert client.post(f"/api/session/{sid}/join",
+                       json={"player_id": f"player_{uuid.uuid4().hex[:8]}"}).status_code == 200
+    listed = {g["session_id"]: g for g in client.get("/api/lobby").json()["sessions"]}
+    assert listed[sid]["time_seconds"] == 600 and listed[sid]["increment_seconds"] == 0
