@@ -84,7 +84,7 @@ def test_nobody_can_join_as_the_bot_or_move_for_it(client):
     assert r.status_code == 403
 
 
-# ── 4. Live games could be analysed (and leaked the Cartel Boss) ─────────────
+# ── 4. Live games could be analysed (and leaked the El Dorado piece) ─────────────
 
 def test_live_game_cannot_be_analysed_or_reviewed(client):
     game = Game(client, white="COLOMBIA", black="UK")

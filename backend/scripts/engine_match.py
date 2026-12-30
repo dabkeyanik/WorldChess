@@ -10,7 +10,7 @@ looks right.
 
 Each pair plays the same countries and opening twice, once with each engine
 as White, so neither side benefits from a lucky draw of countries. Country
-pairs, Colombia's Cartel Boss and the random opening moves all come from
+pairs, Colombia's El Dorado piece and the random opening moves all come from
 ``--seed``, so a run can be repeated exactly against a different baseline.
 """
 
@@ -68,7 +68,7 @@ def _init_worker(ref: str) -> None:
 
 
 def _new_game(white: Country, black: Country, rng: random.Random, opening_plies: int) -> list:
-    """Return the opening as (from, to, promotion) moves, after picking Cartel Bosses."""
+    """Return the opening as (from, to, promotion) moves, after picking El Dorado pieces."""
     engine = GameEngine(white, black, initial_time_seconds=10**7)
     bosses = {}
     for color, rules in ((Color.WHITE, engine.white_rules), (Color.BLACK, engine.black_rules)):

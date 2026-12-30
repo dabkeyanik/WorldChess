@@ -127,8 +127,8 @@ Starts with the standard army (rooks, knights, bishops, 8 pawns) except the king
 
 | Piece | Replaces | Special Behaviour |
 |-------|----------|-------------------|
-| **Cartel Boss** | Any non-royal piece | At game start a random **target square** on the enemy's back rank is secretly assigned. You then designate any non-royal piece as the Boss. If the Boss reaches the target square it **immediately becomes a queen**. If the Boss is captured, it is marked dead |
-| *(hidden info)* | — | Both the target square and the Boss's identity are **hidden from your opponent** |
+| **El Dorado** | Any non-royal piece | At game start a random **target square** on the enemy's back rank is secretly assigned. You then secretly choose any non-royal piece as El Dorado. If El Dorado reaches the target square it **immediately becomes a queen**. If El Dorado is captured, no other piece can take its place |
+| *(hidden info)* | — | Both the target square and which piece is El Dorado are **hidden from your opponent** |
 
 ---
 

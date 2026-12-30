@@ -794,7 +794,7 @@
 
 .boss-captured-text { font-size: 16px; font-weight: normal; line-height: 1.5; }
 
-/* ── Cartel boss / Colombia picker modal ─────────────────────────────────── */
+/* ── El Dorado piece / Colombia picker modal ─────────────────────────────────── */
 
 .gulag-picker-modal { max-width: 460px; padding: 28px 32px; }
 .gulag-picker-modal h2 {
@@ -808,7 +808,7 @@
 
 .gulag-hint { font-family: 'VT323', monospace; font-size: 13px; color: #3a4080; margin-top: 10px; margin-bottom: 0; letter-spacing: 1px; }
 
-/* ── Cartel boss picker ──────────────────────────────────────────────────── */
+/* ── El Dorado piece picker ──────────────────────────────────────────────────── */
 
 .cartel-boss-picker {
   display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 8px 0 12px;

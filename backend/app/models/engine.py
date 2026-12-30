@@ -48,7 +48,7 @@ class GameEngine:
         self.position_counts: Dict[str, int] = {}
         self.position_counts[self._repetition_key()] = 1
         # Colombia's hidden setup, kept so replays (review, analysis) rebuild it:
-        # each Colombia side's target square at the start, and every Cartel Boss
+        # each Colombia side's target square at the start, and every El Dorado piece
         # choice with the number of moves played when it was made. None for a
         # game saved before this was kept: replays then infer it.
         self.cartel_setup: Optional[Dict[str, Dict]] = {
@@ -57,7 +57,7 @@ class GameEngine:
         }
 
     def choose_cartel_boss(self, color: Color, piece: Piece) -> None:
-        """Designate a Colombia side's Cartel Boss, and record the choice for replays."""
+        """Designate a Colombia side's El Dorado piece, and record the choice for replays."""
         rules = self.white_rules if color == Color.WHITE else self.black_rules
         setup = getattr(self, "cartel_setup", None)
         if setup is not None:
@@ -66,7 +66,7 @@ class GameEngine:
         rules.set_cartel_boss(piece)
 
     def apply_cartel_choices(self, ply: int) -> bool:
-        """On a replay after ``ply`` moves: designate the Cartel Boss the game chose then."""
+        """On a replay after ``ply`` moves: designate the El Dorado piece the game chose then."""
         changed = False
         for rules in (self.white_rules, self.black_rules):
             if not hasattr(rules, "cartel_boss"):
@@ -84,7 +84,7 @@ class GameEngine:
         """Colombia's setup for a game saved before it was recorded, as far as it can be known.
 
         The target is the saved one while it stands; once reached, the move that
-        turned the Boss into a queen shows it. The Boss is followed back to where
+        turned El Dorado into a queen shows it. The Boss is followed back to where
         it stood before its side's first move, which is when the game asks for it.
         A Boss that was captured cannot be found.
         """
@@ -329,7 +329,7 @@ class GameEngine:
                         if state.get("cartel_boss") else None)
                 if state.get("cartel_boss") and (boss is None or boss.color != rules.color):
                     # Saved before boss deaths were noticed on Colombia's own move:
-                    # the boss had already left the board.
+                    # El Dorado had already left the board.
                     boss = None
                     rules.cartel_boss_dead = True
                 rules.cartel_boss = boss
@@ -352,7 +352,7 @@ class GameEngine:
 
         It starts from the stored starting pieces, not from today's setup, so a
         game played before a country's setup changed still replays correctly.
-        Colombia's target squares and any Cartel Boss chosen before the first move
+        Colombia's target squares and any El Dorado piece chosen before the first move
         are the game's own; a replay calls ``apply_cartel_choices(ply)`` after each
         move for a Boss chosen later.
         """
@@ -646,7 +646,7 @@ class GameEngine:
         return True
 
     def needs_cartel_boss(self, color: Color) -> bool:
-        """Whether ``color`` plays Colombia and has not yet chosen its Cartel Boss."""
+        """Whether ``color`` plays Colombia and has not yet chosen its El Dorado piece."""
         rules = self.white_rules if color == Color.WHITE else self.black_rules
         return hasattr(rules, "cartel_boss_selected") and not rules.cartel_boss_selected
 
@@ -713,7 +713,7 @@ class GameEngine:
                 Color.BLACK if self.current_player == Color.WHITE else Color.WHITE),
         }
 
-        # Expose cartel boss info for Colombia players
+        # Expose El Dorado piece info for Colombia players
         for rules, boss_key, dead_key, sel_key, target_key in (
             (self.white_rules, "white_cartel_boss", "white_cartel_boss_dead",
              "white_cartel_boss_selected", "white_cartel_boss_target"),

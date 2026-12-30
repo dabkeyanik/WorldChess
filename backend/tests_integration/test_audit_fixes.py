@@ -16,7 +16,7 @@ def test_the_cartel_boss_is_chosen_once_before_colombia_moves(client):
     game = Game(client, white="COLOMBIA", black="UK")
     src, dst = game.first_pawn_push()
     early = game.move(src, dst)
-    assert early.status_code == 409 and "Cartel Boss" in early.json()["detail"]
+    assert early.status_code == 409 and "El Dorado" in early.json()["detail"]
     assert game.act("white", "cartel-boss", position="b2").status_code == 200
     assert game.move(src, dst).status_code == 200
     # Picking again, on either turn, would let any piece about to reach the

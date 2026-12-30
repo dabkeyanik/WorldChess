@@ -93,7 +93,7 @@ def _rule_snapshot(rules, pieces: Iterable[Piece]) -> dict:
     """Copy rule state for unmake without a deepcopy.
 
     Rule state is counters, squares and references to live pieces (Colombia's
-    Cartel Boss, Australia's poisoned pieces), which unmake restores in place.
+    El Dorado piece, Australia's poisoned pieces), which unmake restores in place.
     The only nested mutable state is a list of dicts (Australia's poison
     entries), so copying lists and dicts one level down is exact.
     """

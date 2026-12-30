@@ -2,7 +2,7 @@
 
 **Live:** [worldchess.onrender.com](https://worldchess.onrender.com) *(free hosting: the first visit after a quiet spell can take about a minute to wake the server)*
 
-WorldChess is a real-time multiplayer chess variant platform. Each player picks one of 15 countries, and every country changes the rules: exploding knights, kings that slide like queens, a queen that is reborn as a rook, hidden "Cartel Boss" pieces, poisoned captures and more. Players can play each other live (ranked or casual, with clocks and spectators), play bots at eight strengths, and get a full engine-graded **Game Review** of every finished game.
+WorldChess is a real-time multiplayer chess variant platform. Each player picks one of 15 countries, and every country changes the rules: exploding knights, kings that slide like queens, a queen that is reborn as a rook, a hidden El Dorado piece, poisoned captures and more. Players can play each other live (ranked or casual, with clocks and spectators), play bots at eight strengths, and get a full engine-graded **Game Review** of every finished game.
 
 Under the hood it is a game engine, a search engine and a real-time backend, all built from scratch.
 
@@ -58,7 +58,7 @@ WorldChess was built by two developers:
 
 - **The server is the authority.** Clients send moves; the server checks each one against the rules, the turn, the player's seat token and the clock before applying it under that game's lock.
 - **Each component has one job.** The rules engine owns game state, the search engine reads a compact encoding of it, and the bot and review services sit behind a gateway that can move them to a separate stateless analysis service (`Dockerfile.analysis`) without changing callers.
-- **Hidden information stays hidden.** Responses are filtered per viewer, so the opponent's Cartel Boss and target square never leave the server.
+- **Hidden information stays hidden.** Responses are filtered per viewer, so which piece is the opponent's El Dorado, and its target square, never leave the server.
 
 More detail: [`docs/ANALYSIS_ARCHITECTURE.md`](docs/ANALYSIS_ARCHITECTURE.md) (runtime and scaling), [`docs/EVALUATION_TUNING.md`](docs/EVALUATION_TUNING.md) (how the evaluation was fitted), [`docs/MVC_ARCHITECTURE.md`](docs/MVC_ARCHITECTURE.md) (code layout), [`docs/OPENING_BOOK.md`](docs/OPENING_BOOK.md).
 
@@ -101,7 +101,7 @@ docs/                Architecture and tuning notes
 | Japan | Rooks and knights replaced by bishops; all bishops die on capture and explode; pawns promote one rank early (bishops only) |
 | Australia | Pawns start on the 5th rank and move toward rank 1; promote at rank 1; any piece that captures an Australian bishop is poisoned and dies unless it returns home |
 | Mexico | Rooks, bishops, and queen can slide through friendly pawns; pawns cannot promote; pawns on the 4th rank wall block enemy pieces from jumping over |
-| Colombia | A secret target square is assigned on the enemy's back rank; designate any non-royal piece as the Cartel Boss. If it reaches the target it becomes a queen |
+| Colombia | A secret target square is assigned on the enemy's back rank; secretly choose any non-royal piece as El Dorado. If it reaches the target it becomes a queen |
 | Normal | Standard chess |
 
 ## Running locally

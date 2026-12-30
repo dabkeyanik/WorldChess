@@ -1,5 +1,5 @@
 """Replays of a Colombia game (review, analysis, the browser's review plan) keep the
-game's own target square and Cartel Boss instead of drawing a new target."""
+game's own target square and El Dorado piece instead of drawing a new target."""
 import random
 
 from app.models.engine import GameEngine
@@ -91,7 +91,7 @@ def test_games_saved_before_the_setup_was_kept_are_inferred():
     data.pop("cartel_setup")
     legacy = GameEngine.from_persistence_dict(data)
     assert legacy.cartel_setup is None
-    assert states[-1][1] is not None   # the Boss is alive, so it can be traced back
+    assert states[-1][1] is not None   # El Dorado is alive, so it can be traced back
     assert _state(analysis_engine.position_at_ply(legacy, len(legacy.move_history)), Color.WHITE) == states[-1]
 
     data = _boss_reaches_target().to_persistence_dict()

@@ -315,7 +315,7 @@ async def review_plan_session(session_id: str):
 
 def _require_finished_for_analysis(session) -> None:
     """Engine analysis of a live game is cheating, and its engine_state would
-    reveal secret rule state such as Colombia's Cartel Boss."""
+    reveal secret rule state such as Colombia's El Dorado piece."""
     if session.status != "finished" and not session.engine.game_over:
         raise HTTPException(403, "Analysis is available once the game has ended")
 
@@ -514,7 +514,7 @@ def get_session(request: Request, session_id: str, player_id: Optional[str] = No
 
 
 def _redact_secrets(game_state: Optional[dict], viewer_color: Optional[str]) -> Optional[dict]:
-    """Hide every cartel boss and target except the viewer's own."""
+    """Hide every El Dorado piece and target except the viewer's own."""
     if game_state:
         for color in ("white", "black"):
             if color != viewer_color:
@@ -531,7 +531,7 @@ def _state_for(session, viewer_color: Optional[str]) -> dict:
 def _session_view(session, viewer_color: Optional[str]) -> dict:
     """The session as one seat (or a spectator, ``None``) may see it.
 
-    Hides the opponent's cartel boss and target, and adds the viewer's own
+    Hides the opponent's El Dorado piece and target, and adds the viewer's own
     queued premoves, which nobody else ever receives.
     """
     data = session.to_dict()
@@ -808,7 +808,7 @@ def _make_move_impl(session_id: str, data: dict, session=None):
               winner=session.engine.winner.value)
         raise HTTPException(status_code=409, detail="Your time ran out")
     if session.engine.needs_cartel_boss(current_color):
-        raise HTTPException(status_code=409, detail="Choose your Cartel Boss first")
+        raise HTTPException(status_code=409, detail="Choose your El Dorado piece first")
 
     try:
         from_position = Position.from_notation(from_pos_str)
@@ -871,9 +871,9 @@ def set_cartel_boss(request: Request, session_id: str, body: CartelBossRequest):
             color = Color.WHITE if body.player_color == "white" else Color.BLACK
             rules = session.engine.white_rules if color == Color.WHITE else session.engine.black_rules
             if not hasattr(rules, "set_cartel_boss"):
-                raise HTTPException(status_code=400, detail="This country does not have a cartel boss")
+                raise HTTPException(status_code=400, detail="This country does not have an El Dorado piece")
             if rules.cartel_boss_selected:
-                raise HTTPException(status_code=409, detail="Your Cartel Boss is already chosen")
+                raise HTTPException(status_code=409, detail="Your El Dorado piece is already chosen")
             if session.engine.game_over or session.status != "playing":
                 raise HTTPException(status_code=400, detail="The game is not in progress")
             pos = Position.from_notation(body.position)
@@ -1326,7 +1326,7 @@ async def _choose_bot_move(session_id: str, session, body: BotMoveRequest) -> _B
     # mutates its input, the authoritative session board cannot be damaged.
     search_engine = GameEngine.from_persistence_dict(session.engine.to_persistence_dict())
 
-    # Colombia: the bot secretly picks its Cartel Boss before its first move.
+    # Colombia: the bot secretly picks its El Dorado piece before its first move.
     # Chosen on the snapshot now; recorded on the real game when the move is.
     boss_square = None
     rules = search_engine.white_rules if bot_color == Color.WHITE else search_engine.black_rules

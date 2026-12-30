@@ -6,7 +6,7 @@
 //! ends when a side's royal piece is gone.
 //!
 //! Python's rules keep references to particular piece objects (Australia's poisoned
-//! pieces, Colombia's Cartel Boss), so every piece here carries an id that stays with
+//! pieces, Colombia's El Dorado piece), so every piece here carries an id that stays with
 //! it when it moves or changes type.
 
 pub const EMPTY: u8 = 0;

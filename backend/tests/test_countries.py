@@ -687,7 +687,7 @@ class TestColombia:
         assert 0 <= target.file <= 7
 
     def test_any_non_royal_piece_can_be_boss(self):
-        """Colombia can designate a knight, bishop, rook, or pawn as the boss."""
+        """Colombia can designate a knight, bishop, rook, or pawn as El Dorado."""
         eng = engine(Country.COLOMBIA, Country.UK)
         knight = eng.board.get_piece(pos("b1"))
         assert knight is not None and knight.type == PieceType.KNIGHT
@@ -696,7 +696,7 @@ class TestColombia:
         assert eng.white_rules.cartel_boss_selected
 
     def test_boss_reaches_target_becomes_queen(self):
-        """When the boss reaches the target square it converts to a queen."""
+        """When El Dorado reaches the target square it converts to a queen."""
         eng = engine(Country.COLOMBIA, Country.UK)
         # Force a known target and use a rook as boss
         eng.white_rules.target_square = pos("d8")
@@ -738,8 +738,8 @@ class TestColombia:
         assert restored.black_rules.cartel_boss is None and restored.black_rules.cartel_boss_dead
 
     def test_old_save_with_lost_boss_never_adopts_an_enemy(self):
-        """Saves from before this fix can name a square the boss has left; whatever
-        stands there now (here an enemy) must not become the boss."""
+        """Saves from before this fix can name a square El Dorado has left; whatever
+        stands there now (here an enemy) must not become El Dorado."""
         eng = engine(Country.COLOMBIA, Country.UK)
         data = eng.to_persistence_dict()
         rules = data["white_rules"]
@@ -748,7 +748,7 @@ class TestColombia:
         assert restored.white_rules.cartel_boss is None and restored.white_rules.cartel_boss_dead
 
     def test_boss_captured_marks_dead(self):
-        """When the boss is captured, cartel_boss_dead is set."""
+        """When El Dorado is captured, cartel_boss_dead is set."""
         eng = engine(Country.COLOMBIA, Country.UK)
         boss = eng.board.get_piece(pos("e2"))
         eng.white_rules.set_cartel_boss(boss)
@@ -758,7 +758,7 @@ class TestColombia:
         apply(eng, "e4", "e5")
         clear(eng.board, "d7")
         place(eng.board, PieceType.KNIGHT, Color.BLACK, "d7")
-        apply(eng, "d7", "e5")   # black knight captures the boss
+        apply(eng, "d7", "e5")   # black knight captures El Dorado
 
         assert eng.white_rules.cartel_boss_dead, "Boss should be marked dead after capture"
 
