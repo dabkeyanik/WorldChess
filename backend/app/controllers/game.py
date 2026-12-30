@@ -573,6 +573,9 @@ def _play_premove(session_id: str, session) -> bool:
     queue = _premove_queue(session, color)
     if not queue:
         return False
+    if engine.needs_cartel_boss(engine.current_player):
+        queue.clear()
+        return False
     planned = queue.pop(0)
     try:
         promotion = PieceType(planned["promotion"]) if planned.get("promotion") else None
@@ -793,6 +796,19 @@ def _make_move_impl(session_id: str, data: dict, session=None):
         raise HTTPException(status_code=403, detail="It is not your turn")
     if not session.verify_player_token(current_color.value, data.get("_player_token")):
         raise HTTPException(status_code=403, detail="Invalid player seat credential")
+    if session.engine.flag_if_out_of_time():
+        # The clock ran out before this move arrived: the game is lost on time,
+        # even if the move would have captured the king.
+        session.status = "finished"
+        _apply_elo(session)
+        session.touch()
+        session_manager.save(session)
+        notify_session(session_id)
+        event("game.ended", session_id=session_id, reason="timeout",
+              winner=session.engine.winner.value)
+        raise HTTPException(status_code=409, detail="Your time ran out")
+    if session.engine.needs_cartel_boss(current_color):
+        raise HTTPException(status_code=409, detail="Choose your Cartel Boss first")
 
     try:
         from_position = Position.from_notation(from_pos_str)
@@ -856,6 +872,10 @@ def set_cartel_boss(request: Request, session_id: str, body: CartelBossRequest):
             rules = session.engine.white_rules if color == Color.WHITE else session.engine.black_rules
             if not hasattr(rules, "set_cartel_boss"):
                 raise HTTPException(status_code=400, detail="This country does not have a cartel boss")
+            if rules.cartel_boss_selected:
+                raise HTTPException(status_code=409, detail="Your Cartel Boss is already chosen")
+            if session.engine.game_over or session.status != "playing":
+                raise HTTPException(status_code=400, detail="The game is not in progress")
             pos = Position.from_notation(body.position)
             piece = session.engine.board.get_piece(pos)
             if (not piece or piece.color != color
@@ -1211,6 +1231,8 @@ def draw_action(request: Request, session_id: str, body: DrawRequest):
                     session.engine.termination_reason = "draw_agreement"
                     session.status = "finished"
                     session.draw_offered_by = None
+                    _apply_elo(session)  # keeps the game in the player's history
+                    event("game.ended", session_id=session_id, reason="draw_agreement")
                 else:
                     # Bot is winning or equal — decline
                     session.draw_offered_by = None

@@ -33,7 +33,7 @@ MAX_PLY = 64
 SEARCH_VERSION = "pvs-lmr-null-v3"
 EVALUATION_VERSION = "variant-eval-v7"
 # Bumped whenever Game Review's grading changes, so cached reviews are redone.
-REVIEW_VERSION = 13
+REVIEW_VERSION = 14
 # Game Review grades a move once every move in the position has been searched
 # REVIEW_DEPTH half-moves deep. On the Rust core, depth 4 took a median of
 # ~14,000 positions and at most ~48,000 over 46 positions from 14 games, so this
@@ -1291,6 +1291,12 @@ def _material_after_captures(position: SearchPosition, color: Color, alpha: int,
     return best
 
 
+def least_given_up(engine: GameEngine) -> int:
+    """The least material any legal move hands the opponent: what is lost anyway."""
+    return min((material_given_up(engine, m) for p in engine.board.get_all_pieces(engine.current_player)
+                for m in engine.get_effective_legal_moves(p)), default=0)
+
+
 def material_given_up(engine: GameEngine, move: Move) -> int:
     """How much material ``move`` hands the opponent if they simply take it, in centipawns."""
     mover = engine.current_player
@@ -1393,7 +1399,10 @@ def grade_move(replay: GameEngine, actual: Move, previous: Optional[Move] = None
     # would have kept a decisive edge too, not that this one wins.
     others = max((_expected(score, mover) for key, score in before.get("root_scores", {}).items()
                   if key != actual_key), default=0.0)
-    if (deep and classification in ("best", "excellent") and given_up >= SACRIFICE_MIN
+    # A sacrifice is material this move gives up that another move would have
+    # kept: when every move loses a piece, losing it is no sacrifice.
+    sacrificed = given_up - least_given_up(before_engine) if given_up >= SACRIFICE_MIN else 0
+    if (deep and classification in ("best", "excellent") and sacrificed >= SACRIFICE_MIN
             and others <= .85 and mine_after >= .4):
         # Gave up material, was still the best or nearly best move, and
         # neither was the game already won nor is it lost afterwards.
