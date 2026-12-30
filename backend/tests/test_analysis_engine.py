@@ -302,3 +302,16 @@ def test_a_safe_move_gives_nothing_up():
                 for m in engine.get_effective_legal_moves(p)
                 if m.from_pos.to_notation() == "h6" and m.to_pos.to_notation() == "f7")
     assert analysis_engine.material_given_up(engine, move) == 0
+
+
+def test_material_every_move_loses_is_no_sacrifice():
+    """A trapped piece is lost whatever White plays, so no move sacrifices it (no Brilliant)."""
+    from app.services.analysis_engine import least_given_up, material_given_up
+    engine = _custom_position([(PieceType.KING, Color.WHITE, "a1"), (PieceType.BISHOP, Color.WHITE, "h1"),
+                               (PieceType.PAWN, Color.WHITE, "g2"), (PieceType.KING, Color.BLACK, "e8"),
+                               (PieceType.ROOK, Color.BLACK, "h8")])
+    king_move = next(m for m in engine.get_effective_legal_moves(engine.board.get_piece(Position.from_notation("a1"))))
+    lost_anyway = least_given_up(engine)
+    assert lost_anyway >= 200
+    assert material_given_up(engine, king_move) - lost_anyway == 0
+    assert least_given_up(GameEngine(Country.NORMAL, Country.UK)) == 0

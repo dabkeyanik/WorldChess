@@ -173,6 +173,13 @@ pub fn material_given_up(p: &Position, m: Move) -> i32 {
     (start - material_after_captures(&c, mover, -INF, INF, &mut budget, 0)).max(0)
 }
 
+/// `least_given_up`: the least material any legal move hands the opponent (lost anyway).
+pub fn least_given_up(p: &Position) -> i32 {
+    let mut legal = Vec::new();
+    p.moves(&mut legal);
+    legal.iter().map(|m| material_given_up(p, *m)).min().unwrap_or(0)
+}
+
 // ---- grading -----------------------------------------------------------------------
 
 fn win_chance(score: i32) -> f64 { 0.5 + 0.5 * (score as f64 / WIN_SCALE_CP).tanh() }
@@ -266,7 +273,9 @@ pub fn grade_move(s: &mut Searcher, ply: &Ply, before: &(Analysis, String), cfg:
     let others = b.root_scores.iter().filter(|(m, _)| m.uci() != actual_key)
         .map(|(_, sc)| expected(*sc, mover_black)).fold(None, |acc: Option<f64>, x| Some(acc.map_or(x, |a| a.max(x))))
         .unwrap_or(0.0);
-    if deep && (classification == "best" || classification == "excellent") && given_up >= cfg.sacrifice_min
+    // A sacrifice is material another move would have kept.
+    let sacrificed = if given_up >= cfg.sacrifice_min { given_up - least_given_up(p) } else { 0 };
+    if deep && (classification == "best" || classification == "excellent") && sacrificed >= cfg.sacrifice_min
         && others <= 0.85 && mine_after >= 0.4 {
         classification = "brilliant";
     } else if classification == "best" && only_good_move(b, mover_black, mine_before, ply) {
