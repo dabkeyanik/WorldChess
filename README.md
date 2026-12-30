@@ -6,6 +6,19 @@ WorldChess is a real-time multiplayer chess variant platform. Each player picks 
 
 Under the hood it is a game engine, a search engine and a real-time backend, all built from scratch.
 
+![Game Review: every move graded and explained, with an evaluation graph, accuracy and key moments](docs/images/game-review.jpg)
+
+<table>
+  <tr>
+    <td><img src="docs/images/live-game.jpg" alt="A live game: UK against Germany, with each country's rules beside the board"></td>
+    <td><img src="docs/images/home.jpg" alt="The home screen: ranked, casual, bot and friend games, and Position Studio"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>A live game, with each side's country rules beside the board</sub></td>
+    <td align="center"><sub>Ranked, casual, bot and friend games, and Position Studio</sub></td>
+  </tr>
+</table>
+
 ## Authors
 
 WorldChess was built by two developers:
