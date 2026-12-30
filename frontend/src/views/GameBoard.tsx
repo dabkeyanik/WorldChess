@@ -1311,7 +1311,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
               style={{ marginTop: '8px' }}
               onClick={onOpenAnalysis}
             >
-              <UiIcon name="search" size={17} /> Open in Position Studio
+              <UiIcon name="search" size={17} /> Open in Game Review
             </button>
             <button
               className="play-again-btn"

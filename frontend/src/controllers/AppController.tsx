@@ -956,7 +956,7 @@ const App: React.FC = () => {
 
       {showLearn && <React.Suspense fallback={<div className="analysis-loading" role="status">Opening Learn…</div>}><OpeningSchool onClose={closeLearn} /></React.Suspense>}
       {showCodex && <React.Suspense fallback={<div className="analysis-loading" role="status">Opening World Codex…</div>}><CountryCodex onClose={closeCodex} /></React.Suspense>}
-      {showAnalysisLab && <React.Suspense fallback={<div className="analysis-loading" role="status">Preparing Position Studio…</div>}><AnalysisLab key={archivedReview?`archive-${archivedReview.archive_game_id}-${archivedView}`:'live'} session={archivedReview??session} initialTab={archivedReview?archivedView:undefined} onClose={closeStudio} /></React.Suspense>}
+      {showAnalysisLab && <React.Suspense fallback={<div className="analysis-loading" role="status">Preparing {(archivedReview?archivedView:(session?.game_state?.move_history?.length?'review':'studio'))==='review'?'Game Review':'Position Studio'}…</div>}><AnalysisLab key={archivedReview?`archive-${archivedReview.archive_game_id}-${archivedView}`:'live'} session={archivedReview??session} initialTab={archivedReview?archivedView:undefined} onClose={closeStudio} /></React.Suspense>}
       {profileUsername&&<React.Suspense fallback={<div className="analysis-loading" role="status">Loading player profile…</div>}><ProfilePage username={profileUsername} isMine={profileUsername.toLowerCase()===authUser?.username.toLowerCase()} onClose={closeProfile} onExplore={()=>openFriends('explore')} onLogout={handleLogout} onAnalyze={openArchivedReview} onViewProfile={openProfile}/></React.Suspense>}
 
       {matchReveal && (() => {
