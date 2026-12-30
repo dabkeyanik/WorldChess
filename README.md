@@ -6,6 +6,13 @@ WorldChess is a real-time multiplayer chess variant platform. Each player picks 
 
 Under the hood it is a game engine, a search engine and a real-time backend, all built from scratch.
 
+## Authors
+
+WorldChess was built by two developers:
+
+- **[@dabkeyanik](https://github.com/dabkeyanik)**: the Rust core and its WebAssembly build, the Python/Rust differential tests, evaluation tuning and the opening book, bot levels, Game Review grading and explanations, Learn, premoves, Google sign-in, and many of the country rules.
+- **[@Abhinav-Ar](https://github.com/Abhinav-Ar)**: the first search-based bot, Glicko-2 ratings and game history, matchmaking and rematches, the PostgreSQL coordination layer that replaced Redis, separating analysis from gameplay workers, the MVC reorganization, the first Position Studio and Game Review, the lobby and arena design, and countries including Colombia, Mexico and Australia.
+
 ## Technical highlights
 
 | | |
