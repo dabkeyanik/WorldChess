@@ -812,9 +812,9 @@ class MexicoRules(CountryRules):
 
 class ColombiaRules(CountryRules):
     """COLOMBIA: A random target square on the enemy's back rank is assigned at game start.
-    The player designates any non-royal piece as the secret Cartel Boss.
-    If the Boss reaches the target square it becomes a queen.
-    Both the Boss identity and target square are hidden from the opponent."""
+    The player designates any non-royal piece as the secret El Dorado.
+    If El Dorado reaches the target square it becomes a queen.
+    Which piece is El Dorado and its target square are hidden from the opponent."""
 
     def __init__(self, country: Country, color: Optional[Color] = None):
         super().__init__(country, color)

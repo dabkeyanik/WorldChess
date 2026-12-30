@@ -296,14 +296,14 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   // Show notification on boss capture events (must be after variable declarations)
   useEffect(() => {
     if (!myCartelBossDead) return;
-    setBossBannerMsg('☠ Your Cartel Boss was captured! Promotions are permanently disabled.');
+    setBossBannerMsg('☠ Your El Dorado was captured! It can no longer become a queen.');
     const t = setTimeout(() => setBossBannerMsg(null), 5000);
     return () => clearTimeout(t);
   }, [myCartelBossDead]);
 
   useEffect(() => {
     if (!opponentCartelBossDead) return;
-    setBossBannerMsg('💀 You captured the opponent\'s Cartel Boss! They can no longer promote pawns.');
+    setBossBannerMsg('💀 You captured the opponent\'s El Dorado! It can no longer become a queen.');
     const t = setTimeout(() => setBossBannerMsg(null), 5000);
     return () => clearTimeout(t);
   }, [opponentCartelBossDead]);
@@ -425,7 +425,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       setGameState(updated);
       onSessionUpdate({ ...session, game_state: updated });
     } catch {
-      setError('Failed to set cartel boss');
+      setError('Failed to choose El Dorado');
     }
   };
 
@@ -556,7 +556,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       if (targetPiece && targetPiece.color !== playerColor && opponentCountry === 'INDIA') {
         setError("India's 2-attacker rule: you need a second piece also attacking that square to capture it.");
       } else {
-        const fallback = isPromotion ? 'Failed to promote cartel boss' : 'Failed to make move';
+        const fallback = isPromotion ? 'Failed to promote' : 'Failed to make move';
         setError(`${detail || fallback}${requestId ? ` · Ref ${requestId}` : ''}`);
       }
       console.error('Move rejected', { detail, requestId, error: err });
@@ -1094,7 +1094,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       // Target square — only visible to the owning Colombia player
       const isTarget = isColombiaPlayer && notation === myCartelBossTarget;
       const isPoisoned = piece !== undefined && (gameState.poisoned_squares ?? []).includes(notation);
-      // Only show the cartel boss highlight to the owning player
+      // Only show the El Dorado piece highlight to the owning player
       const isCartelBoss = piece !== undefined && playerColor !== null && piece.color === playerColor && notation === myCartelBoss;
       const power = piece ? getPiecePower(piece, isCartelBoss) : null;
 
@@ -1213,11 +1213,11 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       {needsCartelBossSelection && gameState && (
         <div className="game-end-modal">
           <div className="game-end-content gulag-picker-modal">
-            <h2>Choose Your Cartel Boss</h2>
+            <h2>Choose Your El Dorado</h2>
             {myCartelBossTarget && (
               <p className="gulag-instructions">
-                Your secret target square is <strong>{myCartelBossTarget}</strong> — get any piece
-                there to convert it into a queen. Pick which piece will be the Boss.
+                Your secret target square is <strong>{myCartelBossTarget}</strong>. If El Dorado
+                reaches it, it becomes a queen. Pick which piece will be El Dorado.
               </p>
             )}
             <div className="cartel-boss-picker">
@@ -1457,12 +1457,12 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
           )}
           {isColombiaPlayer && myCartelBoss && !myCartelBossDead && (
             <p style={{ marginTop: '4px' }}>
-              Boss: <strong>{myCartelBoss}</strong>
+              El Dorado: <strong>{myCartelBoss}</strong>
             </p>
           )}
           {isColombiaPlayer && myCartelBossDead && (
             <p className="error" style={{ marginTop: '8px' }}>
-              ☠ Cartel Boss captured
+              ☠ El Dorado captured
             </p>
           )}
         </div>
