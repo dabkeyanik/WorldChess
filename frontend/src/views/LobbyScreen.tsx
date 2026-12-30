@@ -7,13 +7,44 @@ import { GameSession } from '../models/game';
 import { gameAPI } from '../services/api';
 import { COUNTRY_DESCRIPTIONS } from '../models/countryDescriptions';
 import UiIcon from './UiIcon';
+import TimeControlPicker, { formatClock, useTimeControl } from './TimeControlPicker';
+import useEscapeToClose from './useEscapeToClose';
 import { BOT_LEVELS, BotLevel, DEFAULT_BOT_LEVEL, botLevelInfo, isBotLevel } from '../botLevels';
 import './LobbyScreen.css';
 
 interface LobbyEntry {
   session_id: string;
   created_at: number;
+  time_seconds?: number;
+  increment_seconds?: number;
 }
+
+type QueueType = 'ranked' | 'casual_random' | 'casual_choice';
+
+// What the options panel of each online queue says before the search starts.
+const QUEUE_SETUP: Record<QueueType, { kicker: string; title: string; detail: string; label: string; tone: string }> = {
+  ranked: { kicker: 'RANKED MATCH', title: 'Ranked', detail: 'Rated. Each player bans one country, then both get a random country.', label: 'Ranked', tone: 'ranked' },
+  casual_random: { kicker: 'CASUAL MATCH', title: 'Casual Random', detail: 'Unrated. Each player bans one country, then both get a random country.', label: 'Casual Random', tone: 'casual' },
+  casual_choice: { kicker: 'CASUAL MATCH', title: 'Casual Choice', detail: 'Unrated. Both players pick their own country.', label: 'Casual Choice', tone: 'choice' },
+};
+
+/** The options panel of an online queue: the clock, then the search. */
+const QueueSetup: React.FC<{ queue: QueueType; clock: ReturnType<typeof useTimeControl>; onClose: () => void; onStart: () => void }> = ({ queue, clock, onClose, onStart }) => {
+  useEscapeToClose(onClose);
+  const meta = QUEUE_SETUP[queue];
+  return createPortal(
+    <div className="arena-drawer-overlay" onMouseDown={onClose}>
+      <div className="bot-setup-drawer ha-expand arena-standalone-drawer queue-setup-drawer" role="dialog" aria-label={`${meta.title} options`} onMouseDown={e => e.stopPropagation()}>
+        <span className="drawer-kicker">{meta.kicker}</span>
+        <h3>{meta.title}</h3>
+        <p>{meta.detail}</p>
+        <TimeControlPicker value={clock.value} onChange={clock.choose} note="You are matched with players who chose the same clock." />
+        <button className="btn btn-start" autoFocus onClick={onStart}>Find opponent · {formatClock(clock.timeSeconds, clock.incrementSeconds)}</button>
+      </div>
+    </div>,
+    document.body,
+  );
+};
 
 interface LobbyScreenProps {
   session: GameSession | null;
@@ -120,13 +151,6 @@ const CountrySelector: React.FC<{
   );
 };
 
-// The time controls offered on the home screen, and where the last choice is kept
-// so it survives a reload.
-const TIME_CONTROLS: ReadonlyArray<readonly [string, string, string]> = [
-  ['180+0', '3 min', 'Blitz'], ['300+0', '5 min', 'Blitz'], ['600+0', '10 min', 'Rapid'],
-  ['900+0', '15 min', 'Rapid'], ['900+10', '15 + 10', 'Classical'], ['1800+0', '30 min', 'Classical'],
-];
-const TIME_CONTROL_KEY = 'worldchess_time_control';
 const BOT_LEVEL_KEY = 'worldchess_bot_level';
 
 const LobbyScreen: React.FC<LobbyScreenProps> = ({
@@ -165,19 +189,10 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
     try { localStorage.setItem(BOT_LEVEL_KEY, value); } catch { /* private mode */ }
   };
   const level = botLevelInfo(difficulty);
-  const [timeControl, setTimeControlState] = useState(() => {
-    try {
-      const saved = localStorage.getItem(TIME_CONTROL_KEY);
-      return saved && TIME_CONTROLS.some(([value]) => value === saved) ? saved : '900+0';
-    } catch { return '900+0'; }
-  });
-  const setTimeControl = (value: string) => {
-    setTimeControlState(value);
-    try { localStorage.setItem(TIME_CONTROL_KEY, value); } catch { /* private mode */ }
-  };
-  const [timeOpen, setTimeOpen] = useState(false);
+  const clock = useTimeControl();
+  const { timeSeconds, incrementSeconds } = clock;
+  const [queueSetup, setQueueSetup] = useState<QueueType | null>(null);
   const [searchSeconds, setSearchSeconds] = useState(0);
-  const [timeSeconds, incrementSeconds] = timeControl.split('+').map(Number);
   const [diffOpen, setDiffOpen] = useState(false);
   const [countries, setCountries] = useState<string[]>([]);
   const [sessionIdInput, setSessionIdInput] = useState('');
@@ -194,13 +209,11 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const [showBotSetup, setShowBotSetup] = useState(false);
   const [launching, setLaunching] = useState<{ label: string; tone: string } | null>(null);
   const diffRef = useRef<HTMLDivElement>(null);
-  const timeRef = useRef<HTMLDivElement>(null);
   const homeActionsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
       if (diffRef.current && !diffRef.current.contains(e.target as Node)) setDiffOpen(false);
-      if (timeRef.current && !timeRef.current.contains(e.target as Node)) setTimeOpen(false);
     };
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
@@ -240,6 +253,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
     // Remove configuration surfaces before the cinematic layer mounts so the
     // transition is never obscured by a portal or dropdown.
     setShowBotSetup(false);
+    setQueueSetup(null);
     setShowPrivate(false);
     setShowBrowse(false);
     setShowHowTo(false);
@@ -382,7 +396,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
           <dl className="queue-profile">
             <div><dt>Player</dt><dd>{queuePlayerName}</dd></div>
             {searchingQueue === 'ranked' && <div><dt>Rating</dt><dd>{Math.round(queueRating ?? 1500)}</dd></div>}
-            <div><dt>Clock</dt><dd>{Math.round(timeSeconds / 60)}{incrementSeconds ? ` + ${incrementSeconds}` : ' min'}</dd></div>
+            <div><dt>Clock</dt><dd>{formatClock(timeSeconds, incrementSeconds)}</dd></div>
             <div><dt>Elapsed</dt><dd>{Math.floor(searchSeconds / 60)}:{String(searchSeconds % 60).padStart(2, '0')}</dd></div>
           </dl>
         </section>
@@ -412,16 +426,6 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
               <p className="home-tagline">Compete. Adapt. Conquer.</p>
             </div>
           </div>
-          <div className="home-time-control" ref={timeRef}>
-            <span>Time control</span>
-            <button type="button" onClick={() => setTimeOpen(v => !v)} aria-expanded={timeOpen}>
-              <b aria-hidden="true">◷</b><span><strong>{Math.round(timeSeconds / 60)}{incrementSeconds ? ` + ${incrementSeconds}` : ' min'}</strong><small>{incrementSeconds ? 'Increment per move' : 'No increment'}</small></span><i>{timeOpen ? '▲' : '→'}</i>
-            </button>
-            {timeOpen && <div className="time-control-menu">
-              {TIME_CONTROLS.map(([value,label,kind])=><button key={value} className={timeControl===value?'is-active':''} onClick={()=>{setTimeControl(value);setTimeOpen(false)}}><span>{label}</span><small>{kind}</small></button>)}
-            </div>}
-          </div>
-
           <div className="arena-core" aria-hidden="true">
             <span className="arena-orbit arena-orbit--outer" />
             <span className="arena-orbit arena-orbit--middle" />
@@ -473,7 +477,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
             {showBotSetup && createPortal(<div className="arena-drawer-overlay" onMouseDown={() => setShowBotSetup(false)}><div className="bot-setup-drawer ha-expand arena-standalone-drawer" onMouseDown={e => e.stopPropagation()}>
               <span className="drawer-kicker">PRACTICE CONFIGURATION</span>
               <h3>Challenge the machine</h3>
-              <p>Choose how deeply the bot searches before entering the arena.</p>
+              <p>Choose how deeply the bot searches before entering the arena. Bot games have no clock: take your time.</p>
               <div className="diff-selector" ref={diffRef}>
               <button
                 type="button"
@@ -507,7 +511,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
               )}
             </div>
 
-            <button className="btn btn-start" onClick={() => launch(`${level.label} Bot`, 'practice', () => onCreateBotGame(difficulty, timeSeconds, incrementSeconds))}>
+            <button className="btn btn-start" onClick={() => launch(`${level.label} Bot`, 'practice', () => onCreateBotGame(difficulty))}>
               Start bot match
             </button>
             </div></div>, document.body)}
@@ -532,7 +536,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
               <div className="queue-buttons">
                 <button
                   className="queue-btn queue-btn--ranked"
-                  onClick={() => launch('Ranked', 'ranked', () => onJoinQueue('ranked', timeSeconds, incrementSeconds))}
+                  onClick={() => setQueueSetup('ranked')}
                   disabled={authLoading || !isLoggedIn}
                   title={(!authLoading && !isLoggedIn) ? 'Log in to play ranked' : undefined}
                 >
@@ -545,7 +549,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     ? <span className="qb-lock" aria-label="Login required">●</span>
                     : <span className="qb-arrow">→</span>}
                 </button>
-                <button className="queue-btn queue-btn--casual-random" onClick={() => launch('Casual Random', 'casual', () => onJoinQueue('casual_random', timeSeconds, incrementSeconds))}>
+                <button className="queue-btn queue-btn--casual-random" onClick={() => setQueueSetup('casual_random')}>
                   <span className="qb-icon"><UiIcon name="dice" /></span>
                   <span className="qb-content">
                     <span className="qb-name">Casual Random</span>
@@ -553,7 +557,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   </span>
                   <span className="qb-arrow">←</span>
                 </button>
-                <button className="queue-btn queue-btn--casual-choice" onClick={() => launch('Casual Choice', 'choice', () => onJoinQueue('casual_choice', timeSeconds, incrementSeconds))}>
+                <button className="queue-btn queue-btn--casual-choice" onClick={() => setQueueSetup('casual_choice')}>
                   <span className="qb-icon">🌍</span>
                   <span className="qb-content">
                     <span className="qb-name">Casual Choice</span>
@@ -561,6 +565,8 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   </span>
                   <span className="qb-arrow">←</span>
                 </button>
+                {queueSetup && <QueueSetup queue={queueSetup} clock={clock} onClose={() => setQueueSetup(null)}
+                  onStart={() => { const q = queueSetup; launch(QUEUE_SETUP[q].label, QUEUE_SETUP[q].tone, () => onJoinQueue(q, timeSeconds, incrementSeconds)); }} />}
                 <button className="queue-lb-btn" onClick={onShowLeaderboard}><UiIcon name="trophy" size={16} /> Leaderboard</button>
               </div>
             )}
@@ -583,8 +589,9 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
               </button>
               {showBrowse && (
                 <div className="ha-expand">
+                  <TimeControlPicker value={clock.value} onChange={clock.choose} />
                   <button className="btn btn-secondary browse-create-btn" onClick={() => launch('New Open Match', 'casual', () => onCreatePublicSession(timeSeconds, incrementSeconds))}>
-                    + Create Public Game
+                    + Create Public Game · {formatClock(timeSeconds, incrementSeconds)}
                   </button>
                   {lobbyList.length === 0 ? (
                     <p className="browse-empty">No open games right now</p>
@@ -592,7 +599,7 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     lobbyList.map(entry => (
                       <div key={entry.session_id} className="browse-entry">
                         <span className="browse-entry-id">#{entry.session_id.slice(0, 8)}</span>
-                        <span className="browse-entry-status">Waiting for player</span>
+                        <span className="browse-entry-status">{entry.time_seconds ? `${formatClock(entry.time_seconds, entry.increment_seconds ?? 0)} · ` : ''}Waiting for player</span>
                         <button className="btn btn-primary browse-join-btn" onClick={() => launch('Open Match', 'casual', () => onJoinSession(entry.session_id))}>
                           Join
                         </button>
@@ -614,8 +621,9 @@ const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   <span className="drawer-kicker">PRIVATE TABLE</span>
                   <h3>Play a friend</h3>
                   <p>Create a private table or enter an invitation code.</p>
+                  <TimeControlPicker value={clock.value} onChange={clock.choose} note="Your friend plays with the clock you choose." />
                   <button onClick={() => launch('New Private Match', 'choice', () => onCreateSession(timeSeconds, incrementSeconds))} className="btn btn-secondary">
-                    Create Private Game
+                    Create Private Game · {formatClock(timeSeconds, incrementSeconds)}
                   </button>
                   <div className="join-section">
                     <input
