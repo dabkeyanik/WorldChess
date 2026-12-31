@@ -3,7 +3,8 @@
  * be followed by eye: a poisoned piece dying, France's queen leaving after France's
  * 15th move, Russia's nesting doll coming back as a smaller piece, a piece turning into
  * another (promotion, Ndongo's queen becoming the king, El Dorado becoming a queen) and
- * a USA pawn shooting the piece it takes without moving.
+ * a USA pawn shooting the piece it takes without moving, and a UK pawn knifing the piece
+ * straight in front of it.
  *
  * Worked out by comparing the placement before and after one move, so every board
  * (game, Game Review, Learn) can use it. Explosions have their own effect
@@ -16,7 +17,8 @@ import './boardEffects.css';
 export type BoardEffect =
   | { kind: 'poisoned' | 'retired' | 'vanished'; square: string; piece: GamePiece }
   | { kind: 'spawned' | 'transformed'; square: string; piece: GamePiece }
-  | { kind: 'struck'; square: string; target: string; victim: GamePiece };
+  | { kind: 'struck'; square: string; target: string; victim: GamePiece }
+  | { kind: 'stabbed'; square: string; from: string; victim: GamePiece };
 
 const key = (p: GamePiece) => `${p.color}:${p.type}`;
 const enemyOf = (color: string) => (color === 'white' ? 'black' : 'white');
@@ -39,6 +41,12 @@ export function effectsOfMove(before: GamePiece[], after: GamePiece[], move: { f
   const inPlace = stayed !== undefined && key(stayed) === key(mover) && !afterAt.has(to) && beforeAt.has(to);
   // A USA pawn captures where it stands: the pawn lunges at its target and comes back.
   if (inPlace) effects.push({ kind: 'struck', square: from, target: to, victim: beforeAt.get(to)! });
+  // A UK pawn takes the piece straight in front of it: with a knife.
+  const victim = beforeAt.get(to);
+  if (mover.type === 'pawn' && country(mover) === 'UK' && from[0] === to[0] && victim && victim.color !== mover.color
+      && afterAt.get(to)?.color === mover.color) {
+    effects.push({ kind: 'stabbed', square: to, from, victim });
+  }
   // En passant takes a pawn beside the arrival square, on the mover's starting rank.
   const passant = mover.type === 'pawn' && from[0] !== to[0] ? `${to[0]}${from[1]}` : null;
   // Other pieces that moved with it (castling's rook) are not effects either.
@@ -93,6 +101,28 @@ function badge(square: HTMLElement, text: string, cls: string, flipped: boolean)
   return el;
 }
 
+/**
+ * A layer over the whole board for effects that cross squares, and the centre of a square
+ * in the board's own coordinates (the flipped game board is rotated half a turn, so
+ * screen positions are turned back into its own).
+ */
+function overlay(board: HTMLElement, flipped: boolean) {
+  if (getComputedStyle(board).position === 'static') board.style.position = 'relative';
+  const box = board.getBoundingClientRect();
+  const W = board.clientWidth, H = board.clientHeight;
+  const local = (el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    const x = r.left + r.width / 2 - box.left - board.clientLeft, y = r.top + r.height / 2 - box.top - board.clientTop;
+    return flipped ? { x: W - x, y: H - y } : { x, y };
+  };
+  const layer = document.createElement('div');
+  layer.className = 'board-effect-layer';
+  layer.setAttribute('aria-hidden', 'true');
+  board.appendChild(layer);
+  const place = (el: HTMLElement, x: number, y: number) => Object.assign(el.style, { left: `${x}px`, top: `${y}px` });
+  return { layer, local, place };
+}
+
 // A pistol drawn pointing right (viewBox 64 x 40); its grip is at (16, 24), its muzzle at (61, 13.5).
 const PISTOL = `<svg viewBox="0 0 64 40" xmlns="http://www.w3.org/2000/svg">
   <path d="M10 19h16l-4 18a2.5 2.5 0 0 1-2.5 2H11a2.5 2.5 0 0 1-2.4-3z" fill="#6b4429" stroke="#2a1a10" stroke-width="1.2"/>
@@ -106,6 +136,109 @@ const PISTOL = `<svg viewBox="0 0 64 40" xmlns="http://www.w3.org/2000/svg">
 </svg>`;
 const GRIP = { x: 16 / 64, y: 24 / 40 }, MUZZLE = { x: 61 / 64, y: 13.5 / 40 };
 
+// A small knife drawn pointing right (viewBox 48 x 16); its handle's middle is at (8, 8).
+const KNIFE = `<svg viewBox="0 0 48 16" xmlns="http://www.w3.org/2000/svg">
+  <rect x="1" y="5" width="15" height="6" rx="2.5" fill="#5a3a22" stroke="#2a1a10" stroke-width="1"/>
+  <circle cx="5" cy="8" r=".9" fill="#d9c08a"/><circle cx="11" cy="8" r=".9" fill="#d9c08a"/>
+  <rect x="15.5" y="3" width="2.6" height="10" rx="1" fill="#8b929c" stroke="#3a3f46" stroke-width=".8"/>
+  <path d="M18 5.2h20q7 0 9 2.8q-4 3.2-11 3.2H18z" fill="#dfe5ec" stroke="#59616b" stroke-width=".9"/>
+  <path d="M19 6.6h19q4 0 6 1.2" fill="none" stroke="#fff" stroke-width=".9" opacity=".8"/>
+</svg>`;
+const HANDLE = { x: 8 / 48, y: .5 };
+
+/**
+ * A UK pawn's capture straight ahead: it draws a small knife at its own square, draws
+ * back, lunges into the square in front, slashes the piece there and it topples away.
+ * Replaces the plain slide for this move.
+ */
+function stab(board: HTMLElement, from: HTMLElement | null, to: HTMLElement, pawn: HTMLElement | null,
+              victimSrc: string, flipped: boolean) {
+  if (!from) return;
+  const { layer, local, place } = overlay(board, flipped);
+  const a = local(from), b = local(to);
+  const size = to.getBoundingClientRect().width;
+  const ux = (b.x - a.x) / (Math.hypot(b.x - a.x, b.y - a.y) || 1), uy = (b.y - a.y) / (Math.hypot(b.x - a.x, b.y - a.y) || 1);
+  const turn = flipped ? ' rotate(180deg)' : '';
+  const D = 900;
+  // Lunge from its own square if it was sliding there; a pawn already standing on the
+  // square (dropped there, or shown before the server answered) strikes from where it is.
+  const running = pawn?.getAnimations() ?? [];
+  const s0 = running.length ? -1 : 0;
+  // Where the pawn is, as an offset from its new square (in squares), through the move.
+  const path = [
+    { at: 0, d: s0 },          // on its square, knife coming out
+    { at: .3, d: s0 },
+    { at: .42, d: s0 - .12 },  // draws back
+    { at: .56, d: .1 },        // lunges, a little past the middle of the square
+    { at: .7, d: 0 },
+    { at: 1, d: 0 },
+  ];
+  const dist = Math.hypot(b.x - a.x, b.y - a.y);
+  for (const el of running) el.cancel();
+  // While it stands on its old square, the pawn must paint over the squares around it.
+  // and, once there, over the piece it is taking (whose drawing stays until it falls).
+  const lift = to.style.zIndex, front = pawn ? [pawn.style.zIndex, pawn.style.position] : null;
+  to.style.zIndex = '3';
+  if (pawn) {
+    if (getComputedStyle(pawn).position === 'static') pawn.style.position = 'relative';
+    pawn.style.zIndex = '5';
+  }
+  const settle = () => {
+    to.style.zIndex = lift;
+    if (pawn && front) [pawn.style.zIndex, pawn.style.position] = front;
+  };
+  if (!pawn) settle();
+  pawn?.animate(path.map(k => ({ offset: k.at, transform: `translate(${ux * dist * k.d}px, ${uy * dist * k.d}px)${turn}` })),
+                { duration: D, easing: 'ease-in-out' })
+    .finished.then(settle, settle);
+
+  // The knife is held at the pawn's side, pointing ahead, and goes with it.
+  const kw = size * .6, kh = kw / 3;
+  const side = { x: -uy, y: ux };
+  const hand = (d: number) => ({ x: b.x + ux * (dist * d + size * .1) + side.x * size * .22,
+                                 y: b.y + uy * (dist * d + size * .1) + side.y * size * .22 });
+  const angle = Math.atan2(uy, ux);
+  const knife = document.createElement('div');
+  knife.className = 'board-effect-knife';
+  knife.innerHTML = KNIFE;
+  Object.assign(knife.style, { width: `${kw}px`, height: `${kh}px`, transformOrigin: `${HANDLE.x * 100}% 50%` });
+  place(knife, -HANDLE.x * kw, -HANDLE.y * kh);
+  layer.appendChild(knife);
+  const at = (d: number, extra = '') => { const h = hand(d); return `translate(${h.x}px, ${h.y}px) rotate(${angle}rad)${extra}`; };
+  knife.animate([
+    { offset: 0, transform: at(s0, ' rotate(-70deg) scale(.2)'), opacity: 0 },
+    { offset: .2, transform: at(s0, ' rotate(10deg) scale(1.1)'), opacity: 1 },
+    { offset: .3, transform: at(s0), opacity: 1 },
+    { offset: .42, transform: at(s0 - .12), opacity: 1 },
+    { offset: .56, transform: at(.1, ' rotate(-8deg)'), opacity: 1 },
+    { offset: .7, transform: at(0, ' rotate(14deg)'), opacity: 1 },
+    { offset: .85, transform: at(0), opacity: 1 },
+    { offset: 1, transform: at(0, ' scale(.3)'), opacity: 0 },
+  ], { duration: D, easing: 'ease-in-out', fill: 'forwards' }).finished.then(() => layer.remove(), () => layer.remove());
+
+  // The slash across the piece as the knife lands.
+  const HIT = D * .56;
+  const slash = document.createElement('div');
+  slash.className = 'board-effect-slash';
+  Object.assign(slash.style, { width: `${size * .8}px`, height: `${Math.max(3, size * .06)}px` });
+  place(slash, b.x - size * .4, b.y - size * .03);
+  layer.appendChild(slash);
+  slash.animate([{ opacity: 1, clipPath: 'inset(0 100% 0 0)', transform: 'rotate(-35deg)' },
+                 { opacity: 1, clipPath: 'inset(0 0 0 0)', transform: 'rotate(-35deg)', offset: .4 },
+                 { opacity: 0, clipPath: 'inset(0 0 0 0)', transform: 'rotate(-35deg) scaleY(.4)' }],
+                { duration: 280, delay: HIT, fill: 'both', easing: 'ease-out' });
+
+  // The piece taken stands its ground until the blade lands, then reels and topples.
+  const g = ghost(to, victimSrc, flipped);
+  const back = `translate(${ux * size * .3}px, ${uy * size * .3}px)`;
+  done(g)(g.animate([
+    { transform: 'none', filter: 'none', opacity: 1 },
+    { transform: 'none', filter: 'none', opacity: 1, offset: (HIT - 20) / (HIT + 520) },
+    { transform: `translate(${ux * size * .08}px, ${uy * size * .08}px)`, filter: 'brightness(1.6) sepia(1) hue-rotate(-40deg) saturate(4)', opacity: 1, offset: (HIT + 80) / (HIT + 520) },
+    { transform: `${back} rotate(70deg) scale(.75)`, filter: 'none', opacity: 0 },
+  ], { duration: HIT + 520, easing: 'ease-in', fill: 'forwards' }));
+}
+
 /**
  * A USA pawn's in-place capture: the pawn draws a pistol, aims at the piece it takes and
  * fires; a muzzle flash, a tracer, and the piece is blown back off the board.
@@ -115,14 +248,8 @@ const GRIP = { x: 16 / 64, y: 24 / 40 }, MUZZLE = { x: 61 / 64, y: 13.5 / 40 };
 function shoot(board: HTMLElement, from: HTMLElement, target: HTMLElement | null, pawn: HTMLElement | null,
                victimSrc: string, flipped: boolean) {
   if (!target) return;
-  if (getComputedStyle(board).position === 'static') board.style.position = 'relative';
-  const box = board.getBoundingClientRect();
-  const W = board.clientWidth, H = board.clientHeight;
-  const local = (r: DOMRect) => {
-    const x = r.left + r.width / 2 - box.left - board.clientLeft, y = r.top + r.height / 2 - box.top - board.clientTop;
-    return flipped ? { x: W - x, y: H - y } : { x, y };
-  };
-  const a = local(from.getBoundingClientRect()), b = local(target.getBoundingClientRect());
+  const { layer, local, place } = overlay(board, flipped);
+  const a = local(from), b = local(target);
   const size = from.getBoundingClientRect().width;
   const angle = Math.atan2(b.y - a.y, b.x - a.x);
   // Keep the grip below the barrel on screen: mirror the gun when it points left there.
@@ -133,12 +260,6 @@ function shoot(board: HTMLElement, from: HTMLElement, target: HTMLElement | null
   const hand = { x: a.x + ux * size * .28, y: a.y + uy * size * .28 + (flipped ? 1 : -1) * size * .04 };
   const dx = (MUZZLE.x - GRIP.x) * gw, dy = (MUZZLE.y - GRIP.y) * gh * mirror;
   const muzzle = { x: hand.x + dx * ux - dy * uy, y: hand.y + dx * uy + dy * ux };
-
-  const layer = document.createElement('div');
-  layer.className = 'board-effect-layer';
-  layer.setAttribute('aria-hidden', 'true');
-  board.appendChild(layer);
-  const place = (el: HTMLElement, x: number, y: number) => Object.assign(el.style, { left: `${x}px`, top: `${y}px` });
 
   const gun = document.createElement('div');
   gun.className = 'board-effect-gun';
@@ -267,6 +388,8 @@ export function playEffects(board: HTMLElement | null, effects: BoardEffect[], i
                               { duration: 600, easing: 'ease-out', fill: 'forwards' }));
     } else if (effect.kind === 'struck') {
       shoot(board, square, squareAt(effect.target), pieceAt(effect.square), imageOf(effect.victim), flipped);
+    } else if (effect.kind === 'stabbed') {
+      stab(board, squareAt(effect.from), square, pieceAt(effect.square), imageOf(effect.victim), flipped);
     }
   }
 }
