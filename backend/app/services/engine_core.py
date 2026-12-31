@@ -8,9 +8,10 @@
   profile) use the Rust core; bots still search in Python.
 - ``all``: bots too.
 
-The Rust core is an exact port of the Python search: same moves, evaluation,
-pruning and ordering, so the same position, limits and table give the same
-result (engine-rs/tools/compare.py checks this in CI). It runs as a separate
+The Rust core is the search engine. It shares the Python rules and evaluation
+exactly (engine-rs/tools/compare.py checks moves, rule state and evaluations in
+CI), but search improvements are made in Rust only: the Python search is a
+fallback for when the core can't run, and may choose or score differently. It runs as a separate
 program the server talks to over a pipe, one line per request, so it works the
 same under CPython and the bot worker's PyPy, and a crash in it cannot take the
 server down: any failure falls back to the Python search.

@@ -33,17 +33,18 @@ Australia's poison, Colombia's boss) and the same result.
     python3 tools/compare.py check 3            # 3 games per pairing, all 210 pairings
     python3 tools/compare.py check 20 RUSSIA    # only one country's pairings
     python3 tools/compare.py evals 1            # evaluations and repetition keys agree
-    python3 tools/compare.py searches 40        # whole searches agree exactly
+    python3 tools/compare.py searches 40        # how far Python's fallback search differs
     python3 tools/compare.py perft 3            # move generation speed vs Python
     python3 tools/compare.py search 4           # search speed vs Python
 
-`searches` runs Python's `analyze_position` and the Rust `analyze` on positions from
-random games, with bot, Review and Studio settings, and requires the same completed
-depth, score, top lines, root scores and counters (positions, quiescence positions,
-table hits, cut-offs, selective depth). Both use a transposition table keyed by the
-whole position for this: Python's slot table is indexed by Python's own randomised
-hash, so its exact counts vary from one process to the next. In use, the Rust core
-has the same kind of slot table.
+Search is the Rust core's alone. Until review version 17 the Python search was a
+line-for-line twin and `searches` required the same scores, lines and node counts;
+now search changes (pruning, ordering, speed) are made in Rust only, and the Python
+search is a fallback for when the core can't run. Rules and evaluation stay shared and
+checked (`check`, `evals`); `searches` and `service` remain as tools that show how far
+the fallback has drifted, not as CI checks. Grading logic is still in both
+(`review.rs` and `analysis_engine.grade_move`): `review` compares them with every
+search made by the core.
 
 The piece values and army constants are not copied into Rust: the caller passes them
 (`profile` command, `search::Profile`), so a refit in Python reaches both engines.

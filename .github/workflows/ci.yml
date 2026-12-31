@@ -65,7 +65,9 @@ jobs:
             echo "$out" | grep -q 'Rust core'
           done
 
-  # The Rust search core must agree with the Python rules move for move.
+  # The Rust core must agree with the Python rules move for move and evaluate positions
+  # the same. Search is Rust's alone (the Python search is only a fallback), so searches
+  # themselves are not compared; the server and the browser must run the same core.
   engine-core:
     runs-on: ubuntu-latest
     steps:
@@ -87,12 +89,6 @@ jobs:
         working-directory: engine-rs
       - name: Same evaluations and repetition keys
         run: python3 tools/compare.py evals 1
-        working-directory: engine-rs
-      - name: Same searches (scores, lines and every counter)
-        run: python3 tools/compare.py searches 21
-        working-directory: engine-rs
-      - name: Same results through the server module
-        run: python3 tools/compare.py service 14
         working-directory: engine-rs
       - name: Same Studio analysis in the browser's core (analyzejson)
         run: python3 tools/compare.py json 20
