@@ -16,9 +16,10 @@ import './boardEffects.css';
 
 export type BoardEffect =
   | { kind: 'poisoned' | 'retired' | 'vanished'; square: string; piece: GamePiece }
-  | { kind: 'spawned' | 'transformed'; square: string; piece: GamePiece }
+  | { kind: 'spawned' | 'transformed' | 'mourning'; square: string; piece: GamePiece }
   | { kind: 'struck'; square: string; target: string; victim: GamePiece }
-  | { kind: 'stabbed'; square: string; from: string; victim: GamePiece };
+  | { kind: 'stabbed'; square: string; from: string; victim: GamePiece }
+  | { kind: 'unnested'; square: string; piece: GamePiece; shell: GamePiece };
 
 const key = (p: GamePiece) => `${p.color}:${p.type}`;
 const enemyOf = (color: string) => (color === 'white' ? 'black' : 'white');
@@ -57,7 +58,9 @@ export function effectsOfMove(before: GamePiece[], after: GamePiece[], move: { f
     const now = afterAt.get(p.position);
     if (now && key(now) === key(p)) continue;
     if (now && now.color === p.color) {
-      effects.push({ kind: 'transformed', square: p.position, piece: now });
+      // Ndongo's other queen, crowned king when her twin falls, weeps as she takes the crown.
+      const mourning = country(p) === 'NDONGO' && p.type === 'queen' && now.type === 'king';
+      effects.push({ kind: mourning ? 'mourning' : 'transformed', square: p.position, piece: now });
     } else if (!now) {
       const poisoned = country({ ...p, color: enemyOf(p.color) } as GamePiece) === 'AUSTRALIA';
       const retired = country(p) === 'FRANCE' && p.type === 'queen';
@@ -66,7 +69,13 @@ export function effectsOfMove(before: GamePiece[], after: GamePiece[], move: { f
   }
   for (const p of after) {
     if (accounted.has(p.position) || beforeAt.has(p.position)) continue;
-    effects.push({ kind: 'spawned', square: p.position, piece: p });
+    // Russia's nesting doll: the piece just taken opens up to show the next, smaller one.
+    const shell = beforeAt.get(to);
+    if (country(p) === 'RUSSIA' && shell && shell.color === p.color) {
+      effects.push({ kind: 'unnested', square: p.position, piece: p, shell });
+    } else {
+      effects.push({ kind: 'spawned', square: p.position, piece: p });
+    }
   }
   // The moving piece arrived as something else: a promotion, or El Dorado's crowning.
   const arrived = afterAt.get(to);
@@ -188,9 +197,9 @@ function stab(board: HTMLElement, from: HTMLElement | null, to: HTMLElement, paw
     if (pawn && front) [pawn.style.zIndex, pawn.style.position] = front;
   };
   if (!pawn) settle();
-  pawn?.animate(path.map(k => ({ offset: k.at, transform: `translate(${ux * dist * k.d}px, ${uy * dist * k.d}px)${turn}` })),
+  steps(pawn, path.map(k => ({ offset: k.at, transform: `translate(${ux * dist * k.d}px, ${uy * dist * k.d}px)${turn}` })),
                 { duration: D, easing: 'ease-in-out' })
-    .finished.then(settle, settle);
+    ?.finished.then(settle, settle);
 
   // The knife is held at the pawn's side, pointing ahead, and goes with it.
   const kw = size * .6, kh = kw / 3;
@@ -205,7 +214,7 @@ function stab(board: HTMLElement, from: HTMLElement | null, to: HTMLElement, paw
   place(knife, -HANDLE.x * kw, -HANDLE.y * kh);
   layer.appendChild(knife);
   const at = (d: number, extra = '') => { const h = hand(d); return `translate(${h.x}px, ${h.y}px) rotate(${angle}rad)${extra}`; };
-  knife.animate([
+  steps(knife, [
     { offset: 0, transform: at(s0, ' rotate(-70deg) scale(.2)'), opacity: 0 },
     { offset: .2, transform: at(s0, ' rotate(10deg) scale(1.1)'), opacity: 1 },
     { offset: .3, transform: at(s0), opacity: 1 },
@@ -231,7 +240,7 @@ function stab(board: HTMLElement, from: HTMLElement | null, to: HTMLElement, paw
   // The piece taken stands its ground until the blade lands, then reels and topples.
   const g = ghost(to, victimSrc, flipped);
   const back = `translate(${ux * size * .3}px, ${uy * size * .3}px)`;
-  done(g)(g.animate([
+  done(g)(steps(g, [
     { transform: 'none', filter: 'none', opacity: 1 },
     { transform: 'none', filter: 'none', opacity: 1, offset: (HIT - 20) / (HIT + 520) },
     { transform: `translate(${ux * size * .08}px, ${uy * size * .08}px)`, filter: 'brightness(1.6) sepia(1) hue-rotate(-40deg) saturate(4)', opacity: 1, offset: (HIT + 80) / (HIT + 520) },
@@ -270,7 +279,7 @@ function shoot(board: HTMLElement, from: HTMLElement, target: HTMLElement | null
   const aim = `rotate(${angle}rad) scaleY(${mirror})`;
   const recoil = `translate(${-ux * size * .08}px, ${-uy * size * .08}px) rotate(${angle - mirror * .35}rad) scaleY(${mirror})`;
   // Drawn (0-30%), aimed, fired at 45% with a kick, held, put away.
-  gun.animate([
+  steps(gun, [
     { transform: `rotate(${angle + mirror * 1.2}rad) scaleY(${mirror}) scale(.2)`, opacity: 0 },
     { transform: `${aim} scale(1.08)`, opacity: 1, offset: .2 },
     { transform: aim, opacity: 1, offset: .43 },
@@ -279,7 +288,7 @@ function shoot(board: HTMLElement, from: HTMLElement, target: HTMLElement | null
     { transform: aim, opacity: 1, offset: .85 },
     { transform: `${aim} scale(.3)`, opacity: 0 },
   ], { duration: 1300, easing: 'ease-out', fill: 'forwards' }).finished.then(() => layer.remove(), () => layer.remove());
-  pawn?.animate([
+  steps(pawn, [
     { transform: `${flipped ? 'rotate(180deg)' : 'none'}` },
     { transform: `translate(${-ux * size * .05}px, ${-uy * size * .05}px)${flipped ? ' rotate(180deg)' : ''}`, offset: .5 },
     { transform: `${flipped ? 'rotate(180deg)' : 'none'}` },
@@ -315,12 +324,167 @@ function shoot(board: HTMLElement, from: HTMLElement, target: HTMLElement | null
   // The piece that was shot: still there until the bullet lands, then blown back and gone.
   const g = ghost(target, victimSrc, flipped);
   const kx = ux * size * .55, ky = uy * size * .55, spin = (flipped ? -ux : ux) >= 0 ? 80 : -80;
-  done(g)(g.animate([
+  done(g)(steps(g, [
     { transform: 'none', filter: 'none', opacity: 1 },
     { transform: 'none', filter: 'none', opacity: 1, offset: HIT / (HIT + 500) },
     { transform: `translate(${kx * .25}px, ${ky * .25}px)`, filter: 'brightness(2.4)', opacity: 1, offset: (HIT + 60) / (HIT + 500) },
     { transform: `translate(${kx}px, ${ky}px) rotate(${spin}deg) scale(.7)`, filter: 'brightness(1)', opacity: 0 },
   ], { duration: HIT + 500, easing: 'ease-out', fill: 'forwards' }));
+}
+
+/**
+ * A poisoned piece dies as if in acid: it turns green and shudders, then sags and
+ * spreads into a bubbling puddle, with drips running down it, and the puddle hisses
+ * away. The piece's drawing shrinks toward its base, kept on the base by moving it down
+ * (the flipped board turns overlays upright with `rotate`, which shares the origin).
+ */
+function melt(square: HTMLElement, src: string, flipped: boolean) {
+  const D = 1500;
+  const green = 'sepia(1) hue-rotate(60deg) saturate(3.2)';
+  const g = ghost(square, src, flipped, 'is-poisoned');
+  // A point 44% of the drawing's height below its centre (the piece's base) stays put.
+  const sag = (sx: number, sy: number) => `translateY(${44 * (1 - sy)}%) scale(${sx}, ${sy})`;
+  done(g)(steps(g, [
+    { offset: 0, transform: sag(1, 1), filter: 'none', opacity: 1 },
+    { offset: .1, transform: `translateX(-3%) ${sag(1.03, 1)}`, filter: `${green} drop-shadow(0 0 6px #39d353)`, opacity: 1 },
+    { offset: .17, transform: `translateX(3%) ${sag(1, 1)}`, filter: `${green} drop-shadow(0 0 8px #39d353)`, opacity: 1 },
+    { offset: .24, transform: sag(1, 1), filter: `${green} drop-shadow(0 0 8px #39d353)`, opacity: 1 },
+    { offset: .45, transform: sag(1.08, .78), filter: `${green} brightness(1.1) drop-shadow(0 0 6px #39d353)`, opacity: 1 },
+    { offset: .65, transform: sag(1.3, .42), filter: `${green} brightness(1.2) blur(.5px)`, opacity: .95 },
+    { offset: .85, transform: sag(1.55, .12), filter: `${green} brightness(1.3) blur(1px)`, opacity: .6 },
+    { offset: 1, transform: sag(1.6, .04), filter: `${green} blur(1.5px)`, opacity: 0 },
+  ], { duration: D, easing: 'ease-in', fill: 'forwards' }));
+
+  // Puddle, drips and bubbles are drawn in a layer turned upright with the overlays.
+  const acid = document.createElement('span');
+  acid.className = 'board-effect-acid';
+  acid.setAttribute('aria-hidden', 'true');
+  if (flipped) acid.style.rotate = '180deg';
+  square.appendChild(acid);
+  const add = (cls: string) => { const el = document.createElement('span'); el.className = cls; acid.appendChild(el); return el; };
+
+  const puddle = add('acid-puddle');
+  steps(puddle, [
+    { offset: 0, transform: 'scale(0, 0)', opacity: 0 },
+    { offset: .22, transform: 'scale(.3, .5)', opacity: .9 },
+    { offset: .6, transform: 'scale(1, 1)', opacity: 1 },
+    { offset: .8, transform: 'scale(1.1, 1)', opacity: .85 },
+    { offset: 1, transform: 'scale(1.15, .7)', opacity: 0 },
+  ], { duration: D + 400, easing: 'ease-out', fill: 'forwards' }).finished.then(() => acid.remove(), () => acid.remove());
+
+  // Drips run down the body into the puddle while it sags.
+  [[-14, 40, .28], [10, 30, .36], [2, 50, .46], [-6, 26, .52]].forEach(([x, top, at]) => {
+    const drip = add('acid-drip');
+    Object.assign(drip.style, { left: `${50 + x}%`, top: `${top}%` });
+    drip.animate([
+      { transform: 'translateY(0) scale(.4, .4)', opacity: 0 },
+      { transform: 'translateY(0) scale(1, 1)', opacity: 1, offset: .2 },
+      { transform: `translateY(${(82 - top) * 2.2}%) scale(.8, 1.6)`, opacity: 1, offset: .85 },
+      { transform: `translateY(${(84 - top) * 2.2}%) scale(1.4, .4)`, opacity: 0 },
+    ], { duration: 520, delay: D * at, easing: 'ease-in', fill: 'both' });
+  });
+
+  // Bubbles rise from the puddle and pop.
+  [[-22, .42], [16, .5], [-4, .58], [24, .66], [-14, .74], [6, .82], [-26, .9]].forEach(([x, at], i) => {
+    const bubble = add('acid-bubble');
+    bubble.style.left = `${50 + x}%`;
+    bubble.animate([
+      { transform: 'translateY(0) scale(.3)', opacity: 0 },
+      { transform: 'translateY(-60%) scale(1)', opacity: 1, offset: .6 },
+      { transform: `translateY(-${110 + (i % 3) * 40}%) scale(1.5)`, opacity: 0 },
+    ], { duration: 380, delay: D * at, easing: 'ease-out', fill: 'both' });
+  });
+}
+
+/**
+ * Russia's nesting doll: the doll just taken stands on the square where the next one
+ * appears, its top half twists, lifts off and tips away, its bottom half sinks, and the
+ * smaller doll inside is revealed.
+ */
+function unnest(square: HTMLElement, piece: HTMLElement | null, shellSrc: string, flipped: boolean) {
+  const D = 1300, turn = flipped ? ' rotate(180deg)' : '';
+  steps(piece, [
+    { offset: 0, opacity: 0, transform: `scale(.85)${turn}` },
+    { offset: .38, opacity: 0, transform: `scale(.85)${turn}` },
+    { offset: .55, opacity: 1, transform: `scale(1.06)${turn}` },
+    { offset: .7, opacity: 1, transform: `scale(1)${turn}` },
+    { offset: 1, opacity: 1, transform: `scale(1)${turn}` },
+  ], { duration: D, easing: 'ease-out' });
+  const top = ghost(square, shellSrc, flipped, 'is-shell');
+  top.style.clipPath = 'inset(0 0 50% 0)';
+  done(top)(steps(top, [
+    { offset: 0, opacity: 0, transform: 'none' },
+    { offset: .12, opacity: 1, transform: 'none' },
+    { offset: .2, opacity: 1, transform: 'rotate(-6deg)' },
+    { offset: .26, opacity: 1, transform: 'rotate(5deg)' },
+    { offset: .32, opacity: 1, transform: 'rotate(-3deg)' },
+    // Lifted just clear (the doll appears on the back rank, by the board's edge), then set aside.
+    { offset: .48, opacity: 1, transform: 'translate(0, -24%) rotate(4deg)' },
+    { offset: .62, opacity: 1, transform: 'translate(26%, -26%) rotate(22deg)' },
+    { offset: .82, opacity: .8, transform: 'translate(55%, -10%) rotate(50deg)' },
+    { offset: 1, opacity: 0, transform: 'translate(70%, 0) rotate(70deg) scale(.9)' },
+  ], { duration: D, easing: 'ease-in-out', fill: 'forwards' }));
+  const bottom = ghost(square, shellSrc, flipped, 'is-shell');
+  bottom.style.clipPath = 'inset(50% 0 0 0)';
+  done(bottom)(steps(bottom, [
+    { offset: 0, opacity: 0, transform: 'none' },
+    { offset: .12, opacity: 1, transform: 'none' },
+    { offset: .4, opacity: 1, transform: 'none' },
+    { offset: .7, opacity: .5, transform: 'translateY(10%) scale(1.08, .85)' },
+    { offset: 1, opacity: 0, transform: 'translateY(16%) scale(1.12, .7)' },
+  ], { duration: D, easing: 'ease-in', fill: 'forwards' }));
+}
+
+/**
+ * Ndongo's new king, crowned because the other queen has fallen: a gold flash as she
+ * takes the crown, then a few sobs while tears roll down from her eyes and drop.
+ */
+function weep(square: HTMLElement, piece: HTMLElement | null, flipped: boolean) {
+  const turn = flipped ? ' rotate(180deg)' : '';
+  steps(piece, [
+    { offset: 0, transform: `scale(1.2)${turn}`, filter: 'brightness(2) drop-shadow(0 0 10px #fff3b0)' },
+    { offset: .2, transform: `scale(1)${turn}`, filter: 'none' },
+    // Sobs: small drops and shrugs.
+    ...[.32, .46, .6, .74].flatMap(at => [
+      { offset: at, transform: `translateY(2%) scale(1.02, .97)${turn}`, filter: 'none' },
+      { offset: at + .07, transform: `translateY(0) scale(1)${turn}`, filter: 'none' },
+    ]),
+    { offset: 1, transform: `scale(1)${turn}`, filter: 'none' },
+  ], { duration: 2000, easing: 'ease-in-out' });
+
+  const layer = document.createElement('span');
+  layer.className = 'board-effect-tears';
+  layer.setAttribute('aria-hidden', 'true');
+  if (flipped) layer.style.rotate = '180deg';
+  square.appendChild(layer);
+  // Two eyes, a few tears from each, staggered.
+  const eyes = [43, 57];
+  const tears = [[0, 380], [1, 560], [0, 820], [1, 1000], [0, 1240], [1, 1420]];
+  let last: Animation | null = null;
+  tears.forEach(([eye, delay], i) => {
+    const t = document.createElement('span');
+    t.className = 'tear';
+    t.style.left = `${eyes[eye] + (eye ? 1 : -1) * (i % 2)}%`;
+    layer.appendChild(t);
+    last = t.animate([
+      { transform: 'translate(0, 0) scale(.2)', opacity: 0 },
+      { transform: 'translate(0, 10%) scale(1)', opacity: 1, offset: .2 },
+      { transform: `translate(${eye ? 40 : -40}%, 220%) scale(.95, 1.1)`, opacity: 1, offset: .7 },
+      { transform: `translate(${eye ? 60 : -60}%, 420%) scale(.7)`, opacity: 0 },
+    ], { duration: 650, delay, easing: 'ease-in', fill: 'both' });
+  });
+  (last as Animation | null)?.finished.then(() => layer.remove(), () => layer.remove());
+}
+
+/**
+ * Animate through several steps, each eased on its own: an easing given to the whole
+ * animation would bend its timeline, so steps would not land when their offsets say.
+ */
+function steps(el: Element, frames: Keyframe[], timing: KeyframeAnimationOptions): Animation;
+function steps(el: Element | null | undefined, frames: Keyframe[], timing: KeyframeAnimationOptions): Animation | undefined;
+function steps(el: Element | null | undefined, frames: Keyframe[], timing: KeyframeAnimationOptions) {
+  const { easing = 'linear', ...rest } = timing;
+  return el?.animate(frames.map(f => ({ easing, ...f })), rest);
 }
 
 const done = (el: Element) => (anim: Animation) => anim.finished.then(() => el.remove(), () => el.remove());
@@ -339,20 +503,7 @@ export function playEffects(board: HTMLElement | null, effects: BoardEffect[], i
     const square = squareAt(effect.square);
     if (!square || typeof square.animate !== 'function') continue;
     if (effect.kind === 'poisoned') {
-      // Turns sickly green, shudders and sinks away, under a skull.
-      const g = ghost(square, imageOf(effect.piece), flipped, 'is-poisoned');
-      done(g)(g.animate([
-        { transform: 'translateY(0) scale(1)', filter: 'none', opacity: 1 },
-        { transform: 'translateX(-3%) scale(1.04)', filter: 'sepia(1) hue-rotate(60deg) saturate(3) drop-shadow(0 0 8px #27ae60)', opacity: 1, offset: .3 },
-        { transform: 'translateX(3%) scale(1)', filter: 'sepia(1) hue-rotate(60deg) saturate(3) drop-shadow(0 0 10px #27ae60)', opacity: .9, offset: .5 },
-        { transform: 'translateY(18%) scale(.55)', filter: 'sepia(1) hue-rotate(60deg) saturate(3) blur(1px)', opacity: 0 },
-      ], { duration: 900, easing: 'ease-in', fill: 'forwards' }));
-      const b = badge(square, '☠', 'is-poison', flipped);
-      done(b)(b.animate([
-        { opacity: 0, transform: `translateY(10%) scale(.6)${turn}` },
-        { opacity: 1, transform: `translateY(-25%) scale(1.15)${turn}`, offset: .35 },
-        { opacity: 0, transform: `translateY(-60%) scale(1)${turn}` },
-      ], { duration: 1100, easing: 'ease-out', fill: 'forwards' }));
+      melt(square, imageOf(effect.piece), flipped);
     } else if (effect.kind === 'retired') {
       // France's queen bows out: she rises in a golden glow and fades.
       const g = ghost(square, imageOf(effect.piece), flipped, 'is-retired');
@@ -388,6 +539,10 @@ export function playEffects(board: HTMLElement | null, effects: BoardEffect[], i
                               { duration: 600, easing: 'ease-out', fill: 'forwards' }));
     } else if (effect.kind === 'struck') {
       shoot(board, square, squareAt(effect.target), pieceAt(effect.square), imageOf(effect.victim), flipped);
+    } else if (effect.kind === 'unnested') {
+      unnest(square, pieceAt(effect.square), imageOf(effect.shell), flipped);
+    } else if (effect.kind === 'mourning') {
+      weep(square, pieceAt(effect.square), flipped);
     } else if (effect.kind === 'stabbed') {
       stab(board, squareAt(effect.from), square, pieceAt(effect.square), imageOf(effect.victim), flipped);
     }
