@@ -31,6 +31,9 @@ NULL_MOVE = True
 LATE_MOVE_REDUCTION = True
 MAX_PLY = 64
 SEARCH_VERSION = "pvs-lmr-null-v3"
+# The deepest a search may be asked for, as the Rust core's MAX_DEPTH; searches stop
+# by their node budget or time well before it.
+MAX_DEPTH = 30
 EVALUATION_VERSION = "variant-eval-v8"
 # Bumped whenever Game Review's grading changes, so cached reviews are redone.
 REVIEW_VERSION = 17
@@ -1113,7 +1116,7 @@ def analyze_position(engine: GameEngine, max_depth: int = 4, time_limit: float =
     started = time.monotonic()
     profile = JUDGE if judge else PLAY
     position = SearchPosition(engine, profile)
-    requested = max(1, min(max_depth, 10))
+    requested = max(1, min(max_depth, MAX_DEPTH))
     line_count = max(1, min(multipv, 5))
     cache_key = (position.hash, _history_digest(position.engine), requested, line_count,
                  exact_roots, max_nodes, profile.name)

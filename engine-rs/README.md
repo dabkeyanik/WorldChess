@@ -51,6 +51,14 @@ positions from all 15 countries, `exact` runs them with bot, Review and Studio s
 on a collision-free table and prints positions per second and a fingerprint. A change
 meant only to make the search faster must keep the fingerprint.
 
+A change meant to make the bots play better changes the fingerprint, so it is judged
+by games instead: `tools/match.py OLD_BIN NEW_BIN 300 100 7` plays 300 games (each
+opening twice, colours swapped) at 100 ms a move and prints the new build's score and
+rating difference with a 95% range. Keep a change only if that range is above zero.
+The pruning (futility, reverse futility, late-move pruning) and the root aspiration
+window apply to the bots' play profile only (`Profile::prunes`); Game Review and
+Studio search as before, so their grades do not move.
+
 The piece values and army constants are not copied into Rust: the caller passes them
 (`profile` command, `search::Profile`), so a refit in Python reaches both engines.
 

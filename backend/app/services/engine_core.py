@@ -213,7 +213,7 @@ def analyze(engine: GameEngine, max_depth: int, time_limit: float, multipv: int,
     """
     from . import analysis_engine as ae
     started = time.monotonic()
-    requested = max(1, min(max_depth, 10))
+    requested = max(1, min(max_depth, ae.MAX_DEPTH))
     line_count = max(1, min(multipv, 5))
     budget_ms = max(.15, min(time_limit, 15.0)) * 1000
     command = (f"analyze {'judge' if judge else 'play'} {requested} {line_count} {int(exact_roots)} "
