@@ -62,8 +62,13 @@ DEEP_DEPTH = 6               # at most ~370,000 positions measured on the Rust c
 DEEP_NODES = 800_000
 # A second, deeper pass that a player's browser runs after the first (the server
 # never does): REVIEW_DEPTH, REVIEW_NODES, AFTER_DEPTH, AFTER_NODES, DEEP_DEPTH,
-# DEEP_NODES, SACRIFICE_MIN, in that order. About three times the first pass's work.
-REFINED_REVIEW = (5, 400_000, 4, 400_000, 7, 2_000_000, 200)
+# DEEP_NODES, SACRIFICE_MIN, in that order. Seven half-moves ahead: against a review
+# eight deep, over 1,354 moves of 16 games, it gave the same grade 72% of the time
+# (63% at five ahead), caught 73% of mistakes and blunders (53%) with fewer false
+# alarms (21, 26). About 19 s a game on one server core (five ahead: 4.6 s), about
+# 7x the first pass; the browser shares it out between up to 4 workers, at a peak
+# of ~10 MB each.
+REFINED_REVIEW = (7, 5_000_000, 6, 5_000_000, 9, 20_000_000, 200)
 # Brilliant needs the sacrifice confirmed at least this deep. The first pass's depth-6
 # check passed some sacrifices a deeper search refutes, so only the deeper second pass
 # (REFINED_REVIEW) awards it; until then the move keeps its plain grade.
