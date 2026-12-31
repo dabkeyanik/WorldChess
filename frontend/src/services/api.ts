@@ -116,6 +116,17 @@ class GameAPI {
     return response.data.engine_state as Record<string, unknown>;
   }
 
+  /** Positional reasons for move `ply` (1-based) of a finished game: read off the board, no search. */
+  async moveNotes(sessionId: string, ply: number) {
+    const response = await this.api.get(`/session/${sessionId}/move-notes`, { params: { ply } });
+    return response.data.reasons as string[];
+  }
+
+  async archivedMoveNotes(gameId: number, ply: number) {
+    const response = await this.api.get(`/auth/games/${gameId}/move-notes`, { params: { ply } });
+    return response.data.reasons as string[];
+  }
+
   async reviewArchivedGame(gameId: number) {
     const response = await this.api.get(`/auth/games/${gameId}/review`);
     return response.data as { analyses: unknown[]; calibration: string };

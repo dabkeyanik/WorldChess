@@ -114,6 +114,10 @@ export async function analyzeRecordedPly(game: Game, depth: number, ply: number,
 export const positionState = (game: Game, ply: number) =>
   game.archiveGameId != null ? gameAPI.archivedPositionState(game.archiveGameId, ply) : gameAPI.positionState(game.sessionId!, ply);
 
+/** Positional reasons for move `ply` of a game (the server's move_notes; no search). */
+export const moveNotes = (game: Game, ply: number) =>
+  game.archiveGameId != null ? gameAPI.archivedMoveNotes(game.archiveGameId, ply) : gameAPI.moveNotes(game.sessionId!, ply);
+
 type StudioPosition = Parameters<typeof gameAPI.labPosition>[0];
 const converted = new Map<string, Promise<Awaited<ReturnType<typeof gameAPI.labPosition>>>>();
 

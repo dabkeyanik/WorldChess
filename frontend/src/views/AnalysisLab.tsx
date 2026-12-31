@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { GamePiece, GameSession } from '../models/game';
 import { gameAPI } from '../services/api';
-import { reviewInBrowser, analyzeRecordedPly as analyzePlyHere, analyzeStudioPosition, positionState, explainMove, Cancelled } from '../engine/browserReview';
+import { reviewInBrowser, analyzeRecordedPly as analyzePlyHere, analyzeStudioPosition, positionState, explainMove, moveNotes, Cancelled } from '../engine/browserReview';
 import { explanation } from '../engine/explain';
 import { COUNTRY_DESCRIPTIONS } from '../models/countryDescriptions';
 import { BLACK_PAWN } from '../models/chess';
@@ -168,6 +168,10 @@ export default function AnalysisLab({session,onClose,initialTab}:{session:GameSe
   const graph=useMemo(()=>{const points:{ply:number;chance:number;classification?:Classification}[]=[];for(let i=0;i<history.length;i++){const score=shownScore(i);if(score===undefined)continue;points.push({ply:i,chance:(.5+.5*Math.tanh(score/13.5))*100,classification:moveAnalysis(i)?.classification})}const notable:Classification[]=['brilliant','great','miss','mistake','blunder'];const moments=points.filter(p=>p.classification&&notable.includes(p.classification)).map(p=>{const c=chances(p.ply);return{...p,swing:c?Math.abs(c.before-c.after):0}}).sort((a,b)=>b.swing-a.swing).slice(0,5).sort((a,b)=>a.ply-b.ply);return{points,moments}},[reviewEvals,history]);
   // Why the selected move got its grade, in sentences (engine/explain.ts), for every
   // graded move. Worked out in the browser; none when it has no core.
+  // Grades whose explanation also says what the move does positionally (move_notes on
+  // the server): development, castling, open files, the centre, outposts. A bad move's
+  // sentence stays on what went wrong.
+  const POSITIONAL=['book','best','excellent','good','great','brilliant'];
   const [explained,setExplained]=useState<Record<string,string>>({});
   const explainable=reviewing&&ply>0&&session?moveAnalysis(ply):null;
   const squares=(m?:Move|null)=>m?`${m.from}${m.to}`:'';
@@ -177,7 +181,7 @@ export default function AnalysisLab({session,onClose,initialTab}:{session:GameSe
   const liveReply=reviewing&&result&&result.side_to_move===side&&!result.preliminary&&(result.completed_depth??result.depth)>=2?(result.top_lines?.[0]?.principal_variation??null):null;
   const replyLine=explainable?(liveReply??explainable.after.top_lines?.[0]?.principal_variation??[]):[];
   const explainKey=explainable&&explainable.classification!=='pending'?`${ply}:${explainable.classification}:${squares(explainable.after.principal_variation?.[0])}:${replyLine.slice(0,4).map(squares).join(',')}`:'';
-  useEffect(()=>{if(!explainKey||explained[explainKey]!==undefined||!explainable)return;let live=true;const a=explainable;explainMove(recordedGame,ply,a.after.principal_variation??[],replyLine).then(({played,best})=>{if(live)setExplained(previous=>({...previous,[explainKey]:explanation({classification:a.classification,material_given_up:a.quality?.material_given_up,chances:chances(ply)},played,best,history[ply-1]?.notation??undefined)}))}).catch(()=>{});return()=>{live=false}},[explainKey]);
+  useEffect(()=>{if(!explainKey||explained[explainKey]!==undefined||!explainable)return;let live=true;const a=explainable;Promise.all([explainMove(recordedGame,ply,a.after.principal_variation??[],replyLine),POSITIONAL.includes(a.classification)?moveNotes(recordedGame,ply).catch(()=>[] as string[]):Promise.resolve([] as string[])]).then(([{played,best},notes])=>{if(live)setExplained(previous=>({...previous,[explainKey]:explanation({classification:a.classification,material_given_up:a.quality?.material_given_up,chances:chances(ply)},played,best,history[ply-1]?.notation??undefined,notes.slice(0,2))}))}).catch(()=>{});return()=>{live=false}},[explainKey]);
   const whiteChance=headline!==null?Math.round((.5+.5*Math.tanh(headline/13.5))*100):50;
   const visibleReviewProgress=Math.min(history.length,Math.max(reviewProgress,prefetchReady+(result?1:0)));
   const visibleReviewPercent=history.length?Math.round(visibleReviewProgress/history.length*100):0;

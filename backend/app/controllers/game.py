@@ -309,6 +309,21 @@ async def session_position_state(session_id: str, ply: int):
     return {"engine_state": engine.to_persistence_dict()}
 
 
+@router.get("/session/{session_id}/move-notes")
+async def session_move_notes(session_id: str, ply: int):
+    """Positional reasons for one move of a finished game (move_notes.game_reasons):
+    read off the board, no search."""
+    from ..services import move_notes
+    session = session_manager.get_session(session_id)
+    if not session or not session.engine:
+        raise HTTPException(404, "Game record not found")
+    _require_finished_for_analysis(session)
+    try:
+        return {"reasons": await asyncio.to_thread(move_notes.notes_at_ply, session.engine, ply)}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
 @router.get("/session/{session_id}/review-plan")
 async def review_plan_session(session_id: str):
     """What the browser needs to review the game itself (engine_core.review_plan)."""
