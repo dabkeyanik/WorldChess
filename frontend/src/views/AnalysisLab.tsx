@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { GamePiece, GameSession } from '../models/game';
 import { gameAPI } from '../services/api';
 import { reviewInBrowser, analyzeRecordedPly as analyzePlyHere, analyzeStudioPosition, positionState, explainMove, moveNotes, Cancelled } from '../engine/browserReview';
@@ -7,6 +7,7 @@ import { COUNTRY_DESCRIPTIONS } from '../models/countryDescriptions';
 import { BLACK_PAWN } from '../models/chess';
 import './AnalysisLab.css';
 import { pieceAsset, pieceBadge } from './pieceArt';
+import { piecesThatTravelled, slidePieces } from './boardMotion';
 
 type Tool = 'erase' | `${'white'|'black'}-${GamePiece['type']}`;
 type Move = {from:string;to:string;promotion?:string|null;notation?:string};
@@ -61,6 +62,11 @@ export default function AnalysisLab({session,onClose,initialTab}:{session:GameSe
   const [analysisRefresh,setAnalysisRefresh]=useState(0);
   const history=source?.move_history??[]; const [ply,setPly]=useState(Math.max(0,history.length-1));
   const requestId=useRef(0),analysisKey=useRef(`studio-${Math.random().toString(36).slice(2)}`),analysisCache=useRef(new Map<string,CachedPositionAnalysis>()),prefetchPending=useRef(new Set<string>()); const map=useMemo(()=>new Map(pieces.map(p=>[p.position,p])),[pieces]);
+  // Pieces slide to their new squares (boardMotion), as on the game board: stepping
+  // through a review, playing a move, a line of the engine's. A piece the player just
+  // dropped is already there, and a jump of many moves does not slide.
+  const boardRef=useRef<HTMLDivElement>(null),shownPieces=useRef<GamePiece[]|null>(null),droppedOn=useRef<string|null>(null);
+  useLayoutEffect(()=>{const before=shownPieces.current;shownPieces.current=pieces;const dropped=droppedOn.current;droppedOn.current=null;if(!before)return;slidePieces(boardRef.current,piecesThatTravelled(before,pieces).filter(t=>t.to!==dropped),false,170,{square:'.analysis-square',piece:'img'})},[pieces]);
   const activePositionKey=useMemo(()=>positionIdentity(pieces,side,whiteCountry,blackCountry),[pieces,side,whiteCountry,blackCountry]);
   // Searches run in this browser (engine/browserReview.ts); the server answers when the
   // browser cannot, as it did before.
@@ -194,8 +200,8 @@ export default function AnalysisLab({session,onClose,initialTab}:{session:GameSe
           <div className="analysis-player-bar analysis-player-bar--top"><span className="analysis-avatar">{flipped ? '♙' : BLACK_PAWN}</span><div><strong>{flipped?whiteName:blackName}</strong><small>{COUNTRY_DESCRIPTIONS[flipped?whiteCountry:blackCountry]?.name??(flipped?whiteCountry:blackCountry)}</small></div></div>
           {studioTab==='review'&&<div className={`analysis-board-verdict ${ply>0&&moveAnalysis(ply)?`move-${moveAnalysis(ply)!.classification}`:'move-start'}`}><small>{ply>0?`${history[ply].player?.toUpperCase()} PLAYED`:`${side.toUpperCase()} TO MOVE`}</small><strong>{ply>0?(history[ply].notation??`Move ${ply}`):'Initial position'}</strong><span>{ply>0&&moveAnalysis(ply)?classificationLabel[moveAnalysis(ply)!.classification]:(busy?'Loading analysis':'Ready')}</span></div>}
           <div className="analysis-eval" title={`${displayedScore} pawns`}><span style={{height:`${evalPercent}%`}}/><b>{`${displayedScore>0?'+':''}${displayedScore}`}</b></div>
-          <div className="analysis-board" aria-label="Editable WorldChess board">
-            {ordered.map(({file,rank,pos})=>{const p=map.get(pos),legal=legalMoves.includes(pos),interactive=setupMode||studioTab==='review';return <button key={pos} className={`analysis-square ${(file+rank)%2?'light':'dark'} ${recentSquares.has(pos)?'last-move':''} ${interactive?'is-editable':''} ${selectedSquare===pos?'analysis-selected':''} ${legal?'analysis-legal':''} ${legal&&p?'analysis-capture':''}`} onClick={()=>updateSquare(pos)} onDragOver={e=>{if(interactive)e.preventDefault()}} onDrop={e=>{e.preventDefault();updateSquare(pos,e.dataTransfer.getData('worldchess/source')||undefined)}} aria-label={`${pos}${p?` ${p.color} ${p.type}`:''}`}>
+          <div ref={boardRef} className="analysis-board" aria-label="Editable WorldChess board">
+            {ordered.map(({file,rank,pos})=>{const p=map.get(pos),legal=legalMoves.includes(pos),interactive=setupMode||studioTab==='review';return <button key={pos} data-square={pos} className={`analysis-square ${(file+rank)%2?'light':'dark'} ${recentSquares.has(pos)?'last-move':''} ${interactive?'is-editable':''} ${selectedSquare===pos?'analysis-selected':''} ${legal?'analysis-legal':''} ${legal&&p?'analysis-capture':''}`} onClick={()=>updateSquare(pos)} onDragOver={e=>{if(interactive)e.preventDefault()}} onDrop={e=>{e.preventDefault();droppedOn.current=pos;updateSquare(pos,e.dataTransfer.getData('worldchess/source')||undefined)}} aria-label={`${pos}${p?` ${p.color} ${p.type}`:''}`}>
               {p&&<><img draggable={interactive} src={pieceAsset(p,whiteCountry,blackCountry)} onDragStart={e=>{if(!interactive){e.preventDefault();return}e.dataTransfer.setData('worldchess/source',pos);e.dataTransfer.effectAllowed='move';if(playMode||studioTab==='review')void selectPlayPiece(pos)}} alt={`${p.color} ${p.type}`}/>{pieceBadge(p,whiteCountry,blackCountry)&&<img className="analysis-power-badge" src={pieceBadge(p,whiteCountry,blackCountry)!} alt="Special ability"/>}</>}<span>{file===0&&rank+1}{rank===0&&'abcdefgh'[file]}</span>
             </button>})}
             <svg className="analysis-arrows" viewBox="0 0 8 8" preserveAspectRatio="none" aria-hidden="true"><defs><marker id="analysis-arrow" markerUnits="userSpaceOnUse" markerWidth=".34" markerHeight=".34" refX=".3" refY=".17" orient="auto"><path d="M0,0 L.34,.17 L0,.34 z"/></marker></defs>{result?.side_to_move===side&&lines[selectedLine]&&(()=>{const line=lines[selectedLine],a=point(line.move.from,flipped),b=point(line.move.to,flipped);return <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="line-1" markerEnd="url(#analysis-arrow)"/>})()}</svg>
