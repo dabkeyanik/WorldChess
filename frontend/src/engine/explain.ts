@@ -62,7 +62,26 @@ function bestClause(best: Step[], me: string) {
   return `${first.move.notation} was better`;
 }
 
-type Quality = { classification: string; material_given_up?: number };
+/** `chances`: the mover's winning chance (0..100) with the best move and after this one. */
+type Quality = { classification: string; material_given_up?: number; chances?: { before: number; after: number } | null };
+
+const pct = (x: number) => `${Math.round(x)}%`;
+/** What the move does to the mover's winning chances, in a sentence, or ''. */
+function chanceSentence(chances: Quality['chances'], grade: string) {
+  if (!chances) return '';
+  const { before, after } = chances;
+  if (after >= 90 && before >= 90) return 'You were winning before this move and still are.';
+  if (after <= 10 && before <= 10) return 'The position was already lost; this does not change that.';
+  if (Math.abs(before - after) <= 2) return `Your winning chances stay at about ${pct(after)}.`;
+  return `Your winning chances go from ${pct(before)} to ${pct(after)}.`;
+}
+/** What the line after a move wins or forces, as a clause for "It ...", or ''. */
+function payoff(played: Step[], me: string) {
+  if (played.slice(1).some(s => s.winner === me) || played[0]?.winner === me) return 'leads to a forced win';
+  const gain = balance(played.slice(0, 5), me);
+  if (gain >= 1) return `wins ${losses(played.slice(0, 5), me === 'white' ? 'black' : 'white').words} over the next few moves`;
+  return '';
+}
 
 /** The sentences for a graded move, or '' when there is nothing specific to say.
  *  `played` is the move then the opponent's best reply line; `best` the engine's line. */
@@ -91,8 +110,36 @@ export function explanation(quality: Quality, played: Step[], best: Step[], prev
     if (better) sentences.push(`${better}.`);
     return sentences.join(' ');
   }
+  const chance = chanceSentence(quality.chances, grade);
+  if (grade === 'book') {
+    sentences.push('A known opening move: strong players have played it here many times.');
+    if (own) sentences.push(`It ${own}.`);
+    return sentences.join(' ');
+  }
+  if (grade === 'best') {
+    const wins = payoff(played, me);
+    sentences.push(wins === 'leads to a forced win' ? 'The engine’s top move: it leads to a forced win.' : 'The engine’s top move.');
+    if (own) sentences.push(`It ${own}.`);
+    if (wins && wins !== 'leads to a forced win' && !own.startsWith('takes')) sentences.push(`It ${wins}.`);
+    if (chance && wins !== 'leads to a forced win') sentences.push(chance);
+    return sentences.join(' ');
+  }
+  if (grade === 'excellent' || grade === 'good') {
+    const top = best[0]?.move.notation;
+    sentences.push(grade === 'excellent'
+      ? `Nearly as strong as the engine’s top move${top ? `, ${top}` : ''}.`
+      : 'A reasonable move, but a stronger one was available.');
+    if (own) sentences.push(`It ${own}.`);
+    if (chance) sentences.push(chance);
+    if (grade === 'good') {
+      const better = bestClause(best, me);
+      if (better && top !== move.move.notation) sentences.push(`${better}.`);
+    }
+    return sentences.join(' ');
+  }
   if (!['inaccuracy', 'mistake', 'blunder'].includes(grade)) return '';
   if (own) sentences.push(`This ${own}.`);
+  if (chance) sentences.push(chance);
   const reply = played.slice(1);
   const lostAt = reply.findIndex(s => s.winner && s.winner !== me);
   const answer = reply[0];
