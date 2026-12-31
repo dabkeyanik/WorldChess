@@ -1,6 +1,6 @@
 /**
  * Country rules that change the board away from the move itself, animated so they can
- * be followed by eye: a poisoned piece dying, France's queen leaving after France's
+ * be followed by eye: a poisoned piece dying, France's queen beheaded after France's
  * 15th move, Russia's nesting doll coming back as a smaller piece, a piece turning into
  * another (promotion, Ndongo's queen becoming the king, El Dorado becoming a queen) and
  * a USA pawn shooting the piece it takes without moving, and a UK pawn knifing the piece
@@ -100,14 +100,91 @@ function ghost(square: HTMLElement, src: string, flipped: boolean, extra = ''): 
   return img;
 }
 
-function badge(square: HTMLElement, text: string, cls: string, flipped: boolean) {
-  const el = document.createElement('span');
-  el.textContent = text;
-  el.className = `board-effect-badge ${cls}`;
-  el.setAttribute('aria-hidden', 'true');
-  if (flipped) el.style.rotate = '180deg';
-  square.appendChild(el);
-  return el;
+// A small guillotine (viewBox 100 x 100): two posts, a crossbar, and the stocks at its foot.
+const GUILLOTINE = `<svg viewBox="0 0 100 100" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+  <rect x="10" y="2" width="9" height="96" rx="1.5" fill="#7a4a26" stroke="#3b2210" stroke-width="1.5"/>
+  <rect x="81" y="2" width="9" height="96" rx="1.5" fill="#7a4a26" stroke="#3b2210" stroke-width="1.5"/>
+  <rect x="6" y="0" width="88" height="8" rx="2" fill="#8d5a30" stroke="#3b2210" stroke-width="1.5"/>
+  <rect x="12" y="3" width="5" height="93" fill="#a06a3c" opacity=".5"/>
+  <rect x="83" y="3" width="5" height="93" fill="#a06a3c" opacity=".5"/>
+</svg>`;
+const BLADE = `<svg viewBox="0 0 64 30" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+  <rect x="0" y="0" width="64" height="9" fill="#5b3a1e" stroke="#2c1a0b" stroke-width="1.2"/>
+  <path d="M0 9h64v6L0 30z" fill="#c9d2dc" stroke="#59616b" stroke-width="1.2"/>
+  <path d="M2 11h58" stroke="#fff" stroke-width="1.4" opacity=".8"/>
+</svg>`;
+
+/**
+ * France's queen leaves after France's 15th move under a guillotine: it drops in over
+ * her square, she trembles, the blade falls, her crowned head tumbles off and her body
+ * topples; the guillotine is then lifted away.
+ */
+function behead(square: HTMLElement, src: string, flipped: boolean) {
+  const D = 1700, NECK = 36;  // the neck, as % down the queen's drawing
+  // One stage, turned upright as a whole on the flipped board, so each part can spin
+  // about its own centre.
+  const stage = document.createElement('span');
+  stage.className = 'board-effect-stage';
+  stage.setAttribute('aria-hidden', 'true');
+  if (flipped) stage.style.rotate = '180deg';
+  square.appendChild(stage);
+  const half = (cls: string) => {
+    const img = document.createElement('img');
+    img.src = src;
+    img.alt = '';
+    img.className = `queen-part ${cls}`;
+    stage.appendChild(img);
+    return img;
+  };
+  const frame = document.createElement('span');
+  frame.className = 'board-effect-guillotine';
+  frame.innerHTML = `${GUILLOTINE}<span class="blade">${BLADE}</span><span class="chop"></span>`;
+  // The guillotine drops in, waits, and is lifted away once it is done.
+  steps(frame, [
+    { offset: 0, transform: 'translateY(-40%)', opacity: 0, easing: 'cubic-bezier(.3,1.4,.5,1)' },
+    { offset: .16, transform: 'translateY(0)', opacity: 1 },
+    { offset: .78, transform: 'translateY(0)', opacity: 1, easing: 'ease-in' },
+    { offset: 1, transform: 'translateY(-30%)', opacity: 0 },
+  ], { duration: D, fill: 'forwards' }).finished.then(() => stage.remove(), () => stage.remove());
+  // The blade: raised under the crossbar, falls to the neck at 44%, rises again.
+  const blade = frame.querySelector<HTMLElement>('.blade')!;
+  steps(blade, [
+    { offset: 0, top: '6%' },
+    { offset: .34, top: '6%', easing: 'cubic-bezier(.5,0,1,1)' },
+    { offset: .44, top: '30%' },
+    { offset: .66, top: '30%', easing: 'ease-in-out' },
+    { offset: .82, top: '6%' },
+    { offset: 1, top: '6%' },
+  ], { duration: D, fill: 'forwards' });
+  const chop = frame.querySelector<HTMLElement>('.chop')!;
+  steps(chop, [{ opacity: 0, transform: 'scaleX(.2)' }, { opacity: 1, transform: 'scaleX(1.1)', offset: .3 }, { opacity: 0, transform: 'scaleX(1.3)' }],
+        { duration: 260, delay: D * .44, fill: 'both', easing: 'ease-out' });
+
+  // Her head (with the crown), above the neck: trembles, then flies off and tumbles down.
+  const head = half('is-head');
+  head.style.clipPath = `inset(0 0 ${100 - NECK}% 0)`;
+  head.style.transformOrigin = `50% ${NECK / 2}%`;
+  steps(head, [
+    { offset: 0, transform: 'none', opacity: 1 },
+    ...[.2, .25, .3, .35].map((at, i) => ({ offset: at, transform: `translateX(${i % 2 ? 2 : -2}%)`, opacity: 1 })),
+    { offset: .44, transform: 'none', opacity: 1, easing: 'ease-out' },
+    { offset: .58, transform: 'translate(26%, -22%) rotate(70deg)', opacity: 1, easing: 'ease-in' },
+    { offset: .82, transform: 'translate(50%, 16%) rotate(200deg)', opacity: 1 },
+    { offset: 1, transform: 'translate(58%, 20%) rotate(220deg)', opacity: 0 },
+  ], { duration: D, fill: 'forwards' });
+  // Her body stays upright a moment, then topples over and fades.
+  const body = half('is-body');
+  body.style.clipPath = `inset(${NECK}% 0 0 0)`;
+  body.style.transformOrigin = '50% 92%';
+  steps(body, [
+    { offset: 0, transform: 'none', opacity: 1 },
+    ...[.2, .25, .3, .35].map((at, i) => ({ offset: at, transform: `translateX(${i % 2 ? 2 : -2}%)`, opacity: 1 })),
+    { offset: .44, transform: 'none', opacity: 1 },
+    { offset: .56, transform: 'translateY(2%)', opacity: 1, easing: 'ease-in' },
+    { offset: .8, transform: 'translate(-6%, 2%) rotate(-80deg)', opacity: .8 },
+    { offset: 1, transform: 'translate(-7%, 3%) rotate(-88deg)', opacity: 0 },
+  ], { duration: D, fill: 'forwards' });
+  stage.appendChild(frame);
 }
 
 /**
@@ -505,19 +582,7 @@ export function playEffects(board: HTMLElement | null, effects: BoardEffect[], i
     if (effect.kind === 'poisoned') {
       melt(square, imageOf(effect.piece), flipped);
     } else if (effect.kind === 'retired') {
-      // France's queen bows out: she rises in a golden glow and fades.
-      const g = ghost(square, imageOf(effect.piece), flipped, 'is-retired');
-      done(g)(g.animate([
-        { transform: 'translateY(0)', filter: 'drop-shadow(0 0 0 #ffd76a)', opacity: 1 },
-        { transform: 'translateY(-8%)', filter: 'drop-shadow(0 0 12px #ffd76a) brightness(1.3)', opacity: 1, offset: .35 },
-        { transform: 'translateY(-45%)', filter: 'drop-shadow(0 0 16px #ffd76a) brightness(1.6)', opacity: 0 },
-      ], { duration: 1000, easing: 'ease-in', fill: 'forwards' }));
-      const b = badge(square, '✦', 'is-retired', flipped);
-      done(b)(b.animate([
-        { opacity: 0, transform: `scale(.4)${turn}` },
-        { opacity: 1, transform: `scale(1.3)${turn}`, offset: .4 },
-        { opacity: 0, transform: `scale(1.8)${turn}` },
-      ], { duration: 900, easing: 'ease-out', fill: 'forwards' }));
+      behead(square, imageOf(effect.piece), flipped);
     } else if (effect.kind === 'vanished') {
       const g = ghost(square, imageOf(effect.piece), flipped);
       done(g)(g.animate([{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(.6)' }],
