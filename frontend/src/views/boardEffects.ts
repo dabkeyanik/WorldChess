@@ -3,8 +3,9 @@
  * be followed by eye: a poisoned piece dying, France's queen beheaded after France's
  * 15th move, Russia's nesting doll coming back as a smaller piece, a piece turning into
  * another (promotion, Ndongo's queen becoming the king, El Dorado becoming a queen) and
- * a USA pawn shooting the piece it takes without moving, and a UK pawn knifing the piece
- * straight in front of it.
+ * a USA pawn shooting the piece it takes without moving, a UK pawn knifing the piece
+ * straight in front of it, a piece poisoned by taking an Australian bishop, El Dorado
+ * crowned on its secret square, and the king taken at the end of the game.
  *
  * Worked out by comparing the placement before and after one move, so every board
  * (game, Game Review, Learn) can use it. Explosions have their own effect
@@ -19,7 +20,9 @@ export type BoardEffect =
   | { kind: 'spawned' | 'transformed' | 'mourning'; square: string; piece: GamePiece }
   | { kind: 'struck'; square: string; target: string; victim: GamePiece }
   | { kind: 'stabbed'; square: string; from: string; victim: GamePiece }
-  | { kind: 'unnested'; square: string; piece: GamePiece; shell: GamePiece };
+  | { kind: 'unnested'; square: string; piece: GamePiece; shell: GamePiece }
+  | { kind: 'envenomed' | 'gilded'; square: string; piece: GamePiece }
+  | { kind: 'regicide'; square: string; victim: GamePiece };
 
 const key = (p: GamePiece) => `${p.color}:${p.type}`;
 const enemyOf = (color: string) => (color === 'white' ? 'black' : 'white');
@@ -47,6 +50,16 @@ export function effectsOfMove(before: GamePiece[], after: GamePiece[], move: { f
   if (mover.type === 'pawn' && country(mover) === 'UK' && from[0] === to[0] && victim && victim.color !== mover.color
       && afterAt.get(to)?.color === mover.color) {
     effects.push({ kind: 'stabbed', square: to, from, victim });
+  }
+  // Taking an Australian bishop poisons the piece that took it.
+  const taker = afterAt.get(to);
+  if (victim && victim.type === 'bishop' && country(victim) === 'AUSTRALIA' && taker && taker.color === mover.color) {
+    effects.push({ kind: 'envenomed', square: to, piece: taker });
+  }
+  // Taking the king ends the game. (Shots and stabs show their own capture.)
+  if (victim && victim.type === 'king' && victim.color !== mover.color && !inPlace
+      && !effects.some(e => e.kind === 'stabbed')) {
+    effects.push({ kind: 'regicide', square: to, victim });
   }
   // En passant takes a pawn beside the arrival square, on the mover's starting rank.
   const passant = mover.type === 'pawn' && from[0] !== to[0] ? `${to[0]}${from[1]}` : null;
@@ -80,7 +93,10 @@ export function effectsOfMove(before: GamePiece[], after: GamePiece[], move: { f
   // The moving piece arrived as something else: a promotion, or El Dorado's crowning.
   const arrived = afterAt.get(to);
   if (arrived && !inPlace && arrived.color === mover.color && arrived.type !== mover.type) {
-    effects.push({ kind: 'transformed', square: to, piece: arrived });
+    // Colombia's El Dorado crowned on its secret square (a pawn reaching the back rank
+    // could be either, so it gets the promotion's flash).
+    const eldorado = country(mover) === 'COLOMBIA' && arrived.type === 'queen' && mover.type !== 'pawn';
+    effects.push({ kind: eldorado ? 'gilded' : 'transformed', square: to, piece: arrived });
   }
   return effects;
 }
@@ -512,6 +528,134 @@ function unnest(square: HTMLElement, piece: HTMLElement | null, shellSrc: string
   ], { duration: D, easing: 'ease-in', fill: 'forwards' }));
 }
 
+/** A layer over one square, turned upright with the overlays, for an effect's small parts. */
+function squareLayer(square: HTMLElement, cls: string, flipped: boolean) {
+  const layer = document.createElement('span');
+  layer.className = `board-effect-bits ${cls}`;
+  layer.setAttribute('aria-hidden', 'true');
+  if (flipped) layer.style.rotate = '180deg';
+  square.appendChild(layer);
+  const add = (name: string) => { const el = document.createElement('span'); el.className = name; layer.appendChild(el); return el; };
+  return { layer, add };
+}
+
+/**
+ * A piece that has just taken an Australian bishop is poisoned: it flushes green twice
+ * while a green ring spreads and a few bubbles rise off it. (It then glows green until
+ * it is cured or dies.)
+ */
+function envenom(square: HTMLElement, piece: HTMLElement | null, flipped: boolean) {
+  const D = 1100, turn = flipped ? ' rotate(180deg)' : '';
+  const green = 'sepia(1) hue-rotate(60deg) saturate(3) drop-shadow(0 0 8px #39d353)';
+  steps(piece, [
+    { offset: 0, transform: `scale(1)${turn}`, filter: 'none' },
+    { offset: .2, transform: `scale(1)${turn}`, filter: 'none' },
+    { offset: .32, transform: `scale(1.08)${turn}`, filter: green },
+    { offset: .46, transform: `scale(1)${turn}`, filter: 'none' },
+    { offset: .6, transform: `scale(1.06)${turn}`, filter: green },
+    { offset: .8, transform: `scale(1)${turn}`, filter: 'none' },
+    { offset: 1, transform: `scale(1)${turn}`, filter: 'none' },
+  ], { duration: D, easing: 'ease-in-out' });
+  const { layer, add } = squareLayer(square, 'is-venom', flipped);
+  const ring = add('venom-ring');
+  steps(ring, [{ opacity: 0, transform: 'scale(.3)' }, { opacity: .9, transform: 'scale(.6)', offset: .3 },
+               { opacity: 0, transform: 'scale(1.4)' }], { duration: 800, delay: 200, fill: 'both', easing: 'ease-out' });
+  [[-20, 260], [14, 380], [-4, 520], [22, 640], [-14, 760]].forEach(([x, delay]) => {
+    const bubble = add('acid-bubble');
+    bubble.style.left = `${50 + x}%`;
+    bubble.style.bottom = '30%';
+    steps(bubble, [{ transform: 'translateY(0) scale(.3)', opacity: 0 },
+                   { transform: 'translateY(-120%) scale(1)', opacity: 1, offset: .5 },
+                   { transform: 'translateY(-260%) scale(1.4)', opacity: 0 }],
+          { duration: 520, delay, fill: 'both', easing: 'ease-out' });
+  });
+  setTimeout(() => layer.remove(), D + 300);
+}
+
+/**
+ * Colombia's El Dorado reaches its secret square and is crowned: a burst of golden
+ * light behind it, a ring of gold, and coins thrown up that fall away.
+ */
+function gild(square: HTMLElement, piece: HTMLElement | null, flipped: boolean) {
+  const D = 1400, turn = flipped ? ' rotate(180deg)' : '';
+  steps(piece, [
+    { offset: 0, transform: `scale(1)${turn}`, filter: 'none' },
+    { offset: .15, transform: `scale(1.25)${turn}`, filter: 'sepia(.6) saturate(2.5) brightness(1.5) drop-shadow(0 0 12px #ffd54a)', easing: 'ease-out' },
+    { offset: .45, transform: `scale(1)${turn}`, filter: 'sepia(.3) saturate(1.6) brightness(1.2) drop-shadow(0 0 8px #ffd54a)' },
+    { offset: 1, transform: `scale(1)${turn}`, filter: 'none' },
+  ], { duration: D });
+  const { layer, add } = squareLayer(square, 'is-gold', flipped);
+  const rays = add('gold-rays');
+  steps(rays, [{ opacity: 0, transform: 'scale(.4) rotate(0deg)' }, { opacity: 1, transform: 'scale(1.1) rotate(30deg)', offset: .3 },
+               { opacity: 0, transform: 'scale(1.5) rotate(80deg)' }], { duration: D, fill: 'both', easing: 'ease-out' });
+  const ring = add('gold-ring');
+  steps(ring, [{ opacity: 0, transform: 'scale(.3)' }, { opacity: 1, transform: 'scale(.8)', offset: .3 },
+               { opacity: 0, transform: 'scale(1.5)' }], { duration: 700, delay: 100, fill: 'both', easing: 'ease-out' });
+  for (let i = 0; i < 8; i++) {
+    const coin = add('gold-coin');
+    const angle = -Math.PI / 2 + (i - 3.5) * .32;
+    const dx = Math.cos(angle) * (90 + (i % 3) * 25), dy = Math.sin(angle) * (110 + (i % 2) * 30);
+    steps(coin, [
+      { transform: 'translate(0, 0) scale(.4) rotateY(0deg)', opacity: 0 },
+      { transform: `translate(${dx * .6}%, ${dy * .9}%) scale(1) rotateY(180deg)`, opacity: 1, offset: .35, easing: 'ease-in' },
+      { transform: `translate(${dx}%, ${dy * .2 + 160}%) scale(.8) rotateY(540deg)`, opacity: 0 },
+    ], { duration: 1000, delay: 120 + i * 35, fill: 'both', easing: 'ease-out' });
+  }
+  setTimeout(() => layer.remove(), D + 400);
+}
+
+/**
+ * The king is taken and the game is over: the king is struck, its crown flies off
+ * spinning, and it topples over and fades, under a red shock ring.
+ */
+function regicide(square: HTMLElement, piece: HTMLElement | null, victimSrc: string, flipped: boolean) {
+  const D = 1500;
+  // The taker stands in front of the falling king.
+  const front = piece ? [piece.style.zIndex, piece.style.position] : null;
+  if (piece) {
+    if (getComputedStyle(piece).position === 'static') piece.style.position = 'relative';
+    piece.style.zIndex = '6';
+  }
+  setTimeout(() => { if (piece && front) [piece.style.zIndex, piece.style.position] = front; }, D);
+  const stage = document.createElement('span');
+  stage.className = 'board-effect-stage';
+  stage.setAttribute('aria-hidden', 'true');
+  if (flipped) stage.style.rotate = '180deg';
+  square.appendChild(stage);
+  const half = (cls: string, clip: string, origin: string) => {
+    const img = document.createElement('img');
+    img.src = victimSrc;
+    img.alt = '';
+    img.className = `queen-part ${cls}`;
+    img.style.clipPath = clip;
+    img.style.transformOrigin = origin;
+    stage.appendChild(img);
+    return img;
+  };
+  const CROWN = 28;   // the crown, as % down the king's drawing
+  const crown = half('is-crown', `inset(0 0 ${100 - CROWN}% 0)`, `50% ${CROWN / 2}%`);
+  const body = half('is-body', `inset(${CROWN}% 0 0 0)`, '50% 92%');
+  steps(crown, [
+    { offset: 0, transform: 'none', opacity: 1 },
+    { offset: .14, transform: 'translateY(-4%)', opacity: 1, easing: 'ease-out' },
+    { offset: .45, transform: 'translate(-22%, -55%) rotate(-160deg)', opacity: 1, easing: 'ease-in' },
+    { offset: .8, transform: 'translate(-48%, 30%) rotate(-340deg)', opacity: 1 },
+    { offset: 1, transform: 'translate(-54%, 40%) rotate(-360deg)', opacity: 0 },
+  ], { duration: D, fill: 'forwards' });
+  steps(body, [
+    { offset: 0, transform: 'none', filter: 'none', opacity: 1 },
+    { offset: .1, transform: 'translateX(-4%)', filter: 'brightness(2.2)', opacity: 1 },
+    { offset: .3, transform: 'rotate(18deg)', filter: 'none', opacity: 1, easing: 'ease-in' },
+    { offset: .6, transform: 'translate(10%, 4%) rotate(88deg)', filter: 'none', opacity: 1 },
+    { offset: 1, transform: 'translate(12%, 5%) rotate(90deg)', filter: 'grayscale(1)', opacity: 0 },
+  ], { duration: D, fill: 'forwards' }).finished.then(() => stage.remove(), () => stage.remove());
+  const ring = document.createElement('span');
+  ring.className = 'regicide-ring';
+  stage.appendChild(ring);
+  steps(ring, [{ opacity: 0, transform: 'scale(.3)' }, { opacity: 1, transform: 'scale(.9)', offset: .25 },
+               { opacity: 0, transform: 'scale(2)' }], { duration: 700, fill: 'both', easing: 'ease-out' });
+}
+
 /**
  * Ndongo's new king, crowned because the other queen has fallen: a gold flash as she
  * takes the crown, then a few sobs while tears roll down from her eyes and drop.
@@ -604,6 +748,12 @@ export function playEffects(board: HTMLElement | null, effects: BoardEffect[], i
                               { duration: 600, easing: 'ease-out', fill: 'forwards' }));
     } else if (effect.kind === 'struck') {
       shoot(board, square, squareAt(effect.target), pieceAt(effect.square), imageOf(effect.victim), flipped);
+    } else if (effect.kind === 'envenomed') {
+      envenom(square, pieceAt(effect.square), flipped);
+    } else if (effect.kind === 'gilded') {
+      gild(square, pieceAt(effect.square), flipped);
+    } else if (effect.kind === 'regicide') {
+      regicide(square, pieceAt(effect.square), imageOf(effect.victim), flipped);
     } else if (effect.kind === 'unnested') {
       unnest(square, pieceAt(effect.square), imageOf(effect.shell), flipped);
     } else if (effect.kind === 'mourning') {
