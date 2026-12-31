@@ -8,6 +8,7 @@ import { BLACK_PAWN } from '../models/chess';
 import './AnalysisLab.css';
 import { pieceAsset, pieceBadge } from './pieceArt';
 import { piecesThatTravelled, slidePieces } from './boardMotion';
+import { effectsOfMove, playEffects } from './boardEffects';
 
 type Tool = 'erase' | `${'white'|'black'}-${GamePiece['type']}`;
 type Move = {from:string;to:string;promotion?:string|null;notation?:string};
@@ -66,7 +67,10 @@ export default function AnalysisLab({session,onClose,initialTab}:{session:GameSe
   // through a review, playing a move, a line of the engine's. A piece the player just
   // dropped is already there, and a jump of many moves does not slide.
   const boardRef=useRef<HTMLDivElement>(null),shownPieces=useRef<GamePiece[]|null>(null),droppedOn=useRef<string|null>(null);
-  useLayoutEffect(()=>{const before=shownPieces.current;shownPieces.current=pieces;const dropped=droppedOn.current;droppedOn.current=null;if(!before)return;slidePieces(boardRef.current,piecesThatTravelled(before,pieces).filter(t=>t.to!==dropped),false,170,{square:'.analysis-square',piece:'img'})},[pieces]);
+  const shownPly=useRef(ply);
+  useLayoutEffect(()=>{const before=shownPieces.current;shownPieces.current=pieces;const dropped=droppedOn.current;droppedOn.current=null;const lastPly=shownPly.current;shownPly.current=ply;if(!before)return;const parts={square:'.analysis-square',piece:'img'};slidePieces(boardRef.current,piecesThatTravelled(before,pieces).filter(t=>t.to!==dropped),false,170,parts);
+    // One step forward through the game: its country effects too (boardEffects).
+    const entry=history[ply];if(studioTab==='review'&&ply===lastPly+1&&entry&&history[ply-1]&&entry.pieces===pieces)playEffects(boardRef.current,effectsOfMove(history[ply-1].pieces,entry.pieces,entry,{white:whiteCountry,black:blackCountry},entry.blast?.squares),p=>pieceAsset(p,whiteCountry,blackCountry),false,parts)},[pieces]);
   const activePositionKey=useMemo(()=>positionIdentity(pieces,side,whiteCountry,blackCountry),[pieces,side,whiteCountry,blackCountry]);
   // Searches run in this browser (engine/browserReview.ts); the server answers when the
   // browser cannot, as it did before.

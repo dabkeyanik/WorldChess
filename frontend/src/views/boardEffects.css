@@ -1,0 +1,46 @@
+/* Overlays drawn by boardEffects.ts on any board's square (all squares are position:relative). */
+.board-effect-ghost, img.board-effect-ghost {
+  /* Pinned: the boards' own `img` rules (position, left, size) must not move it. */
+  position: absolute !important; z-index: 4 !important;
+  left: 6% !important; top: 6% !important; right: auto !important; bottom: auto !important; margin: 0 !important;
+  width: 88% !important; height: 88% !important; object-fit: contain;
+  pointer-events: none; user-select: none;
+}
+.board-effect-badge {
+  position: absolute; z-index: 5; inset: 0; display: grid; place-items: center;
+  font-size: 1.9em; line-height: 1; pointer-events: none;
+}
+.board-effect-badge.is-retired { color: #ffd76a; text-shadow: 0 0 12px rgba(255, 215, 106, .95); }
+.board-effect-ring {
+  position: absolute; z-index: 3; inset: 8%; border-radius: 50%; pointer-events: none;
+  border: 3px solid rgba(255, 233, 150, .9); box-shadow: 0 0 14px rgba(255, 233, 150, .7);
+}
+.board-effect-ring.is-spawned { border-color: rgba(214, 70, 81, .9); box-shadow: 0 0 14px rgba(214, 70, 81, .7); }
+/* USA's in-place capture: the pawn's pistol, its muzzle flash, the tracer and the hit. */
+.board-effect-layer { position: absolute; inset: 0; z-index: 6; pointer-events: none; overflow: visible; }
+.board-effect-layer > div { position: absolute; }
+.board-effect-gun svg { display: block; width: 100%; height: 100%; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .55)); }
+.board-effect-flash { border-radius: 50%; background: radial-gradient(circle, #fffbe0 0%, #ffd84a 30%, rgba(255, 140, 30, .75) 55%, rgba(255, 90, 20, 0) 72%); }
+.board-effect-tracer { height: 3px; transform-origin: 0 50%; border-radius: 2px; background: linear-gradient(90deg, rgba(255, 240, 180, 0), #fff3b0 60%, #fff); box-shadow: 0 0 6px rgba(255, 220, 120, .9); }
+.board-effect-hit { border-radius: 50%; background: radial-gradient(circle, #fff 0%, rgba(255, 230, 150, .9) 25%, rgba(255, 160, 60, .4) 50%, rgba(255, 120, 40, 0) 70%); }
+/* UK's capture straight ahead: the pawn's knife and the slash it leaves. */
+.board-effect-knife { left: 0; top: 0; }
+.board-effect-knife svg { display: block; width: 100%; height: 100%; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .55)); }
+.board-effect-slash { border-radius: 50%; background: linear-gradient(90deg, rgba(255, 255, 255, 0), #fff 30%, #ffd6d6 70%, rgba(255, 80, 80, 0)); box-shadow: 0 0 8px rgba(255, 60, 60, .8); }
+/* A poisoned piece melting in acid: its puddle, drips and bubbles. */
+.board-effect-acid { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.board-effect-acid > span { position: absolute; display: block; border-radius: 50%; }
+.acid-puddle { left: 14%; right: 14%; bottom: 6%; height: 20%;
+  background: radial-gradient(ellipse at 45% 35%, #d6ff9c 0%, #7cf04a 22%, #2fb33a 55%, rgba(20, 110, 40, .65) 78%, rgba(20, 110, 40, 0) 100%);
+  box-shadow: 0 0 12px rgba(80, 230, 90, .55); }
+.acid-drip { width: 7%; height: 9%; margin-left: -3.5%; border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%;
+  background: linear-gradient(#b8ff7a, #33c23f); box-shadow: 0 0 4px rgba(80, 230, 90, .7); }
+.acid-bubble { bottom: 16%; width: 7%; height: 7%; margin-left: -3.5%;
+  background: radial-gradient(circle at 35% 35%, rgba(255, 255, 255, .9) 0 18%, rgba(170, 255, 120, .55) 30%, rgba(60, 200, 70, .25) 70%);
+  border: 1px solid rgba(200, 255, 160, .8); }
+/* Ndongo's new king weeping for the fallen queen. */
+.board-effect-tears { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
+.board-effect-tears .tear { position: absolute; top: 28%; width: 9%; height: 12%; margin-left: -4.5%;
+  border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
+  background: radial-gradient(circle at 40% 60%, #ffffff 0 15%, #9fd8ff 35%, #3a9be8 85%);
+  box-shadow: 0 0 4px rgba(120, 200, 255, .9); }

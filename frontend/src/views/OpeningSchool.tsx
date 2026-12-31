@@ -4,6 +4,7 @@ import { COUNTRY_DESCRIPTIONS } from '../models/countryDescriptions';
 import { pieceAsset } from './pieceArt';
 import useEscapeToClose from './useEscapeToClose';
 import { piecesThatTravelled, slidePieces } from './boardMotion';
+import { effectsOfMove, playEffects } from './boardEffects';
 import './OpeningSchool.css';
 
 /** Learn: each country's openings, taken from the opening book (see backend/scripts/build_openings.py). */
@@ -32,7 +33,15 @@ function Board({ board, white, black, flipped, from, to, blast, small }: {
     const pieces = [...board].flatMap((ch, i) => ch && ch !== '.' ? [{ type: TYPES[ch.toLowerCase()], color: ch === ch.toUpperCase() ? 'white' : 'black', position: squareAt(i) } as GamePiece] : []);
     const before = shown.current;
     shown.current = pieces;
-    if (before && !small) slidePieces(ref.current, piecesThatTravelled(before, pieces), false, 170, { square: '.learn-sq', piece: 'img' });
+    if (!before || small) return;
+    const parts = { square: '.learn-sq', piece: 'img' };
+    slidePieces(ref.current, piecesThatTravelled(before, pieces), false, 170, parts);
+    // A step forward (the move's piece was on `from` before): its country effects too.
+    // An explosion has its own effect here (the .blast square).
+    if (from && to && !blast && before.some(p => p.position === from)) {
+      playEffects(ref.current, effectsOfMove(before, pieces, { from, to }, { white, black }),
+                  p => pieceAsset(p, white, black), false, parts);
+    }
   }, [board, small]);
   return (
     <div ref={ref} className={`learn-board${small ? ' learn-board--small' : ''}`} aria-label={small ? undefined : 'Opening position'} aria-hidden={small || undefined}>
