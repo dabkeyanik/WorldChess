@@ -35,7 +35,8 @@ function GameClock({ serverSeconds, running, active, untimed }: GameClockProps) 
   }, [running, untimed]);
 
   return (
-    <div className={`clock${active ? ' clock-active' : ''}${seconds < 60 && !untimed ? ' clock-low' : ''}`}>
+    <div className={`clock${active ? ' clock-active' : ''}${seconds < 60 && !untimed ? ' clock-low' : ''}${
+      seconds < 10 && running && !untimed ? ' clock-critical' : ''}`}>
       {untimed ? '∞' : formatTime(seconds)}
     </div>
   );

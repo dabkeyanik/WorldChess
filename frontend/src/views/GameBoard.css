@@ -1461,3 +1461,23 @@
 @media (prefers-reduced-motion:reduce){
   .square.selected .piece-generated .piece-img--generated{animation:none!important}
 }
+
+/* Time running out. Under a minute the clock is red, and the side to move's clock
+   (which the active style would otherwise whiten) pulses; under ten seconds, while it
+   runs, its background flashes red and it gives a small jolt every second. */
+.clock.clock-low { color: #ff5d73; text-shadow: 0 0 8px rgba(255, 51, 102, .45); animation: none; }
+.clock.clock-low.clock-active { color: #ff6b80; animation: wc-clock-low 1s ease-in-out infinite; }
+.clock.clock-low.clock-critical { color: #fff; animation: wc-clock-critical 1s ease-in-out infinite; }
+@keyframes wc-clock-low { 50% { box-shadow: inset 0 0 0 1px rgba(255, 93, 115, .7), 0 0 16px rgba(255, 51, 102, .35); } }
+@keyframes wc-clock-critical {
+  0% { background: rgba(220, 38, 38, .85); translate: 0 0; box-shadow: 0 0 18px rgba(255, 51, 102, .7); }
+  6% { translate: -2px 0; }
+  12% { translate: 2px 0; }
+  18% { translate: 0 0; }
+  60% { background: rgba(127, 29, 29, .55); box-shadow: 0 0 6px rgba(255, 51, 102, .3); }
+  100% { background: rgba(220, 38, 38, .85); box-shadow: 0 0 18px rgba(255, 51, 102, .7); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .clock.clock-low.clock-active, .clock.clock-low.clock-critical { animation: none; }
+  .clock.clock-low.clock-critical { background: rgba(220, 38, 38, .85); }
+}
