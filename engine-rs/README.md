@@ -46,6 +46,11 @@ the fallback has drifted, not as CI checks. Grading logic is still in both
 (`review.rs` and `analysis_engine.grade_move`): `review` compares them with every
 search made by the core.
 
+`tools/bench.py` times the search and fingerprints what it decides: `make` writes 48
+positions from all 15 countries, `exact` runs them with bot, Review and Studio settings
+on a collision-free table and prints positions per second and a fingerprint. A change
+meant only to make the search faster must keep the fingerprint.
+
 The piece values and army constants are not copied into Rust: the caller passes them
 (`profile` command, `search::Profile`), so a refit in Python reaches both engines.
 
