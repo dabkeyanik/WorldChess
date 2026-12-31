@@ -1481,3 +1481,7 @@
   .clock.clock-low.clock-active, .clock.clock-low.clock-critical { animation: none; }
   .clock.clock-low.clock-critical { background: rgba(220, 38, 38, .85); }
 }
+
+/* The side ahead on material: "+2.4" after the pieces it has taken. Outside the pieces'
+   strip, so it stays when narrow screens hide the pieces. */
+.cap-lead { flex-shrink: 0; margin-left: -4px; font-size: 13px; font-weight: 600; color: #cbd5e1; font-variant-numeric: tabular-nums; }
