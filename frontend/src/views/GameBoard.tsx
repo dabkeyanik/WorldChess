@@ -1,5 +1,6 @@
 /**Game board component */
 
+import { leadLabel, materialLost } from '../engine/pieceValues';
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 
 // Simplified Glicko-2 projected change (single-game, Glicko-1 scale in/out)
@@ -1073,6 +1074,12 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   // White is at the bottom by default; board flips when playerColor === 'black'.
   const topBar    = isFlipped ? getMissing('black') : getMissing('white');
   const bottomBar = isFlipped ? getMissing('white') : getMissing('black');
+  // The side ahead on material shows "+N" beside what it has taken: the value of the
+  // other side's losses minus its own, each piece at its own country's value.
+  const lost = (color: 'white' | 'black') => materialLost(initialPieces, displayedPieces, color,
+    color === 'white' ? gameState.white_country : gameState.black_country);
+  const whiteLead = lost('black') - lost('white');
+  const leadOf = (color: 'white' | 'black') => leadLabel(color === 'white' ? whiteLead : -whiteLead);
 
   const isActive = !gameState.game_over;
   // Bot games have no clock for either side.
@@ -1535,6 +1542,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
               <img key={i} className="cap-piece-img" src={`/assets/pieces/generated/${p.color}-${p.type}.png`} alt={`${p.color} ${p.type} captured`} />
             ))}
           </div>
+          {leadOf(topColor) && <span className="cap-lead" title="Material ahead, in pawns (each piece at its country's value)">{leadOf(topColor)}</span>}
           <GameClock key={topColor} serverSeconds={clockSeconds(topColor)} running={topActive}
                      active={topActive} untimed={untimed} />
         </div>
@@ -1559,6 +1567,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
               <img key={i} className="cap-piece-img" src={`/assets/pieces/generated/${p.color}-${p.type}.png`} alt={`${p.color} ${p.type} captured`} />
             ))}
           </div>
+          {leadOf(bottomColor) && <span className="cap-lead" title="Material ahead, in pawns (each piece at its country's value)">{leadOf(bottomColor)}</span>}
           <GameClock key={bottomColor} serverSeconds={clockSeconds(bottomColor)} running={bottomActive}
                      active={bottomActive} untimed={untimed} />
         </div>
