@@ -113,6 +113,10 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
   const soundedMoveRef = useRef(session.game_state?.move_count ?? 0);
   // The last move whose explosion (if any) has been shown, and the move last viewed in history.
   const blastShownRef = useRef(session.game_state?.move_count ?? 0);
+  // The last move whose country-rule effects were played. Separate from blastShownRef:
+  // a move of ours shows at once as a preview, before the server says what its rules
+  // did, so its effects wait for the server's record of the move.
+  const effectsShownRef = useRef(session.game_state?.move_count ?? 0);
   const viewedRef = useRef<number | null>(null);
   const [soundMuted, setSoundMutedState] = useState(isSoundMuted);
   // Right-click arrows and highlights (this browser only).
@@ -965,7 +969,6 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       const fresh = gameState.move_count - blastShownRef.current;
       blastShownRef.current = gameState.move_count;
       if (fresh <= 2) {   // a longer jump is a resync, not moves to watch
-        for (let i = gameState.move_count - fresh + 1; i <= gameState.move_count; i++) showEffects(i);
         for (let i = gameState.move_count; i > gameState.move_count - fresh; i--) {
           const entry = history[i];
           if (entry?.blast && history[i - 1]) {
@@ -982,6 +985,14 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
         showBlast(entry.blast, history[viewingIndex - 1].pieces, entry.from, entry.from, false);
       }
     }
+    // Effects of moves now in the server's record (ours included, once it confirms them).
+    const recorded = history.length - 1;
+    if (viewingIndex === null && recorded > effectsShownRef.current) {
+      if (recorded - effectsShownRef.current <= 2) {
+        for (let i = effectsShownRef.current + 1; i <= recorded; i++) showEffects(i);
+      }
+      effectsShownRef.current = recorded;
+    }
     if (viewingIndex === null && gameState.move_count > soundedMoveRef.current) {
       soundedMoveRef.current = gameState.move_count;
       if (!exploded || gameState.game_over) {
@@ -990,7 +1001,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [placementKey]);
+  }, [placementKey, gameState?.move_history?.length]);
 
   const squareUnder = (event: React.PointerEvent): string | null =>
     document.elementFromPoint(event.clientX, event.clientY)
