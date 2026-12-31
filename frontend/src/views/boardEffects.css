@@ -1,0 +1,19 @@
+/* Overlays drawn by boardEffects.ts on any board's square (all squares are position:relative). */
+.board-effect-ghost, img.board-effect-ghost {
+  /* Pinned: the boards' own `img` rules (position, left, size) must not move it. */
+  position: absolute !important; z-index: 4 !important;
+  left: 6% !important; top: 6% !important; right: auto !important; bottom: auto !important; margin: 0 !important;
+  width: 88% !important; height: 88% !important; object-fit: contain;
+  pointer-events: none; user-select: none;
+}
+.board-effect-badge {
+  position: absolute; z-index: 5; inset: 0; display: grid; place-items: center;
+  font-size: 1.9em; line-height: 1; pointer-events: none;
+}
+.board-effect-badge.is-poison { color: #3ddc84; text-shadow: 0 0 10px rgba(39, 174, 96, .9), 0 2px 2px #000; }
+.board-effect-badge.is-retired { color: #ffd76a; text-shadow: 0 0 12px rgba(255, 215, 106, .95); }
+.board-effect-ring {
+  position: absolute; z-index: 3; inset: 8%; border-radius: 50%; pointer-events: none;
+  border: 3px solid rgba(255, 233, 150, .9); box-shadow: 0 0 14px rgba(255, 233, 150, .7);
+}
+.board-effect-ring.is-spawned { border-color: rgba(214, 70, 81, .9); box-shadow: 0 0 14px rgba(214, 70, 81, .7); }

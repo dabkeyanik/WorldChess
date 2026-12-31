@@ -23,6 +23,7 @@ import { COUNTRY_DESCRIPTIONS } from '../models/countryDescriptions';
 import UiIcon from './UiIcon';
 import useEscapeToClose from './useEscapeToClose';
 import { piecesThatTravelled, slidePieces } from './boardMotion';
+import { effectsOfMove, playEffects } from './boardEffects';
 import { afterBlast, Blast, BlastGhost, playExplosion, predictBlast } from './boardExplosion';
 import BoardMarks, { BoardMark, markColor, toggleMark } from './BoardMarks';
 import { isSoundMuted, playBoardSound, setSoundMuted } from '../services/boardSounds';
@@ -930,6 +931,17 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
     }
   };
 
+  // Country rules that change the board beyond the move (boardEffects): a poisoned piece
+  // dying, France's queen leaving, Russia's nesting doll, promotions, USA's in-place capture.
+  const showEffects = (index: number) => {
+    const history = gameState?.move_history ?? [];
+    const entry = history[index], previous = history[index - 1];
+    if (!gameState || !entry || !previous) return;
+    playEffects(boardRef.current,
+                effectsOfMove(previous.pieces, entry.pieces, entry,
+                              { white: gameState.white_country, black: gameState.black_country }, entry.blast?.squares),
+                getPieceImage, playerColor === 'black');
+  };
   const placement: GamePiece[] = !gameState ? [] : viewingIndex !== null
     ? (gameState.move_history?.[viewingIndex]?.pieces ?? gameState.pieces)
     : withPremoves(gameState.pieces, premoves, playerColor);
@@ -952,6 +964,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
       const fresh = gameState.move_count - blastShownRef.current;
       blastShownRef.current = gameState.move_count;
       if (fresh <= 2) {   // a longer jump is a resync, not moves to watch
+        for (let i = gameState.move_count - fresh + 1; i <= gameState.move_count; i++) showEffects(i);
         for (let i = gameState.move_count; i > gameState.move_count - fresh; i--) {
           const entry = history[i];
           if (entry?.blast && history[i - 1]) {
@@ -962,6 +975,7 @@ const GameBoard: React.FC<GameBoardProps> = ({ session, playerColor, playerId, i
         }
       }
     } else if (viewingIndex !== null && viewedBefore !== null && viewingIndex === viewedBefore + 1) {
+      showEffects(viewingIndex);
       const entry = history[viewingIndex];
       if (entry?.blast && history[viewingIndex - 1]) {
         showBlast(entry.blast, history[viewingIndex - 1].pieces, entry.from, entry.from, false);
