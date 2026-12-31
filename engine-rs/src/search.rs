@@ -423,6 +423,19 @@ fn is_reversible(p: &Position, m: &Move) -> bool {
         && !(m.capture || m.ep || m.castle)
 }
 
+/// A capture whose capturing piece can't be taken back where it lands: it is gone or
+/// elsewhere afterwards (an explosion, poison, USA's in-place capture), or no enemy piece
+/// can capture on that square (by the game's own rules, so USA's tanks and India's
+/// knights count their two-attacker rule). Explosions and poison are already applied.
+fn safe_capture(p: &Position, m: &Move) -> bool {
+    let after = child(p, *m);
+    if after.over.is_some() { return true }
+    let to = m.to as usize;
+    let mover = p.sq[m.from as usize];
+    let stayed = after.sq[to] != EMPTY && color_of(after.sq[to]) == color_of(mover);
+    !stayed || after.attackers(to, !p.black_to_move, 1) == 0
+}
+
 fn is_quiet(p: &Position, m: &Move) -> bool { !(m.capture || m.ep || m.castle || p.sq[m.to as usize] != EMPTY) }
 
 fn can_pass(p: &Position) -> bool {
@@ -498,11 +511,13 @@ fn quiescence(ctx: &mut Ctx, p: &Position, mut alpha: i32, mut beta: i32, ply: i
     if qply >= MAX_QPLY { return Ok((stand, vec![])) }
     let mut noisy = Vec::with_capacity(48);
     p.moves(&mut noisy);
+    let play = ctx.prof.prunes();
     noisy.retain(|m| {
         if !(m.capture || m.ep) { return false }
         let (attacker, victim) = (p.sq[m.from as usize], p.sq[m.to as usize]);
         m.ep || (attacker != EMPTY && victim != EMPTY && (kind_of(victim) == KING
-            || PIECE_VALUE[kind_of(victim) as usize] + 100 >= PIECE_VALUE[kind_of(attacker) as usize]))
+            || PIECE_VALUE[kind_of(victim) as usize] + 100 >= PIECE_VALUE[kind_of(attacker) as usize]
+            || (play && safe_capture(p, m))))
     });
     ordered(p, &mut noisy, None, None, None);
     noisy.truncate(8);
