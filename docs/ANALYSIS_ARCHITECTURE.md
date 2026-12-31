@@ -103,7 +103,16 @@ one small request instead of a minute of searching.
 - The Rust core (engine-rs), built for WebAssembly, runs in a Web Worker
   (`frontend/src/engine/reviewWorker.ts`) and grades each move with its `grade`
   command (`engine-rs/src/review.rs`, a port of `analysis_engine.grade_move`),
-  posting each analysis as it is ready.
+  posting each analysis as it is ready. Both passes (the first, then the deeper
+  `refined_config` one) share the moves out between up to four cores, one left free,
+  each search on a fresh table so a grade doesn't depend on which moves a core
+  searched before.
+- Grading a move takes two searches: the best `REVIEW_LINES` (2) moves of the
+  position before it, scored exactly, and the position after it, one half-move
+  shallower, which scores the played move when it isn't one of those two and gives
+  the evaluation shown. The best move, the runner-up (for Great and Brilliant) and the
+  played move are all a grade needs; scoring every legal move exactly, as review
+  versions up to 16 did, cost 4 to 6 times as much for the same accuracy.
 - If the browser cannot (no WebAssembly, or the core is missing from the build),
   or anything fails, the page asks the server for the review as before.
 - CI checks the port: `tools/compare.py review` grades random games both ways on

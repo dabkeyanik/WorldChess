@@ -194,6 +194,10 @@ fn expected(score: i32, black: bool) -> f64 {
     if black { 1.0 - white } else { white }
 }
 
+/// `REVIEW_LINES`: the best moves searched exactly; the move played, if not among them,
+/// is scored by the search after it.
+const REVIEW_LINES: usize = 2;
+
 /// `GRADE_BANDS`: on the win_chance curve, set to keep live games' overall grade mix.
 fn grade(regret: f64) -> &'static str {
     if regret <= 0.0131 { "best" } else if regret <= 0.0254 { "excellent" } else if regret <= 0.0489 { "good" }
@@ -221,7 +225,7 @@ impl Searcher<'_> {
 /// The analysis before the move (with the review's settings), as `review_moves` keeps
 /// for the start position.
 pub fn before_analysis(s: &mut Searcher, p: &Position, history: &HashSet<String>, cfg: &Config) -> (Analysis, String) {
-    let (a, ms) = s.run(p, history, cfg.review_depth, 5, true, cfg.review_nodes);
+    let (a, ms) = s.run(p, history, cfg.review_depth, REVIEW_LINES, false, cfg.review_nodes);
     let json = analysis_json(p, &a, cfg.review_depth, ms, cfg);
     (a, json)
 }
@@ -242,9 +246,13 @@ pub fn grade_move(s: &mut Searcher, ply: &Ply, before: &(Analysis, String), cfg:
     let same = best.map(|m| m.from == actual.from && m.to == actual.to).unwrap_or(false);
     // Only an under-promotion carries a letter (move generation promotes to a queen).
     let actual_key = ply.uci;
-    let root_score = b.root_scores.iter().find(|(m, _)| m.uci() == actual_key).map(|(_, s)| *s);
+    let mut root_score = b.root_scores.iter().find(|(m, _)| m.uci() == actual_key).map(|(_, s)| *s);
+    let (after_analysis, after_ms) = s.run(ply.after, ply.after_history, cfg.after_depth, REVIEW_LINES, false, cfg.after_nodes);
+    // A move outside the best lines is scored by the search after it, as deep past the move.
+    if root_score.is_none() && after_analysis.completed_depth == cfg.review_depth - 1 && cfg.after_depth == cfg.review_depth - 1 {
+        root_score = Some(after_analysis.score);
+    }
     let actual_score = root_score.unwrap_or(b.score);
-    let (after_analysis, after_ms) = s.run(ply.after, ply.after_history, cfg.after_depth, 5, false, cfg.after_nodes);
     let mut after_json = analysis_json(ply.after, &after_analysis, cfg.after_depth, after_ms, cfg);
     let mut score_after = actual_score;
     let mut actual_expected = 0.5 + 0.5 * (actual_score as f64 / GRADE_SCALE_CP).tanh();
@@ -260,7 +268,7 @@ pub fn grade_move(s: &mut Searcher, ply: &Ply, before: &(Analysis, String), cfg:
     let mut deep = false;
     if given_up >= cfg.sacrifice_min {
         let (best_deep, _) = s.run(p, ply.before_history, cfg.deep_depth, 1, false, cfg.deep_nodes);
-        let (actual_deep, deep_ms) = s.run(ply.after, ply.after_history, cfg.deep_depth - 1, 5, false, cfg.deep_nodes);
+        let (actual_deep, deep_ms) = s.run(ply.after, ply.after_history, cfg.deep_depth - 1, REVIEW_LINES, false, cfg.deep_nodes);
         if best_deep.completed_depth == cfg.deep_depth && actual_deep.completed_depth == cfg.deep_depth - 1 {
             deep = true;
             score_before = best_deep.score;
@@ -283,7 +291,7 @@ pub fn grade_move(s: &mut Searcher, ply: &Ply, before: &(Analysis, String), cfg:
         && sacrificed >= cfg.sacrifice_min
         && others <= 0.85 && mine_after >= 0.4 {
         classification = "brilliant";
-    } else if classification == "best" && only_good_move(b, mover_black, mine_before, ply) {
+    } else if classification == "best" && only_good_move(b, mover_black, mine_before, ply, legal.len()) {
         classification = "great";
     }
     if ply.book { classification = "book" }
@@ -304,11 +312,11 @@ pub fn grade_move(s: &mut Searcher, ply: &Ply, before: &(Analysis, String), cfg:
 }
 
 /// `_only_good_move`.
-fn only_good_move(b: &Analysis, mover_black: bool, mine_before: f64, ply: &Ply) -> bool {
+fn only_good_move(b: &Analysis, mover_black: bool, mine_before: f64, ply: &Ply, legal_count: usize) -> bool {
     if !(0.15..=0.85).contains(&mine_before) { return false }
     let mut chances: Vec<f64> = b.root_scores.iter().map(|(_, s)| expected(*s, mover_black)).collect();
     chances.sort_by(|a, b| b.partial_cmp(a).unwrap());
-    if chances.len() < 3 || chances[0] - chances[1] < 0.12 { return false }
+    if legal_count < 3 || chances.len() < 2 || chances[0] - chances[1] < 0.12 { return false }
     !(ply.recapture || ply.attacked)
 }
 
