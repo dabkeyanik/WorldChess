@@ -1,7 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { GamePiece } from '../models/game';
 import { COUNTRY_DESCRIPTIONS } from '../models/countryDescriptions';
 import { pieceAsset } from './pieceArt';
 import useEscapeToClose from './useEscapeToClose';
+import { piecesThatTravelled, slidePieces } from './boardMotion';
 import './OpeningSchool.css';
 
 /** Learn: each country's openings, taken from the opening book (see backend/scripts/build_openings.py). */
@@ -24,14 +26,22 @@ function Board({ board, white, black, flipped, from, to, blast, small }: {
   board: string; white: string; black: string; flipped: boolean; from?: string; to?: string; blast?: boolean; small?: boolean;
 }) {
   const cells = Array.from({ length: 64 }, (_, i) => (flipped ? 63 - i : i));
+  // Stepping through a line slides the pieces that moved (boardMotion), as on the game board.
+  const ref = useRef<HTMLDivElement>(null), shown = useRef<GamePiece[] | null>(null);
+  useLayoutEffect(() => {
+    const pieces = [...board].flatMap((ch, i) => ch && ch !== '.' ? [{ type: TYPES[ch.toLowerCase()], color: ch === ch.toUpperCase() ? 'white' : 'black', position: squareAt(i) } as GamePiece] : []);
+    const before = shown.current;
+    shown.current = pieces;
+    if (before && !small) slidePieces(ref.current, piecesThatTravelled(before, pieces), false, 170, { square: '.learn-sq', piece: 'img' });
+  }, [board, small]);
   return (
-    <div className={`learn-board${small ? ' learn-board--small' : ''}`} aria-label={small ? undefined : 'Opening position'} aria-hidden={small || undefined}>
+    <div ref={ref} className={`learn-board${small ? ' learn-board--small' : ''}`} aria-label={small ? undefined : 'Opening position'} aria-hidden={small || undefined}>
       {cells.map(index => {
         const square = squareAt(index), ch = board[index], file = index % 8, rank = 7 - Math.floor(index / 8);
         const piece = ch && ch !== '.' ? { type: TYPES[ch.toLowerCase()], color: ch === ch.toUpperCase() ? 'white' as const : 'black' as const, position: square } : null;
         const marked = square === from || square === to;
         return (
-          <div key={square} className={`learn-sq ${(file + rank) % 2 ? 'light' : 'dark'}${marked ? ' moved' : ''}${blast && square === to ? ' blast' : ''}`}>
+          <div key={square} data-square={square} className={`learn-sq ${(file + rank) % 2 ? 'light' : 'dark'}${marked ? ' moved' : ''}${blast && square === to ? ' blast' : ''}`}>
             {piece && <img src={pieceAsset(piece, white, black)} alt={small ? '' : `${piece.color} ${piece.type} on ${square}`} />}
             {!small && (flipped ? rank === 7 : rank === 0) && <span className="learn-file">{'abcdefgh'[file]}</span>}
             {!small && (flipped ? file === 7 : file === 0) && <span className="learn-rank">{rank + 1}</span>}

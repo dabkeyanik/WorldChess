@@ -34,25 +34,33 @@ export function piecesThatTravelled(before: GamePiece[], after: GamePiece[]): Pi
 const prefersReducedMotion = () =>
   typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
+/** Where a board keeps its squares (`[data-square]`) and, inside each, the elements that
+ *  make up a piece. The game board's classes are the default. */
+export interface BoardParts { square: string; piece: string }
+export const GAME_BOARD: BoardParts = { square: '.square', piece: '.piece' };
+
 /** Animate each travelling piece from its old square to its new one. */
 export function slidePieces(board: HTMLElement | null, travels: PieceTravel[], flipped: boolean,
-                            durationMs = 170): void {
+                            durationMs = 170, parts: BoardParts = GAME_BOARD): void {
   if (!board || travels.length === 0 || prefersReducedMotion()) return;
   for (const { from, to } of travels) {
-    const fromSquare = board.querySelector<HTMLElement>(`.square[data-square="${from}"]`);
-    const piece = board.querySelector<HTMLElement>(`.square[data-square="${to}"] .piece`);
-    if (!fromSquare || !piece || typeof piece.animate !== 'function') continue;
+    const fromSquare = board.querySelector<HTMLElement>(`${parts.square}[data-square="${from}"]`);
+    const toSquare = board.querySelector<HTMLElement>(`${parts.square}[data-square="${to}"]`);
+    if (!fromSquare || !toSquare) continue;
     const a = fromSquare.getBoundingClientRect();
-    const b = piece.parentElement!.getBoundingClientRect();
-    // The flipped board is rotated half a turn, so its pieces' own x and y
+    const b = toSquare.getBoundingClientRect();
+    // The flipped game board is rotated half a turn, so its pieces' own x and y
     // run opposite to the screen's (and each piece is turned back upright).
     const sign = flipped ? -1 : 1;
     const dx = sign * (a.left - b.left);
     const dy = sign * (a.top - b.top);
     const upright = flipped ? ' rotate(180deg)' : '';
-    piece.animate(
-      [{ transform: `translate(${dx}px, ${dy}px)${upright}` }, { transform: `translate(0, 0)${upright}` }],
-      { duration: durationMs, easing: 'cubic-bezier(.25,.8,.25,1)' },
-    );
+    toSquare.querySelectorAll<HTMLElement>(parts.piece).forEach(piece => {
+      if (typeof piece.animate !== 'function') return;
+      piece.animate(
+        [{ transform: `translate(${dx}px, ${dy}px)${upright}` }, { transform: `translate(0, 0)${upright}` }],
+        { duration: durationMs, easing: 'cubic-bezier(.25,.8,.25,1)' },
+      );
+    });
   }
 }
