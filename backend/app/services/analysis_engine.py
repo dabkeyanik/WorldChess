@@ -31,9 +31,9 @@ NULL_MOVE = True
 LATE_MOVE_REDUCTION = True
 MAX_PLY = 64
 SEARCH_VERSION = "pvs-lmr-null-v3"
-EVALUATION_VERSION = "variant-eval-v7"
+EVALUATION_VERSION = "variant-eval-v8"
 # Bumped whenever Game Review's grading changes, so cached reviews are redone.
-REVIEW_VERSION = 14
+REVIEW_VERSION = 15
 # Game Review grades a move once every move in the position has been searched
 # REVIEW_DEPTH half-moves deep. On the Rust core, depth 4 took a median of
 # ~14,000 positions and at most ~48,000 over 46 positions from 14 games, so this
@@ -676,10 +676,11 @@ JUDGE_BONUS: Dict[Country, int] = {
     Country.COLOMBIA: -110,
 }
 # Judge-only terms (_judge_terms), fitted on 6,300 Medium-vs-Medium games: centipawns
-# per square the UK, French or Vatican royal piece can reach; per exploding capture
+# per square the UK, French or Vatican royal piece can reach, in full only once the
+# pieces are traded down (none while the board is full: see _judge_terms); per exploding capture
 # whose blast would take the enemy royal piece; and per 100 centipawns of the best
 # exploding capture's gain, for either side and again for the side to move.
-JUDGE_TERMS = {"royal_mobility": 22, "royal_danger": 122, "threat": 30, "threat_to_move": 40}
+JUDGE_TERMS = {"royal_mobility": 27, "royal_danger": 122, "threat": 30, "threat_to_move": 40}
 PLAY = EvalProfile("play")
 JUDGE = EvalProfile("judge", JUDGE_VALUES, JUDGE_BONUS, JUDGE_TERMS)
 _TT = PLAY.tt
@@ -833,7 +834,7 @@ def _judge_terms(engine: GameEngine, weights: Dict[str, int]) -> int:
             if piece is not None:
                 board[piece.position.rank * 8 + piece.position.file] = (piece.color == Color.WHITE, _LETTER[piece.type])
     countries = {True: engine.white_country, False: engine.black_country}
-    total, threat = 0, 0
+    total, threat, royal = 0, 0, 0
     for white, sign in ((True, 1), (False, -1)):
         country, enemy = countries[white], countries[not white]
         if country in _EXPLODERS:
@@ -843,9 +844,16 @@ def _judge_terms(engine: GameEngine, weights: Dict[str, int]) -> int:
             if white == (engine.current_player == Color.WHITE):
                 threat += sign * weights["threat_to_move"] * gain
         if country in (Country.UK, Country.FRANCE, Country.VATICAN_CITY):
-            total += sign * weights["royal_mobility"] * _royal_mobility(board, white, country)
-    # Divided once, rounding toward zero as Rust does.
-    return total + (threat // 100 if threat >= 0 else -(-threat // 100))
+            royal += sign * weights["royal_mobility"] * _royal_mobility(board, white, country)
+    # A free king is worth something once the pieces come off, nothing while the board is
+    # full: scaled from none at the opening's material to all of it at the endgame's.
+    non_pawn = sum(MATERIAL[piece.type] for color in (Color.WHITE, Color.BLACK)
+                   for piece in engine.board.get_all_pieces(color) if piece.type != PieceType.PAWN)
+    span = OPENING_MATERIAL - ENDGAME_MATERIAL
+    royal *= max(0, min(span, OPENING_MATERIAL - non_pawn))
+    # Each divided once, rounding toward zero as Rust does.
+    trunc = lambda value, by: value // by if value >= 0 else -(-value // by)
+    return total + trunc(royal, span) + trunc(threat, 100)
 
 
 def _ordered(position: SearchPosition, moves: List[Move], tt_move=None,
