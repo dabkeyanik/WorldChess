@@ -42,11 +42,11 @@ function histories(plan: ReviewPlan): Set<string>[] {
 }
 
 /** Reviews the game here; `onAnalysis` gets each analysis as it is ready (index 0 is the
- *  start position). Runs on its own core so Studio stays responsive meanwhile.
+ *  start position). `refined`: the deeper second pass (the plan's `refined_config`).
  *
- *  `refined`: the deeper second pass (the plan's `refined_config`). Its searches start
- *  from empty tables ("exact"), so a move's grade does not depend on which moves were
- *  searched before it, and the moves are shared out between several cores. */
+ *  Every search starts from empty tables ("exact"), so a move's grade does not depend on
+ *  which moves were searched before it, and the moves are shared out between several
+ *  cores, leaving one free so Studio stays responsive. */
 export async function reviewInBrowser(game: Game, onAnalysis: (index: number, analysis: unknown) => void,
                                       cancelled: () => boolean, refined = false): Promise<ReviewData> {
   if (!coreAvailable) throw new Error('browser review unavailable');
@@ -55,8 +55,8 @@ export async function reviewInBrowser(game: Game, onAnalysis: (index: number, an
   const keys = histories(plan);
   const config = refined ? plan.refined_config! : plan.config;
   const setup = judgeSetup({ profile: plan.profile, config });
-  const table = refined ? 'exact' : 'fixed';
-  const workers = refined ? Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)) : 1;
+  const table = 'exact';
+  const workers = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
   const cores = Array.from({ length: Math.min(workers, plan.plies.length) }, () => new Core());
   const analyses: unknown[] = [];
   let next = 0;

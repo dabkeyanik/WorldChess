@@ -33,7 +33,7 @@ MAX_PLY = 64
 SEARCH_VERSION = "pvs-lmr-null-v3"
 EVALUATION_VERSION = "variant-eval-v8"
 # Bumped whenever Game Review's grading changes, so cached reviews are redone.
-REVIEW_VERSION = 16
+REVIEW_VERSION = 17
 # Game Review grades a move once every move in the position has been searched
 # REVIEW_DEPTH half-moves deep. On the Rust core, depth 4 took a median of
 # ~14,000 positions and at most ~48,000 over 46 positions from 14 games, so this
@@ -42,8 +42,15 @@ REVIEW_VERSION = 16
 # search it stops depth 4 early, and the grade comes from depth 2 or 3).
 REVIEW_DEPTH = 4
 REVIEW_NODES = 120_000
-# The position after the move, for the evaluation shown with it.
-AFTER_DEPTH, AFTER_NODES = 3, 10_000
+# The position after the move: its search scores the played move (when it is not one
+# of the REVIEW_LINES best) and gives the evaluation shown with it. One half-move
+# shallower than REVIEW_DEPTH, so the played move is judged as deep as the best one.
+AFTER_DEPTH, AFTER_NODES = 3, 120_000
+# Game Review searches the best REVIEW_LINES moves exactly, not every move: grading
+# needs only the best move, the runner-up (for Great and Brilliant) and the move
+# played, which the search after it scores. Scoring every move cost 6 to 20 times
+# as much at the same depth.
+REVIEW_LINES = 2
 REVIEW_SECONDS = 6.0
 # A move that gives up material is looked at deeper before it is graded: two
 # half-moves often stop right after the material goes, before the payoff.
@@ -53,7 +60,7 @@ DEEP_NODES = 800_000
 # A second, deeper pass that a player's browser runs after the first (the server
 # never does): REVIEW_DEPTH, REVIEW_NODES, AFTER_DEPTH, AFTER_NODES, DEEP_DEPTH,
 # DEEP_NODES, SACRIFICE_MIN, in that order. About three times the first pass's work.
-REFINED_REVIEW = (5, 400_000, 4, 40_000, 7, 2_000_000, 200)
+REFINED_REVIEW = (5, 400_000, 4, 400_000, 7, 2_000_000, 200)
 # Brilliant needs the sacrifice confirmed at least this deep. The first pass's depth-6
 # check passed some sacrifices a deeper search refutes, so only the deeper second pass
 # (REFINED_REVIEW) awards it; until then the move keeps its plain grade.
@@ -1240,8 +1247,8 @@ def review_moves(engine: GameEngine, start: int, stop: int) -> list:
                                   for m in replay.get_effective_legal_moves(p)), recorded)
         if actual is None:
             if start == 0 and not analyses:
-                analyses.append(analyze_position(replay, REVIEW_DEPTH, REVIEW_SECONDS, multipv=5,
-                                                 exact_roots=True, max_nodes=REVIEW_NODES, judge=True))
+                analyses.append(analyze_position(replay, REVIEW_DEPTH, REVIEW_SECONDS, multipv=REVIEW_LINES,
+                                                 max_nodes=REVIEW_NODES, judge=True))
             break
         if previous is None and start > 0:
             previous = engine.move_history[start - 1][0]
@@ -1361,8 +1368,9 @@ def grade_move(replay: GameEngine, actual: Move, previous: Optional[Move] = None
     """
     # A shallow result remains useful for navigation, but it is not
     # authoritative enough to call a tactical queen move "Best".
-    before = analyze_position(replay, REVIEW_DEPTH, REVIEW_SECONDS, multipv=5, exact_roots=True,
+    before = analyze_position(replay, REVIEW_DEPTH, REVIEW_SECONDS, multipv=REVIEW_LINES,
                               max_nodes=REVIEW_NODES, judge=True)
+    legal_count = sum(len(replay.get_effective_legal_moves(p)) for p in replay.board.get_all_pieces(replay.current_player))
     mover = replay.current_player
     before_engine = GameEngine.from_persistence_dict(replay.to_persistence_dict())
     in_book = opening_book.is_book_move(replay, actual)
@@ -1375,17 +1383,20 @@ def grade_move(replay: GameEngine, actual: Move, previous: Optional[Move] = None
     promotion = actual.promotion_to if actual.promotion_to != PieceType.QUEEN else None
     actual_key = (actual.from_pos.to_notation() + actual.to_pos.to_notation() +
                   (promotion.value if promotion else ""))
-    actual_score = before.get("root_scores", {}).get(actual_key)
-    if actual_score is None:
-        # A timed iteration may not have completed. Do not invent a
-        # blunder label from evaluations at different horizons.
-        actual_score = before["score"]
+    root_score = before.get("root_scores", {}).get(actual_key)
     _apply_search_move(replay, actual)
-    after = dict(analyze_position(replay, AFTER_DEPTH, REVIEW_SECONDS / 4, multipv=5, max_nodes=AFTER_NODES, judge=True))
+    after = dict(analyze_position(replay, AFTER_DEPTH, REVIEW_SECONDS, multipv=REVIEW_LINES, max_nodes=AFTER_NODES, judge=True))
+    # A move outside the best lines is scored by the search after it, which looks
+    # as far past the move as the search before it did past the best one.
+    if root_score is None and after["completed_depth"] == REVIEW_DEPTH - 1 == AFTER_DEPTH:
+        root_score = after["score"]
+    # A search that did not finish gives no score: do not invent a blunder label
+    # from evaluations at different horizons.
+    actual_score = before["score"] if root_score is None else root_score
     score_after = actual_score
     actual_expected = .5 + .5 * math.tanh(actual_score / GRADE_SCALE_CP)
     regret = _regret(score_before, actual_score, mover)
-    verified = before["completed_depth"] >= 2 and actual_key in before.get("root_scores", {})
+    verified = before["completed_depth"] >= 2 and root_score is not None
     classification = ("pending" if not verified else "best" if same else _grade(regret))
     given_up = material_given_up(before_engine, actual) if verified else 0
     deep = False
@@ -1394,7 +1405,7 @@ def grade_move(replay: GameEngine, actual: Move, previous: Optional[Move] = None
         # bought. Look deeper before calling the move bad.
         best_deep = analyze_position(before_engine, DEEP_DEPTH, REVIEW_SECONDS, multipv=1,
                                      max_nodes=DEEP_NODES, judge=True)
-        actual_deep = analyze_position(replay, DEEP_DEPTH - 1, REVIEW_SECONDS, multipv=5,
+        actual_deep = analyze_position(replay, DEEP_DEPTH - 1, REVIEW_SECONDS, multipv=REVIEW_LINES,
                                        max_nodes=DEEP_NODES, judge=True)
         if (best_deep["completed_depth"] == DEEP_DEPTH and
                 actual_deep["completed_depth"] == DEEP_DEPTH - 1):
@@ -1420,7 +1431,7 @@ def grade_move(replay: GameEngine, actual: Move, previous: Optional[Move] = None
         # neither was the game already won nor is it lost afterwards.
         classification = "brilliant"
     elif classification == "best" and _only_good_move(before, mover, mine_before, actual,
-                                                     previous, before_engine):
+                                                     previous, before_engine, legal_count):
         classification = "great"
     if in_book:
         # A move from the opening book was searched far deeper than Review
@@ -1484,7 +1495,7 @@ def under_attack(engine: GameEngine, square: Position) -> bool:
 
 
 def _only_good_move(before: dict, mover: Color, mine_before: float, actual: Move,
-                    previous: Optional[Move], engine: GameEngine) -> bool:
+                    previous: Optional[Move], engine: GameEngine, legal_count: int) -> bool:
     """Whether every other move would have thrown away much of the game.
 
     Obvious only-moves do not count: recapturing what was just taken, and
@@ -1494,7 +1505,7 @@ def _only_good_move(before: dict, mover: Color, mine_before: float, actual: Move
         return False  # already decided either way
     chances = sorted((_expected(score, mover) for score in before.get("root_scores", {}).values()),
                      reverse=True)
-    if len(chances) < 3 or chances[0] - chances[1] < .12:
+    if legal_count < 3 or len(chances) < 2 or chances[0] - chances[1] < .12:
         return False
     if is_recapture(engine, actual, previous):
         return False
