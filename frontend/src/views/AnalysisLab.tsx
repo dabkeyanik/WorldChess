@@ -53,7 +53,7 @@ export default function AnalysisLab({session,onClose,initialTab}:{session:GameSe
   const [branchBasePly,setBranchBasePly]=useState<number|null>(null);
   const [branchRootState,setBranchRootState]=useState<Record<string,unknown>|null>(null);
   const [undoStack,setUndoStack]=useState<GamePiece[][]>([]);
-  const reviewCacheKey=session?`worldchess_review_${session.session_id}_v20`:'';
+  const reviewCacheKey=session?`worldchess_review_${session.session_id}_v21`:'';
   const [reviewEvals,setReviewEvals]=useState<Record<number,Result>>(()=>{if(!reviewCacheKey)return{};try{return JSON.parse(sessionStorage.getItem(reviewCacheKey)??'{}')}catch{return{}}});
   const [reviewProgress,setReviewProgress]=useState(()=>Object.keys(reviewEvals).length);
   const [prefetchReady,setPrefetchReady]=useState(0);

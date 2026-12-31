@@ -282,10 +282,21 @@ def _grade(pieces, frm, to):
     return after["move_quality"]
 
 
-def test_a_winning_queen_sacrifice_is_brilliant():
+def test_a_winning_queen_sacrifice_is_brilliant(monkeypatch):
+    # Only the deeper second pass awards Brilliant (BRILLIANT_DEPTH); here the first pass's
+    # deep check stands in for it, so the sacrifice logic is tested at Python's speed.
+    # engine-rs/tools/known_grades.py checks the real settings in CI with the Rust core.
+    from app.services import analysis_engine
+    monkeypatch.setattr(analysis_engine, "BRILLIANT_DEPTH", analysis_engine.DEEP_DEPTH)
     quality = _grade(_SMOTHERED, "d5", "g8")
     assert quality["material_given_up"] >= 700
     assert quality["classification"] == "brilliant"
+
+
+def test_the_first_pass_does_not_say_brilliant():
+    # Its depth-6 check passed sacrifices a deeper search refutes: the move keeps its plain grade.
+    quality = _grade(_SMOTHERED, "d5", "g8")
+    assert quality["classification"] in ("best", "excellent")
 
 
 def test_giving_the_queen_away_is_still_a_blunder():

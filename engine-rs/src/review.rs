@@ -13,6 +13,10 @@ pub const ENGINE_NAME: &str = "WorldChess Reversible Analysis (Rust core)";
 const WIN_SCALE_CP: f64 = 1350.0;
 const GRADE_SCALE_CP: f64 = 600.0;
 
+/// `BRILLIANT_DEPTH`: Brilliant needs the sacrifice confirmed at least this deep, so only
+/// the browser's deeper second pass awards it; the first pass gives the plain grade.
+const BRILLIANT_DEPTH: i32 = 7;
+
 /// Review settings, from the server (analysis_engine.REVIEW_DEPTH and the rest).
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -275,7 +279,8 @@ pub fn grade_move(s: &mut Searcher, ply: &Ply, before: &(Analysis, String), cfg:
         .unwrap_or(0.0);
     // A sacrifice is material another move would have kept.
     let sacrificed = if given_up >= cfg.sacrifice_min { given_up - least_given_up(p) } else { 0 };
-    if deep && (classification == "best" || classification == "excellent") && sacrificed >= cfg.sacrifice_min
+    if deep && cfg.deep_depth >= BRILLIANT_DEPTH && (classification == "best" || classification == "excellent")
+        && sacrificed >= cfg.sacrifice_min
         && others <= 0.85 && mine_after >= 0.4 {
         classification = "brilliant";
     } else if classification == "best" && only_good_move(b, mover_black, mine_before, ply) {
