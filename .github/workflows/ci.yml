@@ -105,3 +105,40 @@ jobs:
       - name: The core builds for browsers
         run: rustup target add wasm32-unknown-unknown && cargo build --release --target wasm32-unknown-unknown --lib
         working-directory: engine-rs
+
+  # A pull request that changes the search must not make the bots weaker: 200 games of
+  # the pull request's core against its base branch's, at Master's budget per move
+  # (45,000 positions, so the games are the same on any runner). Fails only when the
+  # new core is clearly weaker (its whole 95% rating range below zero).
+  engine-match:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Did the core change?
+        id: changed
+        run: |
+          if git diff --quiet "origin/${{ github.base_ref }}...HEAD" -- engine-rs/src engine-rs/Cargo.toml engine-rs/tools/match.py; then
+            echo "core=false" >> "$GITHUB_OUTPUT"; echo "The core did not change: no match needed."
+          else
+            echo "core=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-python@v5
+        if: steps.changed.outputs.core == 'true'
+        with:
+          python-version: '3.12'
+      - name: Build the base branch's core and this one
+        if: steps.changed.outputs.core == 'true'
+        run: |
+          git worktree add "$RUNNER_TEMP/base" "origin/${{ github.base_ref }}"
+          (cd "$RUNNER_TEMP/base/engine-rs" && cargo build --release)
+          cargo build --release
+        working-directory: engine-rs
+      - name: New core vs base core (200 games)
+        if: steps.changed.outputs.core == 'true'
+        env:
+          PYTHONHASHSEED: '0'
+        run: python3 tools/match.py "$RUNNER_TEMP/base/engine-rs/target/release/worldchess-core" target/release/worldchess-core 200 45000n 4 --gate
+        working-directory: engine-rs
