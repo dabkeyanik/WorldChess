@@ -3,7 +3,7 @@
  * be followed by eye: a poisoned piece dying, France's queen leaving after France's
  * 15th move, Russia's nesting doll coming back as a smaller piece, a piece turning into
  * another (promotion, Ndongo's queen becoming the king, El Dorado becoming a queen) and
- * a USA pawn taking a piece without moving.
+ * a USA pawn shooting the piece it takes without moving.
  *
  * Worked out by comparing the placement before and after one move, so every board
  * (game, Game Review, Learn) can use it. Explosions have their own effect
@@ -93,6 +93,115 @@ function badge(square: HTMLElement, text: string, cls: string, flipped: boolean)
   return el;
 }
 
+// A pistol drawn pointing right (viewBox 64 x 40); its grip is at (16, 24), its muzzle at (61, 13.5).
+const PISTOL = `<svg viewBox="0 0 64 40" xmlns="http://www.w3.org/2000/svg">
+  <path d="M10 19h16l-4 18a2.5 2.5 0 0 1-2.5 2H11a2.5 2.5 0 0 1-2.4-3z" fill="#6b4429" stroke="#2a1a10" stroke-width="1.2"/>
+  <path d="M13 23h9M12.5 27h9M12 31h9" stroke="#4a2e1b" stroke-width="1"/>
+  <path d="M26 19q1.5 9 8 9h2v-9" fill="none" stroke="#262a31" stroke-width="2.6"/>
+  <path d="M30.5 19l-1.2 6" stroke="#262a31" stroke-width="2.2" stroke-linecap="round"/>
+  <rect x="4" y="8" width="57" height="11" rx="2" fill="#3a414c" stroke="#1d2127" stroke-width="1.2"/>
+  <rect x="6" y="9.5" width="52" height="2" rx="1" fill="#a9b4c2" opacity=".55"/>
+  <path d="M8 15h48" stroke="#262a31" stroke-width="1"/>
+  <rect x="55" y="5.5" width="3" height="3" fill="#3a414c"/>
+</svg>`;
+const GRIP = { x: 16 / 64, y: 24 / 40 }, MUZZLE = { x: 61 / 64, y: 13.5 / 40 };
+
+/**
+ * A USA pawn's in-place capture: the pawn draws a pistol, aims at the piece it takes and
+ * fires; a muzzle flash, a tracer, and the piece is blown back off the board.
+ * Drawn in a layer over the board, in the board's own coordinates (the flipped game
+ * board is rotated half a turn, so screen positions are turned back into its own).
+ */
+function shoot(board: HTMLElement, from: HTMLElement, target: HTMLElement | null, pawn: HTMLElement | null,
+               victimSrc: string, flipped: boolean) {
+  if (!target) return;
+  if (getComputedStyle(board).position === 'static') board.style.position = 'relative';
+  const box = board.getBoundingClientRect();
+  const W = board.clientWidth, H = board.clientHeight;
+  const local = (r: DOMRect) => {
+    const x = r.left + r.width / 2 - box.left - board.clientLeft, y = r.top + r.height / 2 - box.top - board.clientTop;
+    return flipped ? { x: W - x, y: H - y } : { x, y };
+  };
+  const a = local(from.getBoundingClientRect()), b = local(target.getBoundingClientRect());
+  const size = from.getBoundingClientRect().width;
+  const angle = Math.atan2(b.y - a.y, b.x - a.x);
+  // Keep the grip below the barrel on screen: mirror the gun when it points left there.
+  const mirror = (flipped ? -(b.x - a.x) : b.x - a.x) < 0 ? -1 : 1;
+  const ux = Math.cos(angle), uy = Math.sin(angle);
+  const gw = size * .8, gh = gw * 40 / 64;
+  // The grip sits in the pawn's hand: a little toward the target, a little up the square.
+  const hand = { x: a.x + ux * size * .28, y: a.y + uy * size * .28 + (flipped ? 1 : -1) * size * .04 };
+  const dx = (MUZZLE.x - GRIP.x) * gw, dy = (MUZZLE.y - GRIP.y) * gh * mirror;
+  const muzzle = { x: hand.x + dx * ux - dy * uy, y: hand.y + dx * uy + dy * ux };
+
+  const layer = document.createElement('div');
+  layer.className = 'board-effect-layer';
+  layer.setAttribute('aria-hidden', 'true');
+  board.appendChild(layer);
+  const place = (el: HTMLElement, x: number, y: number) => Object.assign(el.style, { left: `${x}px`, top: `${y}px` });
+
+  const gun = document.createElement('div');
+  gun.className = 'board-effect-gun';
+  gun.innerHTML = PISTOL;
+  Object.assign(gun.style, { width: `${gw}px`, height: `${gh}px`, transformOrigin: `${GRIP.x * 100}% ${GRIP.y * 100}%` });
+  place(gun, hand.x - GRIP.x * gw, hand.y - GRIP.y * gh);
+  layer.appendChild(gun);
+  const aim = `rotate(${angle}rad) scaleY(${mirror})`;
+  const recoil = `translate(${-ux * size * .08}px, ${-uy * size * .08}px) rotate(${angle - mirror * .35}rad) scaleY(${mirror})`;
+  // Drawn (0-30%), aimed, fired at 45% with a kick, held, put away.
+  gun.animate([
+    { transform: `rotate(${angle + mirror * 1.2}rad) scaleY(${mirror}) scale(.2)`, opacity: 0 },
+    { transform: `${aim} scale(1.08)`, opacity: 1, offset: .2 },
+    { transform: aim, opacity: 1, offset: .43 },
+    { transform: recoil, opacity: 1, offset: .5 },
+    { transform: aim, opacity: 1, offset: .62 },
+    { transform: aim, opacity: 1, offset: .85 },
+    { transform: `${aim} scale(.3)`, opacity: 0 },
+  ], { duration: 1300, easing: 'ease-out', fill: 'forwards' }).finished.then(() => layer.remove(), () => layer.remove());
+  pawn?.animate([
+    { transform: `${flipped ? 'rotate(180deg)' : 'none'}` },
+    { transform: `translate(${-ux * size * .05}px, ${-uy * size * .05}px)${flipped ? ' rotate(180deg)' : ''}`, offset: .5 },
+    { transform: `${flipped ? 'rotate(180deg)' : 'none'}` },
+  ], { duration: 1300, easing: 'ease-out' });
+
+  const FIRE = 1300 * .45;
+  const flash = document.createElement('div');
+  flash.className = 'board-effect-flash';
+  Object.assign(flash.style, { width: `${size * .55}px`, height: `${size * .55}px` });
+  place(flash, muzzle.x - size * .275, muzzle.y - size * .275);
+  layer.appendChild(flash);
+  flash.animate([{ opacity: 0, transform: 'scale(.2)' }, { opacity: 1, transform: 'scale(1.2)', offset: .3 }, { opacity: 0, transform: 'scale(.8)' }],
+                { duration: 160, delay: FIRE, fill: 'both' });
+
+  const length = Math.hypot(b.x - muzzle.x, b.y - muzzle.y);
+  const tracer = document.createElement('div');
+  tracer.className = 'board-effect-tracer';
+  Object.assign(tracer.style, { width: `${length}px`, transform: `rotate(${Math.atan2(b.y - muzzle.y, b.x - muzzle.x)}rad)` });
+  place(tracer, muzzle.x, muzzle.y - 1.5);
+  layer.appendChild(tracer);
+  tracer.animate([{ clipPath: 'inset(0 100% 0 0)', opacity: 1 }, { clipPath: 'inset(0 0 0 0)', opacity: 1, offset: .45 }, { clipPath: 'inset(0 0 0 100%)', opacity: 0 }],
+                 { duration: 170, delay: FIRE, fill: 'both', easing: 'linear' });
+
+  const HIT = FIRE + 75;
+  const spark = document.createElement('div');
+  spark.className = 'board-effect-hit';
+  Object.assign(spark.style, { width: `${size * .7}px`, height: `${size * .7}px` });
+  place(spark, b.x - size * .35, b.y - size * .35);
+  layer.appendChild(spark);
+  spark.animate([{ opacity: 0, transform: 'scale(.3)' }, { opacity: 1, transform: 'scale(1)', offset: .25 }, { opacity: 0, transform: 'scale(1.5)' }],
+                { duration: 300, delay: HIT, fill: 'both' });
+
+  // The piece that was shot: still there until the bullet lands, then blown back and gone.
+  const g = ghost(target, victimSrc, flipped);
+  const kx = ux * size * .55, ky = uy * size * .55, spin = (flipped ? -ux : ux) >= 0 ? 80 : -80;
+  done(g)(g.animate([
+    { transform: 'none', filter: 'none', opacity: 1 },
+    { transform: 'none', filter: 'none', opacity: 1, offset: HIT / (HIT + 500) },
+    { transform: `translate(${kx * .25}px, ${ky * .25}px)`, filter: 'brightness(2.4)', opacity: 1, offset: (HIT + 60) / (HIT + 500) },
+    { transform: `translate(${kx}px, ${ky}px) rotate(${spin}deg) scale(.7)`, filter: 'brightness(1)', opacity: 0 },
+  ], { duration: HIT + 500, easing: 'ease-out', fill: 'forwards' }));
+}
+
 const done = (el: Element) => (anim: Animation) => anim.finished.then(() => el.remove(), () => el.remove());
 
 /**
@@ -157,19 +266,7 @@ export function playEffects(board: HTMLElement | null, effects: BoardEffect[], i
       done(ring)(ring.animate([{ opacity: .9, transform: 'scale(.4)' }, { opacity: 0, transform: 'scale(1.35)' }],
                               { duration: 600, easing: 'ease-out', fill: 'forwards' }));
     } else if (effect.kind === 'struck') {
-      // The pawn lunges at its target and returns; the target is knocked away.
-      const attacker = pieceAt(effect.square), target = squareAt(effect.target);
-      if (attacker && target) {
-        const a = square.getBoundingClientRect(), b = target.getBoundingClientRect();
-        const sign = flipped ? -1 : 1;
-        const dx = sign * (b.left - a.left) * .45, dy = sign * (b.top - a.top) * .45;
-        attacker.animate([{ transform: `translate(0,0)${turn}` }, { transform: `translate(${dx}px,${dy}px)${turn}`, offset: .4 },
-                          { transform: `translate(0,0)${turn}` }], { duration: 320, easing: 'ease-in-out' });
-        const g = ghost(target, imageOf(effect.victim), flipped);
-        done(g)(g.animate([{ opacity: 1, transform: 'scale(1)' }, { opacity: 1, transform: 'scale(1)', offset: .35 },
-                           { opacity: 0, transform: `translate(${dx * .25}px,${dy * .25}px) scale(.6) rotate(${dx >= 0 ? 25 : -25}deg)` }],
-                          { duration: 450, easing: 'ease-in', fill: 'forwards' }));
-      }
+      shoot(board, square, squareAt(effect.target), pieceAt(effect.square), imageOf(effect.victim), flipped);
     }
   }
 }
