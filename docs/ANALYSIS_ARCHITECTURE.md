@@ -115,7 +115,8 @@ one small request instead of a minute of searching.
   versions up to 16 did, cost 4 to 6 times as much for the same accuracy.
 - If the browser cannot (no WebAssembly, or the core is missing from the build),
   or anything fails, the page asks the server for the review as before.
-- CI checks the port: `tools/compare.py review` grades random games both ways on
+- Search is the Rust core's alone; the Python search is only a fallback and may
+  differ. CI checks the grading port: `tools/compare.py review` grades random games both ways (every search on the core) on
   fresh tables and requires every field to match, and the WebAssembly build must
   compile. The Docker image builds the core into the frontend.
 

@@ -1,11 +1,13 @@
-"""Checks the Rust prototype against the Python engine and times both.
+"""Checks the Rust core against the Python rules engine and times both.
 
   python3 tools/compare.py check [games] [COUNTRY]   random games for every pairing (or one
                                              country's): moves, board and rule state must agree
   python3 tools/compare.py perft DEPTH       perft counts and speed from each starting position
   python3 tools/compare.py evals [games]     evaluations and repetition keys agree (both profiles)
-  python3 tools/compare.py searches [count]  whole searches agree exactly: scores, lines, counters
-  python3 tools/compare.py service [count]   the server module's results equal analyze_position's
+  python3 tools/compare.py searches [count]  how far Python's fallback search differs from the
+                                             core's (scores, lines, counters); not a CI check:
+                                             search is Rust's alone
+  python3 tools/compare.py service [count]   the same, through the server module
   python3 tools/compare.py review [games]    Game Review graded by the core (review.rs, as in the
                                              browser) equals analysis_engine.review_game's, move by move
   python3 tools/compare.py json [count]      the core's analyzejson (Studio in the browser) equals
