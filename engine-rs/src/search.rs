@@ -202,6 +202,7 @@ fn judge_terms(p: &Position, w: &[i32; 4]) -> i32 {
     }
     // A free king is worth something once the pieces come off, nothing while the board is
     // full: scaled from none at the opening's material to all of it at the endgame's.
+    if royal == 0 { return total + threat / 100 }
     let non_pawn: i32 = p.sq.iter().filter(|&&x| x != EMPTY && kind_of(x) != 1).map(|&x| MATERIAL[kind_of(x) as usize]).sum();
     let span = OPENING_MATERIAL - ENDGAME_MATERIAL;
     royal *= (OPENING_MATERIAL - non_pawn).clamp(0, span);
@@ -216,6 +217,27 @@ fn terminal_score(p: &Position, prof: &Profile, ply: i32) -> i32 {
 
 // ---- position identity ------------------------------------------------------------
 
+/// Random numbers for `Position::key`, one per square and piece byte (kind, colour, moved and
+/// nesting-doll bits: below 64), from splitmix64.
+static ZOBRIST: [[u64; 64]; 64] = {
+    let mut table = [[0u64; 64]; 64];
+    let mut state = 0x5EA7_C4u64;
+    let mut s = 0;
+    while s < 64 {
+        let mut x = 0;
+        while x < 64 {
+            state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = state;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            table[s][x] = z ^ (z >> 31);
+            x += 1;
+        }
+        s += 1;
+    }
+    table
+};
+
 #[inline]
 fn mix(h: u64, v: u64) -> u64 {
     // splitmix64 over the running value: order-dependent and well spread.
@@ -229,27 +251,33 @@ impl Position {
     /// The search identity (Python's `SearchPosition.hash`): pieces with their moved and
     /// nesting-doll flags, side to move, en passant, countries and every rule counter.
     pub fn key(&self) -> u64 {
+        // Pieces: one random number per (square, piece) combined by XOR; then the rule
+        // counters, each folded in with one multiply, and a final mix to spread them.
         let mut h = 0x5EA7_C4u64;
         for s in 0..64 {
             let x = self.sq[s];
-            if x != EMPTY { h = mix(h, ((s as u64) << 8) | (x & (KIND | crate::BLACK | MOVED | DOLL)) as u64) }
+            if x != EMPTY { h ^= ZOBRIST[s][(x & (KIND | crate::BLACK | MOVED | DOLL)) as usize] }
         }
-        h = mix(h, 1000 + self.black_to_move as u64);
-        h = mix(h, 2000 + self.ep.map(|e| e as u64).unwrap_or(99));
-        h = mix(h, 3000 + (self.countries[0] as u64) * 16 + self.countries[1] as u64);
+        let fold = |h: u64, v: u64| (h ^ v).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(29);
+        h = fold(h, 1000 + self.black_to_move as u64);
+        h = fold(h, 2000 + self.ep.map(|e| e as u64).unwrap_or(99));
+        h = fold(h, 3000 + (self.countries[0] as u64) * 16 + self.countries[1] as u64);
         for st in &self.state {
-            for v in [st.move_count as i64, st.queen_killed_at as i64, st.queen_removed as i64, st.nesting_index as i64,
-                      st.nesting_started as i64, st.bishop_count as i64, st.half_move_clock as i64,
-                      if st.boss == 0 { -1 } else { st.boss_square as i64 }, st.boss_dead as i64,
-                      st.boss_selected as i64, st.target.map(|t| t as i64).unwrap_or(-1), st.poison_len as i64] {
-                h = mix(h, v as u64);
-            }
+            // The counters packed into two words, each in bits of its own (32-bit counters
+            // whole; squares and small counts in a byte).
+            let counts = (st.move_count as u32 as u64) | ((st.queen_killed_at as u32 as u64) << 32);
+            let rest = (st.bishop_count as u32 as u64 & 0xFFFF) | ((st.half_move_clock as u32 as u64 & 0xFFFF) << 16)
+                | ((st.nesting_index as u64) << 32) | ((if st.boss == 0 { 0xFF } else { st.boss_square } as u64) << 40)
+                | ((st.target.unwrap_or(0xFF) as u64) << 48) | ((st.poison_len as u64 & 0x1F) << 56)
+                | ((st.queen_removed as u64) << 61) | ((st.nesting_started as u64) << 62) | ((st.boss_dead as u64) << 63)
+                ^ ((st.boss_selected as u64) << 39);
+            h = fold(fold(h, counts), rest);
             for e in &st.poison[..st.poison_len as usize] {
                 let at = self.square_of(e.id).map(|s| s as u64).unwrap_or(99);
-                h = mix(h, (at << 40) ^ ((e.expiry as u32 as u64) << 8) ^ ((e.cure_rank as u64) << 1) ^ e.left_home as u64);
+                h = fold(h, (at << 40) ^ ((e.expiry as u32 as u64) << 8) ^ ((e.cure_rank as u64) << 1) ^ e.left_home as u64);
             }
         }
-        h
+        mix(h, 0)
     }
 
     /// `GameEngine._repetition_key`, character for character.
@@ -342,7 +370,8 @@ struct Ctx<'a> {
     limits: Limits,
     nodes: u64, qnodes: u64, tt_hits: u64, cutoffs: u64, seldepth: i32,
     killers: Vec<[Option<Key>; 2]>,
-    history: HashMap<(bool, u8, u8), i32>,
+    /// History scores, indexed by `hist_index` (side, from, to).
+    history: Vec<i32>,
     /// (identity before the move, whether the move was reversible), root first.
     line: Vec<(u64, bool)>,
 }
@@ -387,8 +416,10 @@ fn to_tt(score: i32, ply: i32) -> i32 { if score >= MATE_BOUND { score + ply } e
 fn from_tt(score: i32, ply: i32) -> i32 { if score >= MATE_BOUND { score - ply } else if score <= -MATE_BOUND { score + ply } else { score } }
 
 /// `_ordered`: highest priority first; a stable sort, so ties keep generation order.
+#[inline] fn hist_index(white: bool, from: u8, to: u8) -> usize { ((white as usize) << 12) | ((from as usize) << 6) | to as usize }
+
 fn ordered(p: &Position, moves: &mut Vec<Move>, tt_best: Option<Key>, killers: Option<&[Option<Key>; 2]>,
-           history: Option<&HashMap<(bool, u8, u8), i32>>) {
+           history: Option<&[i32]>) {
     let white = !p.black_to_move;
     let priority = |m: &Move| -> i32 {
         let key = key_of(m);
@@ -403,15 +434,27 @@ fn ordered(p: &Position, moves: &mut Vec<Move>, tt_best: Option<Key>, killers: O
             if let Some(k) = killers.filter(|k| k.contains(&Some(key))) {
                 score += if k[0] == Some(key) { 16_000 } else { 15_000 };
             } else if let Some(h) = history {
-                score += (*h.get(&(white, m.from, m.to)).unwrap_or(&0)).min(14_000);
+                score += h[hist_index(white, m.from, m.to)].min(14_000);
             }
         }
         score
     };
-    let mut keyed: Vec<(i32, Move)> = moves.iter().map(|m| (priority(m), *m)).collect();
-    keyed.sort_by_key(|(k, _)| std::cmp::Reverse(*k));
-    moves.clear();
-    moves.extend(keyed.into_iter().map(|(_, m)| m));
+    // A stable insertion sort, highest first, without allocating: move lists are short.
+    let n = moves.len();
+    if n > 256 {
+        let mut keyed: Vec<(i32, Move)> = moves.iter().map(|m| (priority(m), *m)).collect();
+        keyed.sort_by_key(|(k, _)| std::cmp::Reverse(*k));
+        moves.clear();
+        moves.extend(keyed.into_iter().map(|(_, m)| m));
+        return;
+    }
+    let mut keys = [0i32; 256];
+    for i in 0..n {
+        let (k, m) = (priority(&moves[i]), moves[i]);
+        let mut j = i;
+        while j > 0 && keys[j - 1] < k { keys[j] = keys[j - 1]; moves[j] = moves[j - 1]; j -= 1 }
+        keys[j] = k; moves[j] = m;
+    }
 }
 
 type Scored = Result<(i32, Vec<Move>), Expired>;
@@ -435,14 +478,14 @@ fn quiescence(ctx: &mut Ctx, p: &Position, mut alpha: i32, mut beta: i32, ply: i
         beta = beta.min(stand);
     }
     if qply >= MAX_QPLY { return Ok((stand, vec![])) }
-    let mut all = Vec::with_capacity(48);
-    p.moves(&mut all);
-    let mut noisy: Vec<Move> = all.into_iter().filter(|m| {
+    let mut noisy = Vec::with_capacity(48);
+    p.moves(&mut noisy);
+    noisy.retain(|m| {
         if !(m.capture || m.ep) { return false }
         let (attacker, victim) = (p.sq[m.from as usize], p.sq[m.to as usize]);
         m.ep || (attacker != EMPTY && victim != EMPTY && (kind_of(victim) == KING
             || PIECE_VALUE[kind_of(victim) as usize] + 100 >= PIECE_VALUE[kind_of(attacker) as usize]))
-    }).collect();
+    });
     ordered(p, &mut noisy, None, None, None);
     noisy.truncate(8);
     let (mut best_score, mut best_line) = (stand, vec![]);
@@ -509,7 +552,7 @@ fn search(ctx: &mut Ctx, p: &Position, depth: i32, mut alpha: i32, mut beta: i32
     let killers = ctx.killers[ply as usize];
     let mut moves = Vec::with_capacity(48);
     p.moves(&mut moves);
-    ordered(p, &mut moves, entry.and_then(|e| e.best), Some(&killers), Some(&ctx.history));
+    ordered(p, &mut moves, entry.and_then(|e| e.best), Some(&killers), Some(&ctx.history[..]));
     if moves.is_empty() { return Ok((0, vec![])) }   // no legal moves: a draw
     let mut best = if maximizing { -INF } else { INF };
     let (mut best_move, mut best_line): (Option<Move>, Vec<Move>) = (None, vec![]);
@@ -543,7 +586,7 @@ fn search(ctx: &mut Ctx, p: &Position, depth: i32, mut alpha: i32, mut beta: i32
                 let key = key_of(&m);
                 let k = &mut ctx.killers[ply as usize];
                 if Some(key) != k[0] { k[1] = k[0]; k[0] = Some(key) }
-                *ctx.history.entry((maximizing, key.0, key.1)).or_insert(0) += depth * depth;
+                ctx.history[hist_index(maximizing, key.0, key.1)] += depth * depth;
             }
             break;
         }
@@ -582,7 +625,7 @@ pub fn analyze(p: &Position, prof: &Profile, tt: &mut Table, history_keys: &Hash
     let line_count = multipv.clamp(1, 5);
     let generation = tt.new_search();
     let mut ctx = Ctx { prof, tt, history_keys, generation, limits, nodes: 0, qnodes: 0, tt_hits: 0, cutoffs: 0,
-                        seldepth: 0, killers: vec![[None; 2]; MAX_PLY as usize + 1], history: HashMap::new(), line: vec![] };
+                        seldepth: 0, killers: vec![[None; 2]; MAX_PLY as usize + 1], history: vec![0; 1 << 13], line: vec![] };
     let mut roots = Vec::new();
     p.moves(&mut roots);
     let maximizing = !p.black_to_move;
