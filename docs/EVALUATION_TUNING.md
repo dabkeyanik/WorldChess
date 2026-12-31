@@ -130,7 +130,7 @@ on top of the v6 judge evaluation with its values unchanged, λ = 5.
 
 | Term | Weight |
 |---|---|
-| Squares the UK, French or Vatican king can move to | 22 per square |
+| Squares the UK, French or Vatican king can move to | 22 per square (v8: scaled by the stage of the game, 27 in full) |
 | Exploding captures whose blast would take the enemy king | 122 each |
 | Best exploding capture's gain (German knights, Saudi and Japanese bishops, Jeff's queen) | 30 per 100 |
 | The same, again, for the side to move | 40 per 100 |
@@ -152,6 +152,27 @@ is now 1,350: a position scored +5 pawns shows 68% instead of 69%. Held-out log-
 so 520 graded moves from 21 live games keep the grade mix they had on the 600 curve:
 Best up to 1.31% of winning chance given up, Excellent 2.54%, Good 4.89%, Inaccuracy
 7.71%, Mistake 12.88%, Blunder beyond.
+
+## The king term counts only once pieces are traded (variant-eval-v8)
+
+The v7 king term gave 22 centipawns for every square the UK, French or Vatican king could
+reach, whatever the stage of the game. In the opening that made Game Review recommend
+walking the king out: from the start position Napoléon's knight jump Ke1-d3 gained about
+1.5 pawns over 1.e4 from this term alone, and was the top move for most of France's
+opening moves, though the bots' own search ranks it third and level with Nf3.
+
+Refitted on the same 6,300 games, the term now grows with the material traded off: none
+while the non-pawn material is at its starting 6,000 or more, all of it at 1,300 or less
+(the endgame), in proportion between. Fitted with the other v7 terms unchanged:
+
+| King term | Held-out log-loss | France's games |
+|---|---|---|
+| None | 0.5338 | 0.5950 |
+| Flat, 22 per square (v7) | 0.5303 | 0.5789 |
+| Scaled by the stage of the game, 27 per square in full | **0.5295** | **0.5749** |
+
+Fitting separate opening and endgame weights gave about 6 per square in the opening and
+26 in the endgame and predicted no better, so the opening weight was left at none.
 
 ## Known limits
 

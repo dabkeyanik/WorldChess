@@ -19,6 +19,10 @@ const MAX_PLY: i32 = 64;
 const PIECE_VALUE: [i32; 7] = [0, 100, 320, 335, 510, 930, 20_000];
 /// Material for the evaluation (MATERIAL): the king counts as nothing.
 pub const MATERIAL: [i32; 7] = [0, 100, 320, 335, 510, 930, 0];
+/// `OPENING_MATERIAL` / `ENDGAME_MATERIAL`: non-pawn material at which a game is still an
+/// opening, and from which it is an endgame (the king-mobility term fades in between).
+const OPENING_MATERIAL: i32 = 6000;
+const ENDGAME_MATERIAL: i32 = 1300;
 const COUNTRIES: usize = 15;
 
 // ---- evaluation -------------------------------------------------------------------
@@ -182,7 +186,7 @@ fn royal_mobility(p: &Position, black: bool) -> i32 {
 
 /// `_judge_terms`: what exploding captures threaten and how freely unusual royal pieces move.
 fn judge_terms(p: &Position, w: &[i32; 4]) -> i32 {
-    let (mut total, mut threat) = (0, 0);
+    let (mut total, mut threat, mut royal) = (0, 0, 0);
     for black in [false, true] {
         let sign = if black { -1 } else { 1 };
         match p.country(black) {
@@ -192,11 +196,16 @@ fn judge_terms(p: &Position, w: &[i32; 4]) -> i32 {
                 threat += sign * w[2] * gain;
                 if black == p.black_to_move { threat += sign * w[3] * gain }
             }
-            Country::Uk | Country::France | Country::Vatican => total += sign * w[0] * royal_mobility(p, black),
+            Country::Uk | Country::France | Country::Vatican => royal += sign * w[0] * royal_mobility(p, black),
             _ => {}
         }
     }
-    total + threat / 100
+    // A free king is worth something once the pieces come off, nothing while the board is
+    // full: scaled from none at the opening's material to all of it at the endgame's.
+    let non_pawn: i32 = p.sq.iter().filter(|&&x| x != EMPTY && kind_of(x) != 1).map(|&x| MATERIAL[kind_of(x) as usize]).sum();
+    let span = OPENING_MATERIAL - ENDGAME_MATERIAL;
+    royal *= (OPENING_MATERIAL - non_pawn).clamp(0, span);
+    total + royal / span + threat / 100
 }
 
 fn terminal_score(p: &Position, prof: &Profile, ply: i32) -> i32 {
