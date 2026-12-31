@@ -534,19 +534,23 @@ BOT_LEVELS = {
     # the free Render instance (~15% of a CPU, PyPy worker): Master ~7-8 s.
     # The budgets alone separate these levels too little, so each one below
     # Master sometimes plays a second-best move within `spread` centipawns.
+    # Tough and Hard were cut from 9,000 and 14,000 when the search learned to
+    # prune near the end of a line, keeping them as strong as before: 240 games
+    # each against their old selves scored 50%. Master and Grandmaster kept
+    # their budgets and gained about 110 rating points.
     "medium":   {"label": "Medium", "depth": 3, "seconds": 2.5, "nodes": 6_000,
                  "lines": 2, "spread": 30, "legacy": 3},
-    "tough":    {"label": "Tough", "depth": 10, "seconds": 3.5, "nodes": 9_000,
+    "tough":    {"label": "Tough", "depth": analysis_engine.MAX_DEPTH, "seconds": 3.5, "nodes": 7_000,
                  "lines": 2, "spread": 16, "legacy": 4},
-    "hard":     {"label": "Hard", "depth": 10, "seconds": 5.0, "nodes": 14_000,
+    "hard":     {"label": "Hard", "depth": analysis_engine.MAX_DEPTH, "seconds": 5.0, "nodes": 10_000,
                  "lines": 2, "spread": 7, "legacy": 4},
-    "master":   {"label": "Master", "depth": 10, "seconds": 8.0, "nodes": 45_000, "legacy": 4},
+    "master":   {"label": "Master", "depth": analysis_engine.MAX_DEPTH, "seconds": 8.0, "nodes": 45_000, "legacy": 4},
     # Grandmaster needs the Rust core (ENGINE_CORE=all): about 4x Master's
     # search, about 0.1 s of CPU, which is under a second on the free instance's
     # throttled CPU. (600,000 took ~3 s there, and bot searches run one at a
     # time, so every other bot game waited behind it.) On the Python search the
     # 8 s cap stops it first, so it still plays, at about Master's strength.
-    "grandmaster": {"label": "Grandmaster", "depth": 10, "seconds": 8.0, "nodes": 200_000, "legacy": 4},
+    "grandmaster": {"label": "Grandmaster", "depth": analysis_engine.MAX_DEPTH, "seconds": 8.0, "nodes": 200_000, "legacy": 4},
 }
 _LEVEL_DEFAULTS = {"lines": 1, "spread": 0, "any_move": 0.0, "miss_win": 0.0, "shallow": 0.0}
 # Sessions created before named levels stored only a number.

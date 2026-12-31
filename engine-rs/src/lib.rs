@@ -321,7 +321,7 @@ impl Position {
     /// moving as its country moves it (castling left out), counting up to `limit`. An
     /// empty square gets a stand-in pawn of the other colour, so captures onto it are
     /// generated. Mexico's wall applies; the defender's two-attacker rule does not.
-    fn attackers(&self, target: usize, by_black: bool, limit: usize) -> usize {
+    pub(crate) fn attackers(&self, target: usize, by_black: bool, limit: usize) -> usize {
         self.attacks(&[target], by_black, limit)
     }
 

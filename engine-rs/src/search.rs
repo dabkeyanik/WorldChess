@@ -14,6 +14,18 @@ pub const INF: i32 = 1_000_000;
 pub const MATE: i32 = 100_000;
 pub const MATE_BOUND: i32 = MATE - 1000;
 const MAX_QPLY: i32 = 4;
+/// The deepest a search may be asked for (bots stop by their node budget well before).
+pub const MAX_DEPTH: i32 = 30;
+/// Half-width of the first root window around the last iteration's score.
+const ASPIRATION: i32 = 40;
+/// Pruning near the end of a line, for play only (`Profile::prunes`; not in the main line,
+/// not with the royal piece attacked):
+/// a position this far past the window per remaining half-move is taken as decided
+/// (reverse futility); a quiet move this far short of it is skipped (futility); and after
+/// LATE_MOVES[depth] moves, the remaining quiet ones are skipped (late-move pruning).
+const REVERSE_FUTILITY: i32 = 120;
+const FUTILITY: i32 = 160;
+const LATE_MOVES: [usize; 4] = [0, 8, 14, 24];
 const MAX_PLY: i32 = 64;
 /// Move ordering values (PIECE_VALUE): the king counts as 20,000.
 const PIECE_VALUE: [i32; 7] = [0, 100, 320, 335, 510, 930, 20_000];
@@ -39,6 +51,12 @@ pub struct Profile {
 }
 
 impl Profile {
+    /// The bots' play profile (no judge terms) searches with the pruning below
+    /// (`REVERSE_FUTILITY`, `FUTILITY`, `LATE_MOVES`) and, for one line, an aspiration
+    /// window at the root. Game Review and Studio (the judge profile) search without
+    /// them, so their grades and scores stay as they were measured.
+    pub fn prunes(&self) -> bool { self.terms == [0; 4] }
+
     pub fn new(values: &[[i32; 7]; COUNTRIES], bonus: [i32; COUNTRIES]) -> Profile {
         let mut tables = Box::new([[[0; 64]; 7]; COUNTRIES]);
         for c in 0..COUNTRIES {
@@ -528,6 +546,21 @@ fn search(ctx: &mut Ctx, p: &Position, depth: i32, mut alpha: i32, mut beta: i32
         if alpha >= beta { return Ok((stored, vec![])) }
     }
     let maximizing = !p.black_to_move;
+    let in_line = beta - alpha > 1;
+    let mut stat_cache: Option<i32> = None;
+    let mut stat_of = |ctx: &Ctx| *stat_cache.get_or_insert_with(|| evaluate(p, ctx.prof));
+    let mut danger_cache: Option<bool> = None;
+    // The royal piece attacked (or gone): never prune then, as taking it ends the game.
+    let mut danger_of = || *danger_cache.get_or_insert_with(|| king_square(p, p.black_to_move)
+        .map(|k| p.attackers(k, !p.black_to_move, 1) > 0).unwrap_or(true));
+    let prunable = ctx.prof.prunes() && !in_line && ply > 0 && depth <= 3 && -MATE_BOUND < alpha && beta < MATE_BOUND;
+    if prunable {
+        let stat = stat_of(ctx);
+        let margin = REVERSE_FUTILITY * depth;
+        if ((maximizing && stat - margin >= beta) || (!maximizing && stat + margin <= alpha)) && !danger_of() {
+            return Ok((stat, vec![]));
+        }
+    }
 
     if allow_null && ply > 0 && depth >= 3 && -MATE_BOUND < alpha && beta < MATE_BOUND && can_pass(p) {
         let stat = evaluate(p, ctx.prof);
@@ -558,6 +591,11 @@ fn search(ctx: &mut Ctx, p: &Position, depth: i32, mut alpha: i32, mut beta: i32
     let (mut best_move, mut best_line): (Option<Move>, Vec<Move>) = (None, vec![]);
     for (index, &m) in moves.iter().enumerate() {
         let quiet = is_quiet(p, &m);
+        if prunable && index > 0 && quiet && !killers.contains(&Some(key_of(&m))) {
+            let stat = stat_of(ctx);
+            let hopeless = if maximizing { stat + FUTILITY * depth <= alpha } else { stat - FUTILITY * depth >= beta };
+            if (hopeless || index >= LATE_MOVES[depth as usize]) && !danger_of() { continue }
+        }
         let (score, line) = if index == 0 {
             search_child(ctx, p, hash, m, depth - 1, alpha, beta, ply + 1)?
         } else {
@@ -621,7 +659,7 @@ fn root_window(scored: &[(i32, Move, Vec<Move>, bool)], line_count: usize, maxim
 /// Iterative-deepening MultiPV analysis (`analyze_position`); only completed iterations count.
 pub fn analyze(p: &Position, prof: &Profile, tt: &mut Table, history_keys: &HashSet<String>, max_depth: i32,
                multipv: usize, exact_roots: bool, limits: Limits) -> Analysis {
-    let requested = max_depth.clamp(1, 10);
+    let requested = max_depth.clamp(1, MAX_DEPTH);
     let line_count = multipv.clamp(1, 5);
     let generation = tt.new_search();
     let mut ctx = Ctx { prof, tt, history_keys, generation, limits, nodes: 0, qnodes: 0, tt_hits: 0, cutoffs: 0,
@@ -635,12 +673,43 @@ pub fn analyze(p: &Position, prof: &Profile, tt: &mut Table, history_keys: &Hash
     let mut completed_depth = 0;
     let mut completed: Vec<(i32, Move, Vec<Move>)> = vec![];
     let mut completed_all: Vec<(i32, Move, Vec<Move>, bool)> = vec![];
+    // One line, not every root move exact: the first move searched in a window around the
+    // last score (widened if it falls outside), the others only tested against the best
+    // so far and searched in full when they beat it.
+    let single = line_count == 1 && !exact_roots && prof.prunes();
     'deepening: for depth in 1..=requested {
         let mut iteration: Vec<(i32, Move, Vec<Move>, bool)> = vec![];
-        for &m in &order {
-            let (alpha, beta) = if exact_roots { (-INF, INF) } else { root_window(&iteration, line_count, maximizing) };
-            match search_child(&mut ctx, p, hash, m, depth - 1, alpha, beta, 1) {
-                Ok((score, line)) => iteration.push((score, m, std::iter::once(m).chain(line).collect(), alpha < score && score < beta)),
+        for (index, &m) in order.iter().enumerate() {
+            let result = if !single {
+                let (alpha, beta) = if exact_roots { (-INF, INF) } else { root_window(&iteration, line_count, maximizing) };
+                search_child(&mut ctx, p, hash, m, depth - 1, alpha, beta, 1).map(|r| (r, alpha, beta))
+            } else if index == 0 {
+                let last = completed.first().map(|c| c.0).filter(|s| s.abs() < MATE_BOUND);
+                let (alpha, beta) = match last { Some(s) if depth >= 4 => (s - ASPIRATION, s + ASPIRATION), _ => (-INF, INF) };
+                match search_child(&mut ctx, p, hash, m, depth - 1, alpha, beta, 1) {
+                    Ok((score, _)) if score <= alpha || score >= beta =>
+                        search_child(&mut ctx, p, hash, m, depth - 1, -INF, INF, 1).map(|r| (r, -INF, INF)),
+                    other => other.map(|r| (r, alpha, beta)),
+                }
+            } else {
+                let best = iteration[0].0;
+                let (a, b) = if maximizing { (best, best + 1) } else { (best - 1, best) };
+                match search_child(&mut ctx, p, hash, m, depth - 1, a, b, 1) {
+                    Ok((score, _)) if (maximizing && score > best) || (!maximizing && score < best) => {
+                        let (alpha, beta) = if maximizing { (best, INF) } else { (-INF, best) };
+                        search_child(&mut ctx, p, hash, m, depth - 1, alpha, beta, 1).map(|r| (r, alpha, beta))
+                    }
+                    other => other.map(|r| (r, a, b)),
+                }
+            };
+            match result {
+                Ok(((score, line), alpha, beta)) => {
+                    iteration.push((score, m, std::iter::once(m).chain(line).collect(), alpha < score && score < beta));
+                    if single && index > 0 && ((maximizing && score > iteration[0].0) || (!maximizing && score < iteration[0].0)) {
+                        let last = iteration.pop().unwrap();
+                        iteration.insert(0, last);
+                    }
+                }
                 Err(Expired) => break 'deepening,
             }
         }
