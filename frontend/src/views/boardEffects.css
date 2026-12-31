@@ -6,11 +6,9 @@
   width: 88% !important; height: 88% !important; object-fit: contain;
   pointer-events: none; user-select: none;
 }
-.board-effect-badge {
   position: absolute; z-index: 5; inset: 0; display: grid; place-items: center;
   font-size: 1.9em; line-height: 1; pointer-events: none;
 }
-.board-effect-badge.is-retired { color: #ffd76a; text-shadow: 0 0 12px rgba(255, 215, 106, .95); }
 .board-effect-ring {
   position: absolute; z-index: 3; inset: 8%; border-radius: 50%; pointer-events: none;
   border: 3px solid rgba(255, 233, 150, .9); box-shadow: 0 0 14px rgba(255, 233, 150, .7);
@@ -44,3 +42,13 @@
   border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
   background: radial-gradient(circle at 40% 60%, #ffffff 0 15%, #9fd8ff 35%, #3a9be8 85%);
   box-shadow: 0 0 4px rgba(120, 200, 255, .9); }
+/* France's queen under the guillotine. */
+.board-effect-stage { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+.board-effect-stage .queen-part { position: absolute !important; left: 6% !important; top: 6% !important; right: auto !important;
+  bottom: auto !important; margin: 0 !important; width: 88% !important; height: 88% !important; object-fit: contain; transform: none; }
+.board-effect-guillotine { position: absolute; left: 4%; right: 4%; top: -34%; bottom: 4%; }
+.board-effect-guillotine > svg { position: absolute; inset: 0; width: 100%; height: 100%; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .5)); }
+.board-effect-guillotine .blade { position: absolute; left: 17%; right: 17%; height: 22%; }
+.board-effect-guillotine .blade svg { display: block; width: 100%; height: 100%; }
+.board-effect-guillotine .chop { position: absolute; left: 8%; right: 8%; top: 52%; height: 3px; border-radius: 2px;
+  background: #fff; box-shadow: 0 0 8px #fff, 0 0 14px rgba(255, 210, 210, .9); }
