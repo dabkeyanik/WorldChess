@@ -147,6 +147,23 @@ async def archived_game_position_state(game_id: int, ply: int):
     return {'engine_state': engine.to_persistence_dict()}
 
 
+@router.get('/games/{game_id}/move-notes')
+async def archived_game_move_notes(game_id: int, ply: int):
+    """Positional reasons for one move of an archived game (move_notes.game_reasons)."""
+    snapshot = user_db.get_archived_game(game_id)
+    engine_state = snapshot.get('engine_state') if snapshot else None
+    if not engine_state:
+        raise HTTPException(404, 'This game predates variant-aware analysis storage')
+    from ..models.engine import GameEngine
+    from ..services import move_notes
+    import asyncio
+    try:
+        reasons = await asyncio.to_thread(move_notes.notes_at_ply, GameEngine.from_persistence_dict(engine_state), ply)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {'reasons': reasons}
+
+
 @router.get('/games/{game_id}/review-plan')
 async def archived_game_review_plan(game_id: int):
     """What the browser needs to review an archived game itself."""

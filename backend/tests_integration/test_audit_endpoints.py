@@ -20,6 +20,22 @@ def test_finished_game_can_be_analysed_and_reviewed(client, game):
     assert review.status_code == 200, review.text
 
 
+def test_finished_game_explains_its_moves_positionally(client):
+    game = Game(client, white="USA", black="UK")
+    assert game.move("e2", "e4").status_code == 200
+    game.act("white", "resign")
+    notes = client.get(f"/api/session/{game.sid}/move-notes", params={"ply": 1})
+    assert notes.status_code == 200, notes.text
+    assert any("centre" in reason for reason in notes.json()["reasons"])
+    assert client.get(f"/api/session/{game.sid}/move-notes", params={"ply": 5}).status_code == 400
+
+
+def test_live_game_has_no_move_notes(client):
+    game = Game(client, white="USA", black="UK")
+    assert game.move("e2", "e4").status_code == 200
+    assert client.get(f"/api/session/{game.sid}/move-notes", params={"ply": 1}).status_code == 403
+
+
 # ── 2. Rate limits ───────────────────────────────────────────────────────────
 
 def test_create_session_rate_limit_is_enforced(client):

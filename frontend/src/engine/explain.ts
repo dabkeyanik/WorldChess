@@ -84,8 +84,10 @@ function payoff(played: Step[], me: string) {
 }
 
 /** The sentences for a graded move, or '' when there is nothing specific to say.
- *  `played` is the move then the opponent's best reply line; `best` the engine's line. */
-export function explanation(quality: Quality, played: Step[], best: Step[], previousNotation?: string) {
+ *  `played` is the move then the opponent's best reply line; `best` the engine's line.
+ *  `notes`: what the move does positionally (the server's move_notes), said after what it
+ *  does to the material and before any better move. */
+export function explanation(quality: Quality, played: Step[], best: Step[], previousNotation?: string, notes: string[] = []) {
   const move = played[0];
   if (!move) return '';
   const me = move.color;
@@ -97,12 +99,12 @@ export function explanation(quality: Quality, played: Step[], best: Step[], prev
     sentences.push(given.words ? `This gives up ${given.words}, and the position is better for it.`
                                : 'This gives up material, and the position is better for it.');
     if (own) sentences.push(`It ${own}.`);
-    return sentences.join(' ');
+    return [...sentences, ...notes].join(' ');
   }
   if (grade === 'great') {
     sentences.push('The only move that kept your chances: every other move gave up much more.');
     if (own) sentences.push(`It ${own}.`);
-    return sentences.join(' ');
+    return [...sentences, ...notes].join(' ');
   }
   if (grade === 'miss') {
     sentences.push(`${previousNotation ? `${previousNotation} was` : 'Your opponent’s last move was'} a mistake, and this lets it go.`);
@@ -114,7 +116,7 @@ export function explanation(quality: Quality, played: Step[], best: Step[], prev
   if (grade === 'book') {
     sentences.push('A known opening move: strong players have played it here many times.');
     if (own) sentences.push(`It ${own}.`);
-    return sentences.join(' ');
+    return [...sentences, ...notes].join(' ');
   }
   if (grade === 'best') {
     const wins = payoff(played, me);
@@ -122,7 +124,7 @@ export function explanation(quality: Quality, played: Step[], best: Step[], prev
     if (own) sentences.push(`It ${own}.`);
     if (wins && wins !== 'leads to a forced win' && !own.startsWith('takes')) sentences.push(`It ${wins}.`);
     if (chance && wins !== 'leads to a forced win') sentences.push(chance);
-    return sentences.join(' ');
+    return [...sentences, ...notes].join(' ');
   }
   if (grade === 'excellent' || grade === 'good') {
     const top = best[0]?.move.notation;
@@ -131,6 +133,7 @@ export function explanation(quality: Quality, played: Step[], best: Step[], prev
       : 'A reasonable move, but a stronger one was available.');
     if (own) sentences.push(`It ${own}.`);
     if (chance) sentences.push(chance);
+    sentences.push(...notes);
     if (grade === 'good') {
       const better = bestClause(best, me);
       if (better && top !== move.move.notation) sentences.push(`${better}.`);
