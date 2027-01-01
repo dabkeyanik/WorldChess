@@ -55,6 +55,8 @@ A change meant to make the bots play better changes the fingerprint, so it is ju
 by games instead: `tools/match.py OLD_BIN NEW_BIN 300 100 7` plays 300 games (each
 opening twice, colours swapped) at 100 ms a move and prints the new build's score and
 rating difference with a 95% range. Keep a change only if that range is above zero.
+A budget like `45000n` limits each move by positions instead of time, as the bots are
+limited, so the games are the same on any machine.
 The pruning (futility, reverse futility, late-move pruning) and the root aspiration
 window apply to the bots' play profile only (`Profile::prunes`); Game Review and
 Studio search as before, so their grades do not move.
@@ -62,8 +64,11 @@ Studio search as before, so their grades do not move.
 The piece values and army constants are not copied into Rust: the caller passes them
 (`profile` command, `search::Profile`), so a refit in Python reaches both engines.
 
-CI runs `cargo test`, `check 3`, `evals 1` and `searches 21` on every pull request, so a rule changed in Python
-alone fails the build. **Change a rule in both places.**
+CI runs `cargo test`, `check 3`, `evals 1`, `json 20`, `review 6`, `review 2 refined` and
+`known_grades.py` on every pull request, so a rule changed in Python alone fails the build.
+**Change a rule in both places.** A pull request that changes the core also plays 200
+games against its base branch's core at Master's budget (`match.py ... 200 45000n 4
+--gate`), and fails if the new core is clearly weaker.
 
 ## What matches what
 
