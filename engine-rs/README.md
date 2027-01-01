@@ -64,7 +64,7 @@ Studio search as before, so their grades do not move.
 The piece values and army constants are not copied into Rust: the caller passes them
 (`profile` command, `search::Profile`), so a refit in Python reaches both engines.
 
-CI runs `cargo test`, `check 3`, `evals 1`, `json 20`, `review 6`, `review 2 refined` and
+CI runs `cargo test`, `check 3`, `evals 1`, `json 20`, `review 6`, `review 2 refined`, `review 1 final` and
 `known_grades.py` on every pull request, so a rule changed in Python alone fails the build.
 **Change a rule in both places.** A pull request that changes the core also plays 200
 games against its base branch's core at Master's budget (`match.py ... 200 45000n 4

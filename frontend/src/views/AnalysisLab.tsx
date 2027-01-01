@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { GamePiece, GameSession } from '../models/game';
 import { gameAPI } from '../services/api';
 import { playedLike } from '../botLevels';
-import { reviewInBrowser, analyzeRecordedPly as analyzePlyHere, analyzeStudioPosition, positionState, explainMove, moveNotes, Cancelled } from '../engine/browserReview';
+import { reviewInBrowser, doubtfulMoves, analyzeRecordedPly as analyzePlyHere, analyzeStudioPosition, positionState, explainMove, moveNotes, Cancelled } from '../engine/browserReview';
 import { explanation } from '../engine/explain';
 import { COUNTRY_DESCRIPTIONS } from '../models/countryDescriptions';
 import { BLACK_PAWN } from '../models/chess';
@@ -17,7 +17,7 @@ type EngineLine = {score_pawns:number;move:Move;principal_variation?:Move[]};
 type Result = {score_pawns:number;depth:number;requested_depth?:number;completed_depth?:number;selective_depth?:number;nodes?:number;qnodes?:number;nodes_per_second?:number;elapsed_ms?:number;transposition_hits?:number;transposition_cutoffs?:number;cache_hit?:boolean;preliminary?:boolean;fallback_used?:boolean;side_to_move?:'white'|'black';engine:string;best_move:Move|null;principal_variation:Move[];top_lines?:EngineLine[];engine_state?:Record<string,unknown>;move_quality?:{classification:Classification;regret:number;expected_before:number;expected_after:number;score_after_pawns?:number;material_given_up?:number;confidence?:'preliminary'|'medium'|'high';completed_depth?:number}};
 type Classification='pending'|'book'|'brilliant'|'great'|'best'|'excellent'|'good'|'inaccuracy'|'mistake'|'miss'|'blunder';
 type StudioTab='review'|'studio';
-type ReviewStatus='idle'|'loading'|'preliminary'|'verifying'|'refining'|'complete'|'cancelled'|'error';
+type ReviewStatus='idle'|'loading'|'preliminary'|'verifying'|'refining'|'checking'|'complete'|'cancelled'|'error';
 type CachedPositionAnalysis={positionKey:string;result:Result;completedDepth:number;preliminary:boolean;timestamp:number};
 const ANALYSIS_THRESHOLDS={excellent:.15,good:.4,inaccuracy:.9,mistake:1.8};
 const classificationLabel:Record<Classification,string>={pending:'… Unverified',book:'⌑ Book',brilliant:'!! Brilliant',great:'! Great',best:'★ Best',excellent:'✓✓ Excellent',good:'✓ Good',inaccuracy:'?! Inaccuracy',mistake:'? Mistake',miss:'✗ Miss',blunder:'?? Blunder'};
@@ -54,12 +54,12 @@ export default function AnalysisLab({session,onClose,initialTab}:{session:GameSe
   const [branchBasePly,setBranchBasePly]=useState<number|null>(null);
   const [branchRootState,setBranchRootState]=useState<Record<string,unknown>|null>(null);
   const [undoStack,setUndoStack]=useState<GamePiece[][]>([]);
-  const reviewCacheKey=session?`worldchess_review_${session.session_id}_v22`:'';
+  const reviewCacheKey=session?`worldchess_review_${session.session_id}_v23`:'';
   const [reviewEvals,setReviewEvals]=useState<Record<number,Result>>(()=>{if(!reviewCacheKey)return{};try{return JSON.parse(sessionStorage.getItem(reviewCacheKey)??'{}')}catch{return{}}});
   const [reviewProgress,setReviewProgress]=useState(()=>Object.keys(reviewEvals).length);
   const [prefetchReady,setPrefetchReady]=useState(0);
   // The browser's deeper second pass: how many moves it has re-graded.
-  const [refined,setRefined]=useState(0);
+  const [refined,setRefined]=useState(0);const [checkTotal,setCheckTotal]=useState(0);
   const [reviewStatus,setReviewStatus]=useState<ReviewStatus>(Object.keys(reviewEvals).length?'preliminary':'idle');
   const [analysisRefresh,setAnalysisRefresh]=useState(0);
   const history=source?.move_history??[]; const [ply,setPly]=useState(Math.max(0,history.length-1));
@@ -123,9 +123,16 @@ export default function AnalysisLab({session,onClose,initialTab}:{session:GameSe
       if(!browser){setReviewStatus('complete');return}
       // A deeper second pass in this browser, replacing each move's grade as it is ready.
       setReviewStatus('refining');setRefined(0);const deeper:Record<number,Result>={...cache};let done=0;
-      const better=await reviewInBrowser({sessionId:session.session_id,archiveGameId:session.archive_game_id??undefined},(index,raw)=>{if(cancelled)return;const analysis=raw as Result,entry=history[index];deeper[index]=analysis;if(entry){const entrySide=entry.player?entry.player==='white'?'black':'white':'white',key=positionIdentity(entry.pieces,entrySide,whiteCountry,blackCountry);analysisCache.current.set(key,{positionKey:key,result:analysis,completedDepth:analysis.completed_depth??analysis.depth,preliminary:Boolean(analysis.preliminary),timestamp:Date.now()})}setReviewEvals(prev=>({...prev,[index]:analysis}));if(index>0)setRefined(++done)},()=>cancelled,true).catch(()=>null);
+      const better=await reviewInBrowser({sessionId:session.session_id,archiveGameId:session.archive_game_id??undefined},(index,raw)=>{if(cancelled)return;const analysis=raw as Result,entry=history[index];deeper[index]=analysis;if(entry){const entrySide=entry.player?entry.player==='white'?'black':'white':'white',key=positionIdentity(entry.pieces,entrySide,whiteCountry,blackCountry);analysisCache.current.set(key,{positionKey:key,result:analysis,completedDepth:analysis.completed_depth??analysis.depth,preliminary:Boolean(analysis.preliminary),timestamp:Date.now()})}setReviewEvals(prev=>({...prev,[index]:analysis}));if(index>0)setRefined(++done)},()=>cancelled,'refined').catch(()=>null);
       if(cancelled)return;
-      if(better){try{sessionStorage.setItem(reviewCacheKey,JSON.stringify(deeper));sessionStorage.setItem(refinedKey,'1')}catch{}}
+      // A third pass, deeper again, over only the moves whose grade is most in doubt.
+      const game={sessionId:session.session_id,archiveGameId:session.archive_game_id??undefined};
+      const doubtful=better?await doubtfulMoves(game,cache,deeper).catch(()=>[] as number[]):[];
+      let final=!doubtful.length;
+      if(doubtful.length){setReviewStatus('checking');setCheckTotal(doubtful.length);setRefined(0);done=0;
+        final=Boolean(await reviewInBrowser(game,(index,raw)=>{if(cancelled)return;const analysis=raw as Result,entry=history[index];deeper[index]=analysis;if(entry){const entrySide=entry.player?entry.player==='white'?'black':'white':'white',key=positionIdentity(entry.pieces,entrySide,whiteCountry,blackCountry);analysisCache.current.set(key,{positionKey:key,result:analysis,completedDepth:analysis.completed_depth??analysis.depth,preliminary:Boolean(analysis.preliminary),timestamp:Date.now()})}setReviewEvals(prev=>({...prev,[index]:analysis}));if(index>0)setRefined(++done)},()=>cancelled,'final',doubtful).catch(()=>null));
+        if(cancelled)return}
+      if(better){try{sessionStorage.setItem(reviewCacheKey,JSON.stringify(deeper));if(final)sessionStorage.setItem(refinedKey,'1')}catch{}}
       setReviewStatus('complete')}catch{if(cancelled)return;setReviewStatus('error')}})();
     return()=>{cancelled=true;setReviewStatus('cancelled')};
   },[session?.session_id,session?.status,history.length,reviewCacheKey,analysisRefresh]);
@@ -200,7 +207,7 @@ export default function AnalysisLab({session,onClose,initialTab}:{session:GameSe
   return <div className="analysis-overlay">
     <main className="analysis-lab" aria-label="Position Studio">
       <div className={`analysis-workspace${studioTab==='review'?' is-review':''}`}>
-        {history.length>0&&studioTab==='review'&&<aside className="analysis-ledger-panel"><section className="analysis-move-ledger"><header><span>MOVE LEDGER</span><small>{reviewStatus==='complete'?'Review complete':reviewStatus==='refining'?`Deeper pass · ${refined} of ${history.length-1}`:`${visibleReviewProgress} of ${history.length} · background analysis`}</small></header><div className="review-progress-copy"><b>{visibleReviewPercent}%</b><span>{reviewStatus==='complete'?'Review classifications complete':reviewStatus==='refining'?'Grades shown · refining them with a deeper search':reviewProgress>0?'Refining move classifications':'Preparing positions while you browse'}</span></div><div className="review-progress"><span style={{width:`${visibleReviewPercent}%`}}/></div><div>{history.map((entry,i)=>{const analysis=moveAnalysis(i);return <button key={i} className={`${i===0?'ledger-start ':''}${ply===i?'active ':''}${analysis?`move-${analysis.classification}`:'move-pending'}`} onClick={()=>goToPly(i)}><em>{i===0?'START':`${Math.ceil(i/2)}${entry.player==='black'?'…':'.'}`}</em><strong>{entry.notation??'Initial position'}</strong><small>{analysis?classificationLabel[analysis.classification]:i===0?'Position':'···'}</small></button>})}</div></section></aside>}
+        {history.length>0&&studioTab==='review'&&<aside className="analysis-ledger-panel"><section className="analysis-move-ledger"><header><span>MOVE LEDGER</span><small>{reviewStatus==='complete'?'Review complete':reviewStatus==='refining'?`Deeper pass · ${refined} of ${history.length-1}`:reviewStatus==='checking'?`Checking key moves · ${refined} of ${checkTotal}`:`${visibleReviewProgress} of ${history.length} · background analysis`}</small></header><div className="review-progress-copy"><b>{visibleReviewPercent}%</b><span>{reviewStatus==='complete'?'Review classifications complete':reviewStatus==='refining'?'Grades shown · refining them with a deeper search':reviewStatus==='checking'?'Grades shown · re-checking the key moves deeper still':reviewProgress>0?'Refining move classifications':'Preparing positions while you browse'}</span></div><div className="review-progress"><span style={{width:`${visibleReviewPercent}%`}}/></div><div>{history.map((entry,i)=>{const analysis=moveAnalysis(i);return <button key={i} className={`${i===0?'ledger-start ':''}${ply===i?'active ':''}${analysis?`move-${analysis.classification}`:'move-pending'}`} onClick={()=>goToPly(i)}><em>{i===0?'START':`${Math.ceil(i/2)}${entry.player==='black'?'…':'.'}`}</em><strong>{entry.notation??'Initial position'}</strong><small>{analysis?classificationLabel[analysis.classification]:i===0?'Position':'···'}</small></button>})}</div></section></aside>}
         <section className="analysis-board-stage">
           <div className="analysis-player-bar analysis-player-bar--top"><span className="analysis-avatar">{flipped ? '♙' : BLACK_PAWN}</span><div><strong>{flipped?whiteName:blackName}</strong><small>{COUNTRY_DESCRIPTIONS[flipped?whiteCountry:blackCountry]?.name??(flipped?whiteCountry:blackCountry)}</small></div></div>
           {studioTab==='review'&&<div className={`analysis-board-verdict ${ply>0&&moveAnalysis(ply)?`move-${moveAnalysis(ply)!.classification}`:'move-start'}`}><small>{ply>0?`${history[ply].player?.toUpperCase()} PLAYED`:`${side.toUpperCase()} TO MOVE`}</small><strong>{ply>0?(history[ply].notation??`Move ${ply}`):'Initial position'}</strong><span>{ply>0&&moveAnalysis(ply)?classificationLabel[moveAnalysis(ply)!.classification]:(busy?'Loading analysis':'Ready')}</span></div>}

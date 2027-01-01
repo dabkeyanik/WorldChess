@@ -363,7 +363,10 @@ def studio_settings() -> dict:
             "config": [ae.REVIEW_DEPTH, ae.REVIEW_NODES, ae.AFTER_DEPTH, ae.AFTER_NODES, ae.DEEP_DEPTH,
                        ae.DEEP_NODES, ae.SACRIFICE_MIN, ae.SEARCH_VERSION, ae.EVALUATION_VERSION],
             # The browser's deeper second pass of Game Review, in the same form.
-            "refined_config": [*ae.REFINED_REVIEW, ae.SEARCH_VERSION, ae.EVALUATION_VERSION]}
+            "refined_config": [*ae.REFINED_REVIEW, ae.SEARCH_VERSION, ae.EVALUATION_VERSION],
+            # Its third pass, over the moves whose grade is most in doubt.
+            "final_config": [*ae.FINAL_REVIEW, ae.SEARCH_VERSION, ae.EVALUATION_VERSION],
+            "final_grades": list(ae.FINAL_REVIEW_GRADES)}
 
 
 def studio_setup() -> List[str]:
