@@ -103,8 +103,11 @@ one small request instead of a minute of searching.
 - The Rust core (engine-rs), built for WebAssembly, runs in a Web Worker
   (`frontend/src/engine/reviewWorker.ts`) and grades each move with its `grade`
   command (`engine-rs/src/review.rs`, a port of `analysis_engine.grade_move`),
-  posting each analysis as it is ready. Both passes (the first, four half-moves
-  ahead, then the deeper `refined_config` one, seven ahead) share the moves out between up to four cores, one left free,
+  posting each analysis as it is ready. Its passes (the first, four half-moves
+  ahead; the deeper `refined_config` one, seven ahead; then `final_config`, nine
+  ahead, over only the moves whose grade is most in doubt: those the second pass
+  grades as one of `final_grades` and those the first called a Mistake or Blunder,
+  about one move in six) share the moves out between up to four cores, one left free,
   each search on a fresh table so a grade doesn't depend on which moves a core
   searched before.
 - Grading a move takes two searches: the best `REVIEW_LINES` (2) moves of the

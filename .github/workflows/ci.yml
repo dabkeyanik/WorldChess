@@ -99,6 +99,9 @@ jobs:
       - name: The same at the browser's deeper second pass
         run: python3 tools/compare.py review 2 refined
         working-directory: engine-rs
+      - name: The same at its third pass
+        run: python3 tools/compare.py review 1 final
+        working-directory: engine-rs
       - name: Game Review grades positions with known answers correctly (Brilliant, Blunder, protected pieces)
         run: python3 tools/known_grades.py
         working-directory: engine-rs

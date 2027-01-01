@@ -36,4 +36,8 @@ def test_plan_positions_are_the_recorded_plies():
 def test_settings_match_the_review():
     settings = engine_core.studio_settings()
     assert settings["config"][-2:] == [analysis_engine.SEARCH_VERSION, analysis_engine.EVALUATION_VERSION]
+    for passes, values in (("refined_config", analysis_engine.REFINED_REVIEW), ("final_config", analysis_engine.FINAL_REVIEW)):
+        assert settings[passes] == [*values, analysis_engine.SEARCH_VERSION, analysis_engine.EVALUATION_VERSION]
+    # Each pass looks deeper than the one before it.
+    assert settings["config"][0] < settings["refined_config"][0] < settings["final_config"][0]
     assert engine_core.review_plan(GameEngine(Country.NORMAL, Country.UK))["profile"] == settings["profile"]
