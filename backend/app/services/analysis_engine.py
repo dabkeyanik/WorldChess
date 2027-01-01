@@ -66,9 +66,21 @@ DEEP_NODES = 800_000
 # eight deep, over 1,354 moves of 16 games, it gave the same grade 72% of the time
 # (63% at five ahead), caught 73% of mistakes and blunders (53%) with fewer false
 # alarms (21, 26). About 19 s a game on one server core (five ahead: 4.6 s), about
-# 7x the first pass; the browser shares it out between up to 4 workers, at a peak
-# of ~10 MB each.
+# 7x the first pass; the browser shares it out between up to 4 workers. Timed in
+# Chrome on an 8-core Mac (4 workers, 4 of those games): first pass 1.2 s a game,
+# this one 14 s, each worker's memory peaking at 21 to 38 MB.
 REFINED_REVIEW = (7, 5_000_000, 6, 5_000_000, 9, 20_000_000, 200)
+# A third pass, in the browser after the second, nine half-moves ahead, in the same
+# form, over only the moves most likely to be graded wrong (FINAL_REVIEW_GRADES in
+# the second pass, or Mistake or Blunder in the first): about 17% of moves. Against a
+# review ten deep, over 1,354 moves of 16 games, it raised the mistakes and blunders
+# caught from 84 of 140 to 97 and cut false alarms from 28 to 20, for about 21 s more
+# a game on one server core (nine ahead on every move: 108 caught, ~120 s a game).
+# In Chrome, as above: 17 s more a game (eight ahead: 8.5 s, but 90 caught, 23 false
+# alarms). The moves it picks are the hardest to search, so it costs more than its
+# share of moves suggests.
+FINAL_REVIEW = (9, 40_000_000, 8, 40_000_000, 10, 60_000_000, 200)
+FINAL_REVIEW_GRADES = ("inaccuracy", "mistake", "blunder", "great", "brilliant")
 # Brilliant needs the sacrifice confirmed at least this deep. The first pass's depth-6
 # check passed some sacrifices a deeper search refutes, so only the deeper second pass
 # (REFINED_REVIEW) awards it; until then the move keeps its plain grade.

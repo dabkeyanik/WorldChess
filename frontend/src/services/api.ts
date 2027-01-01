@@ -12,6 +12,10 @@ export type ReviewPlan = {
   config: (string | number)[];
   /** The settings of the browser's deeper second pass, in the same form as `config`. */
   refined_config?: (string | number)[];
+  /** The third pass, over only the moves whose second-pass grade is in `final_grades`
+   *  or whose first-pass grade was Mistake or Blunder. */
+  final_config?: (string | number)[];
+  final_grades?: string[];
   review_version: number;
   calibration: string;
   positions: { position: string; add: string[]; remove: string[] }[];

@@ -41,28 +41,34 @@ function histories(plan: ReviewPlan): Set<string>[] {
   return out;
 }
 
+export type Pass = 'first' | 'refined' | 'final';
+
 /** Reviews the game here; `onAnalysis` gets each analysis as it is ready (index 0 is the
- *  start position). `refined`: the deeper second pass (the plan's `refined_config`).
+ *  start position). `pass`: the quick first pass (the plan's `config`), the deeper second
+ *  (`refined_config`) or the third (`final_config`); `only`: the moves to grade (1-based,
+ *  as the analyses are indexed), every move when left out.
  *
  *  Every search starts from empty tables ("exact"), so a move's grade does not depend on
  *  which moves were searched before it, and the moves are shared out between several
  *  cores, leaving one free so Studio stays responsive. */
 export async function reviewInBrowser(game: Game, onAnalysis: (index: number, analysis: unknown) => void,
-                                      cancelled: () => boolean, refined = false): Promise<ReviewData> {
+                                      cancelled: () => boolean, pass: Pass = 'first', only?: number[]): Promise<ReviewData> {
   if (!coreAvailable) throw new Error('browser review unavailable');
   const plan = await planFor(game);
-  if (refined && !plan.refined_config) throw new Error('no refined settings');
+  const config = pass === 'final' ? plan.final_config : pass === 'refined' ? plan.refined_config : plan.config;
+  if (!config) throw new Error(`no ${pass} settings`);
   const keys = histories(plan);
-  const config = refined ? plan.refined_config! : plan.config;
   const setup = judgeSetup({ profile: plan.profile, config });
   const table = 'exact';
+  const moves = only ? only.map(index => index - 1).filter(i => i >= 0 && i < plan.plies.length)
+                     : plan.plies.map((_, i) => i);
   const workers = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
-  const cores = Array.from({ length: Math.min(workers, plan.plies.length) }, () => new Core());
+  const cores = Array.from({ length: Math.min(workers, moves.length) }, () => new Core());
   const analyses: unknown[] = [];
   let next = 0;
   const grade = async (core: Core) => {
-    while (next < plan.plies.length) {
-      const i = next++;
+    while (next < moves.length) {
+      const i = moves[next++];
       if (cancelled()) throw new Cancelled();
       const ply = plan.plies[i];
       const reply = (await core.run([
@@ -72,7 +78,7 @@ export async function reviewInBrowser(game: Game, onAnalysis: (index: number, an
       ].join('\n'), setup)).split('\n');
       const [before, after] = reply.slice(2);
       if (!after?.startsWith('{') || !before.startsWith('{')) throw new Error(`core: ${reply.slice(2).join(' ')}`);
-      if (i === 0) { analyses[0] = JSON.parse(before); onAnalysis(0, analyses[0]) }
+      if (i === 0 && !only) { analyses[0] = JSON.parse(before); onAnalysis(0, analyses[0]) }
       analyses[i + 1] = JSON.parse(after);
       onAnalysis(i + 1, analyses[i + 1]);
     }
@@ -84,6 +90,20 @@ export async function reviewInBrowser(game: Game, onAnalysis: (index: number, an
   }
   const [searchVersion, evaluationVersion] = config.slice(-2).map(String);
   return { analyses, calibration: plan.calibration, search_version: searchVersion, evaluation_version: evaluationVersion };
+}
+
+type Graded = { move_quality?: { classification?: string } };
+const FIRST_PASS_DOUBTS = ['mistake', 'blunder'];
+
+/** The moves the third pass grades again (1-based): those the second pass graded as
+ *  one of the plan's `final_grades`, and those the first pass called a Mistake or
+ *  Blunder. Empty when the plan has no third pass. */
+export async function doubtfulMoves(game: Game, first: Record<number, Graded>, refined: Record<number, Graded>) {
+  const plan = await planFor(game);
+  if (!plan.final_config || !plan.final_grades) return [];
+  const grade = (analysis?: Graded) => analysis?.move_quality?.classification ?? '';
+  return plan.plies.map((_, i) => i + 1).filter(index =>
+    plan.final_grades!.includes(grade(refined[index])) || FIRST_PASS_DOUBTS.includes(grade(first[index])));
 }
 
 // ---- Studio and the eval bar --------------------------------------------------------
